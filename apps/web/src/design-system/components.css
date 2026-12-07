@@ -650,14 +650,14 @@ a.hm-btn {
 /* Reduced motion: transform motion becomes an instant change (colour and
    opacity transitions stay), and the buzzing pulse above stops. */
 @media (prefers-reduced-motion: reduce) {
-  .hm-btn:active {
-    transform: none;
-  }
   .hm-btn {
     transition:
       background-color var(--duration-fast),
       color var(--duration-fast),
       border-color var(--duration-fast);
+  }
+  .hm-btn:active {
+    transform: none;
   }
   .hm-switch-thumb {
     transition: background-color var(--duration-fast);

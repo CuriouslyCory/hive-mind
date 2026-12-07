@@ -11,7 +11,7 @@ Values in this guide are the current ones for the `hive-mind-web` Vercel project
   - **Root Directory:** `apps/web`.
   - **Include files outside of the Root Directory in the Build Step:** on.
   - **Framework Preset:** Next.js.
-  - **Node.js Version:** 24.x.
+  - **Node.js Version:** 26.x. `engines.node` in the root `package.json` (`>=26`) takes precedence over this setting.
   - **Build Command and Install Command:** leave them at the defaults. `apps/web/vercel.json` sets the build command: it runs the migrations and then builds the app (see H2). The install command stays `pnpm install`.
 - [ ] Set preview deployment retention to about 30 days. Each preview gets its own Neon database branch (H2), and Vercel's default retention keeps previews much longer, which can use up Neon's branch limit.
 

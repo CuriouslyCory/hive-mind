@@ -226,9 +226,12 @@ describeDb("device authorization", () => {
         status: 400,
         body: { error: "invalid_grant" },
       });
+      // The token endpoint runs validateClient before it looks up the code, so
+      // a client ID outside DEVICE_CLIENT_IDS is rejected as the client, not
+      // the grant.
       expect(await poll(code, { clientId: "not-the-cli" })).toMatchObject({
         status: 400,
-        body: { error: "invalid_grant" },
+        body: { error: "invalid_client" },
       });
       const wrongGrant = await auth.handler(
         new Request(`${ORIGIN}/api/auth/device/token`, {
