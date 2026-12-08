@@ -9,6 +9,7 @@ import {
   adrPageSchema,
   eventPageSchema,
   getAdrOutputSchema,
+  MAX_ADR_CONTENT_BATCH_FILES,
   MAX_ADR_FILE_BYTES,
   MAX_ADR_FLOOR_ADVANCE,
   MAX_ADR_NUMBER,
@@ -217,6 +218,29 @@ describeDb("/api/v1 ADRs", () => {
       files.map((file) => [file.sha256, true, []]),
     );
     return result;
+  }
+
+  function uploadBatches(files: AdrFile[]): AdrFile[][] {
+    const envelope = Buffer.byteLength('{"files":[]}');
+    const batches: AdrFile[][] = [];
+    let current: AdrFile[] = [];
+    let size = envelope;
+    for (const file of files) {
+      const bytes =
+        Buffer.byteLength(JSON.stringify({ sha256: file.sha256, content: file.content })) + 1;
+      if (
+        current.length >= MAX_ADR_CONTENT_BATCH_FILES ||
+        size + bytes > MAX_ADR_UPLOAD_BODY_BYTES
+      ) {
+        batches.push(current);
+        current = [];
+        size = envelope;
+      }
+      current.push(file);
+      size += bytes;
+    }
+    if (current.length > 0) batches.push(current);
+    return batches;
   }
 
   async function list(projectId: string, query = "") {
@@ -1327,11 +1351,15 @@ describeDb("/api/v1 ADRs", () => {
   });
 
   describe("this repository's ADRs", () => {
-    it("all parse, upload in one batch and sync", async () => {
+    it("all parse, upload in batches under the body limit and sync", async () => {
       const projectId = await api.createProject(owner);
       const files = await repositoryAdrs();
       expect(files.length).toBeGreaterThanOrEqual(17);
-      const result = await synced(projectId, files, { commitSha: randomSha() });
+      for (const batch of uploadBatches(files)) await uploaded(projectId, batch);
+      const result = await ok(
+        await syncRequest(owner.token, projectId, files, { commitSha: randomSha() }),
+        syncAdrsOutputSchema,
+      );
       expect(result.added).toBe(files.length);
       // Content warnings come back from the upload; the set has no relational problems.
       expect(result.warnings).toEqual({ items: [], complete: true });
@@ -1360,7 +1388,8 @@ describeDb("/api/v1 ADRs", () => {
         });
       }
       // The next reservation comes after the highest synced number.
-      expect((await reserved(owner.token, projectId)).adr.number).toBe(files.length + 1);
+      const highest = Math.max(...files.map((file) => Number(file.fileName.slice(0, 4))));
+      expect((await reserved(owner.token, projectId)).adr.number).toBe(highest + 1);
     });
   });
 });
