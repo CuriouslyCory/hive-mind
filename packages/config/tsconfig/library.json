@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  "display": "hivemind library (Node 24)",
+  "display": "hivemind library (Node 26)",
   "extends": "./base.json",
   "compilerOptions": {
     "types": ["node"]

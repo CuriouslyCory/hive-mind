@@ -11,8 +11,8 @@ import { homeHref, parseHomeParams } from "../src/server/dashboard/home-params";
 
 const PROJECT_ID = "0b6f2a2e-6a1d-4a43-9f43-3c3f4d1f2a10";
 
-// Next.js 16.3 documents `unstable_doesProxyMatch` but ships only the older
-// `unstable_doesMiddlewareMatch`, which applies the same matcher logic.
+// Next.js keeps the proxy matcher helper under its old name,
+// `unstable_doesMiddlewareMatch` (the proxy file-convention docs use it too).
 function matches(url: string) {
   return unstable_doesMiddlewareMatch({ config, url });
 }

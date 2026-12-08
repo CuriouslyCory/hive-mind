@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "26.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,8 +15,8 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@better-auth/api-key": "1.7.14",
-    "@better-auth/drizzle-adapter": "1.7.14",
+    "@better-auth/api-key": "1.7.29",
+    "@better-auth/drizzle-adapter": "1.7.29",
     "@hivemind/contract": "workspace:*",
     "@hivemind/db": "workspace:*",
     "@hivemind/tracker": "workspace:*",
@@ -21,10 +24,10 @@
     "@orpc/server": "catalog:",
     "@orpc/standard-server": "catalog:",
     "@orpc/zod": "catalog:",
-    "@vercel/functions": "~3.10.4",
-    "better-auth": "1.7.14",
+    "@vercel/functions": "~3.12.1",
+    "better-auth": "1.7.29",
     "drizzle-orm": "catalog:",
-    "next": "~16.3.8",
+    "next": "~16.5.0",
     "pg": "catalog:",
     "react": "~19.3.1",
     "react-dom": "~19.3.1",
@@ -35,12 +38,12 @@
   },
   "devDependencies": {
     "@hivemind/config": "workspace:*",
-    "@playwright/test": "1.64.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "auth": "1.7.14",
+    "auth": "1.7.29",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

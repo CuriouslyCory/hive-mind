@@ -2,20 +2,20 @@
   "name": "hive-mind",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
-    "node": ">=24",
+    "node": ">=26",
     "pnpm": ">=12"
   },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "^24.0.0",
+      "version": "^26.0.0",
       "onFail": "error"
     },
     "packageManager": {
       "name": "pnpm",
-      "version": "12.16.1",
+      "version": "12.26.0",
       "onFail": "download"
     }
   },
@@ -36,10 +36,10 @@
     "version-packages": "changeset version"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.4",
-    "@changesets/cli": "~3.0.3",
+    "@biomejs/biome": "2.6.10",
+    "@changesets/cli": "~3.1.0",
     "@types/node": "catalog:",
-    "turbo": "~2.11.10",
+    "turbo": "~2.11.13",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
