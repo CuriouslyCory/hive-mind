@@ -235,6 +235,19 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real"]);
   });
 
+  it("opens a case statement only when its keyword is in command position", () => {
+    const source = [
+      `printf '%s\\n' "$(echo if case)" "hello # world" # real`,
+      "if ! case x in x) :;; esac; then :; fi # after",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("applies double-quote escapes to a heredoc delimiter", () => {
+    const source = ['cat <<"E\\\\OF"', "hello", "E\\OF", "# real", "echo done"].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("keeps the word boundary across an escaped newline", () => {
     const source = [
       "printf '%s\\n' foo\\",

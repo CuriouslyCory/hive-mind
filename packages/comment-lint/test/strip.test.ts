@@ -66,6 +66,12 @@ describe("stripComments", () => {
     ).toBe(".a .b { color: red; margin: 0 1px; }\n");
   });
 
+  it("keeps an escaped space before a trailing CSS comment", () => {
+    expect(stripComments("a.css", ".a { --x: foo\\ /*comment*/\n; }\n")).toBe(
+      ".a { --x: foo\\ \n; }\n",
+    );
+  });
+
   it("refuses an inline CSS comment whose removal could join or split tokens", () => {
     for (const source of [
       ".card/* reason */.active { color: red; }\n",

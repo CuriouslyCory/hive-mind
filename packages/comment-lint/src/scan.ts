@@ -183,7 +183,8 @@ interface Heredoc {
   depth: number;
 }
 
-const HEREDOC_OPERATOR = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\[\s\S]|[^\s;&|<>()'"\\])+)/y;
+const HEREDOC_OPERATOR =
+  /<<(-?)[ \t]*((?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s;&|<>()'"\\])+)/y;
 const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
   "substitution",
   "group",
@@ -191,7 +192,8 @@ const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
 ]);
 const SHELL_METACHARACTER = /[\s;&|()<>]/;
 const ESAC_POSITION = /(?:^|[;&|()\n]|\bcase\s+\S+\s+in)[ \t]*$/;
-const SHELL_COMMAND_START = /(?:^|[;&|()\n{!]|\b(?:then|do|else|elif|if|while|until|time))[ \t]*$/;
+const SHELL_RESERVED_PREFIX =
+  /(?:^|(?<=[\s;&|()]))(?:then|do|else|elif|if|while|until|time|!|\{)[ \t]*$/;
 
 function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
@@ -323,7 +325,7 @@ function shellComments(source: string): RawComment[] {
       continue;
     }
     if (boundary && startsShellWord(source, index, "[[")) {
-      if (SHELL_COMMAND_START.test(source.slice(0, index))) {
+      if (atCommandStart(source.slice(0, index))) {
         push("conditional", 2);
         continue;
       }
@@ -340,7 +342,7 @@ function shellComments(source: string): RawComment[] {
       continue;
     }
     if (boundary && startsShellWord(source, index, "case")) {
-      if (SHELL_COMMAND_START.test(source.slice(0, index))) {
+      if (atCommandStart(source.slice(0, index))) {
         push("caseStatement", 4);
         boundary = false;
         continue;
@@ -417,6 +419,13 @@ function startsShellWord(source: string, index: number, word: string): boolean {
   return source.startsWith(word, index) && (after === undefined || SHELL_METACHARACTER.test(after));
 }
 
+function atCommandStart(prefix: string): boolean {
+  const code = prefix.trimEnd();
+  if (code === "" || /[;&|()\n]$/.test(prefix.replace(/[ \t]+$/, ""))) return true;
+  const reserved = SHELL_RESERVED_PREFIX.exec(prefix);
+  return reserved !== null && atCommandStart(prefix.slice(0, reserved.index));
+}
+
 function insideQuotedBacktick(stack: ShellContext[]): boolean {
   const double = stack.lastIndexOf("double");
   return double >= 0 && stack.lastIndexOf("backtick") > double;
@@ -425,9 +434,14 @@ function insideQuotedBacktick(stack: ShellContext[]): boolean {
 function heredocOf(match: RegExpExecArray): Omit<Heredoc, "depth"> {
   const word = match[2] ?? "";
   const delimiter = word.replace(
-    /'([^']*)'|"([^"]*)"|\\([\s\S])/g,
+    /'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
     (_, single?: string, double?: string, escaped?: string) =>
-      single ?? double ?? (escaped === "\n" ? "" : escaped) ?? "",
+      single ??
+      double?.replace(/\\([\\$"`\n])/g, (__, character: string) =>
+        character === "\n" ? "" : character,
+      ) ??
+      (escaped === "\n" ? "" : escaped) ??
+      "",
   );
   return { delimiter, indented: match[1] === "-", quoted: /['"]|\\[^\n]/.test(word) };
 }

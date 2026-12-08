@@ -98,7 +98,8 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
   }
   if (after.trim() === "") {
     const kept = source.slice(0, start).trimEnd();
-    const escaped = shell && continuesOntoNextLine(kept) ? (source[kept.length] ?? "") : "";
+    const escaped =
+      (shell || css) && continuesOntoNextLine(kept) ? (source[kept.length] ?? "") : "";
     return kept + escaped + source.slice(end);
   }
   if (before.trim() === "") {
