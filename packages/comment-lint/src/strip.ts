@@ -1,10 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
 import {
-  assertValidYaml,
   emptyJsxContainers,
   extensionOf,
   findComments,
   parseScript,
   type Range,
+  yamlData,
 } from "./scan.ts";
 
 export function stripComments(path: string, source: string): string {
@@ -30,8 +31,16 @@ export function stripComments(path: string, source: string): string {
     result = range.jsx ? removeJsxContainer(result, range) : removeRange(result, range, css, shell);
   }
   parseScript(path, result);
-  if (extension === "yml" || extension === "yaml") assertValidYaml(result);
+  if (extension === "yml" || extension === "yaml") assertSameYamlData(source, result);
   return result;
+}
+
+function assertSameYamlData(original: string, stripped: string): void {
+  if (!isDeepStrictEqual(yamlData(original), yamlData(stripped))) {
+    throw new Error(
+      "removing these comments would change the YAML's data (a comment may end a block scalar); remove them by hand",
+    );
+  }
 }
 
 interface Removal extends Range {

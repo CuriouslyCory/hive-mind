@@ -348,15 +348,16 @@ function lineEndAt(source: string, from: number): number {
   return end === -1 ? source.length : end;
 }
 
-export function assertValidYaml(source: string): void {
-  const [error] = parseAllDocuments(source).flatMap((document) =>
-    "errors" in document ? document.errors : [],
-  );
+export function yamlData(source: string): unknown[] {
+  const documents = parseAllDocuments(source);
+  if (!Array.isArray(documents)) return [];
+  const [error] = documents.flatMap((document) => document.errors);
   if (error !== undefined) throw new Error(error.message);
+  return documents.map((document) => document.toJS());
 }
 
 function yamlComments(source: string): RawComment[] {
-  assertValidYaml(source);
+  yamlData(source);
   const comments: RawComment[] = [];
   const visit = (value: unknown): void => {
     if (Array.isArray(value)) {

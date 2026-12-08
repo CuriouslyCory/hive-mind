@@ -83,6 +83,12 @@ describe("stripComments", () => {
     expect(stripComments("a.sh", source)).toBe("printf '<%s>\\n' foo\\ \nprintf 'bar\\n'\n");
   });
 
+  it("refuses to strip YAML when removing a comment would change its data", () => {
+    expect(() => stripComments("a.yml", "message: |+\n  hello\n# comment\n\nnext: yes\n")).toThrow(
+      /change the YAML's data/,
+    );
+  });
+
   it("keeps directives", () => {
     const source = "// biome-ignore lint/style: reason\nconst a = 1; // gone\n";
     expect(stripComments("a.ts", source)).toBe(
