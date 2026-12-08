@@ -74,6 +74,16 @@ describe("findComments", () => {
     expect(texts("a.yml", source)).toEqual(["real"]);
   });
 
+  it("reads quoted values after anchors and tags", () => {
+    const source = [
+      'message: &greeting "hello # world" # real',
+      "tagged: !!str 'a # b'",
+      '- &item !local "c # d"',
+      'flow: [&x "e # f", !t "g # h"]',
+    ].join("\n");
+    expect(texts("a.yml", source)).toEqual(["real"]);
+  });
+
   it("skips the shebang, parameter expansions and heredoc bodies in shell", () => {
     const source = [
       "#!/bin/sh",

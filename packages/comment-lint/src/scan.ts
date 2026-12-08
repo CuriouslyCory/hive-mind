@@ -277,6 +277,10 @@ function yamlComments(source: string): RawComment[] {
         valueStart = false;
         continue;
       }
+      if (valueStart && (char === "&" || char === "!")) {
+        while (index + 1 < line.length && !/[\s,[\]{}]/.test(line[index + 1] ?? "")) index++;
+        continue;
+      }
       if (char === "[" || char === "{") flowDepth++;
       else if ((char === "]" || char === "}") && flowDepth > 0) flowDepth--;
       const next = line[index + 1] ?? "";
