@@ -137,7 +137,7 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
   }
   if (after.trim() === "") {
     const prefix = source.slice(0, start);
-    const kept = prefix.trimEnd();
+    const kept = shell ? prefix.replace(/[ \t]+$/, "") : prefix.trimEnd();
     const owned = css
       ? kept.length < prefix.length &&
         cssWhitespaceBelongsToEscape(prefix.slice(0, kept.length + 1))
@@ -161,7 +161,7 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
     }
     if (
       /^\s/.test(rest) ||
-      CSS_SAFE_BEFORE.test(before.at(-1) ?? "") ||
+      (CSS_SAFE_BEFORE.test(before.at(-1) ?? "") && !continuesOntoNextLine(before.slice(0, -1))) ||
       CSS_SAFE_AFTER.test(rest[0] ?? "")
     ) {
       return source.slice(0, start) + rest;

@@ -103,6 +103,12 @@ describe("stripComments", () => {
     );
   });
 
+  it("does not treat escaped CSS punctuation as a token boundary", () => {
+    expect(() => stripComments("a.css", "a { font-family: foo\\,/**/bar; }\n")).toThrow(
+      /remove it by hand/,
+    );
+  });
+
   it("refuses an inline CSS comment whose removal could join or split tokens", () => {
     for (const source of [
       ".card/* reason */.active { color: red; }\n",
@@ -137,6 +143,12 @@ describe("stripComments", () => {
   it("refuses to strip YAML when removing a comment would change its data", () => {
     expect(() => stripComments("a.yml", "message: |+\n  hello\n# comment\n\nnext: yes\n")).toThrow(
       /change the YAML's data/,
+    );
+  });
+
+  it("keeps a non-breaking space that ends a shell word before a trailing comment", () => {
+    expect(stripComments("a.sh", "printf '<%s>\\n' foo\u00a0 # note\n")).toBe(
+      "printf '<%s>\\n' foo\u00a0\n",
     );
   });
 
