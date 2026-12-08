@@ -217,6 +217,24 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
+  it("reads parentheses and hashes in a conditional regex as data", () => {
+    const source = [
+      '[[ "x#suffix" =~ (x)#suffix ]] && echo match # real',
+      "if [[ $a =~ ^(b|#c)$ ]]; then :; fi # after",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("reads a heredoc body only after its own command's newline", () => {
+    const source = ["cat <<EOF $(true", "EOF", ")", "# payload", "EOF", "# real"].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
+  it("honours escaped quotes in a backtick inside double quotes", () => {
+    const source = "printf '%s\\n' \"`printf '%s' \\\"hello # world\\\"`\" # real";
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("keeps the word boundary across an escaped newline", () => {
     const source = [
       "printf '%s\\n' foo\\",

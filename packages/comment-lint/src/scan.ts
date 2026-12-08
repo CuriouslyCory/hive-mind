@@ -166,7 +166,9 @@ type ShellContext =
   | "processSubstitution"
   | "extendedGlob"
   | "caseStatement"
+  | "conditional"
   | "double"
+  | "escapedDouble"
   | "single"
   | "ansi"
   | "backtick"
@@ -178,6 +180,7 @@ interface Heredoc {
   delimiter: string;
   indented: boolean;
   quoted: boolean;
+  depth: number;
 }
 
 const HEREDOC_OPERATOR = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\[\s\S]|[^\s;&|<>()'"\\])+)/y;
@@ -210,9 +213,16 @@ function shellComments(source: string): RawComment[] {
       context === "group" ||
       context === "processSubstitution" ||
       context === "backtick" ||
-      context === "caseStatement";
-    if (char === "\n" && commandLevel && heredocs.length > 0) {
-      index = skipHeredocs(source, index + 1, heredocs.splice(0));
+      context === "caseStatement" ||
+      context === "conditional";
+    if (char === "\n" && commandLevel && heredocs.some(({ depth }) => depth === stack.length)) {
+      const ready = heredocs.filter(({ depth }) => depth === stack.length);
+      heredocs.splice(
+        0,
+        heredocs.length,
+        ...heredocs.filter(({ depth }) => depth !== stack.length),
+      );
+      index = skipHeredocs(source, index + 1, ready);
       boundary = true;
       continue;
     }
@@ -232,6 +242,13 @@ function shellComments(source: string): RawComment[] {
     if (char === "`" && context === "backtick") {
       stack.pop();
       index++;
+      boundary = false;
+      continue;
+    }
+    if (char === "\\" && next === '"' && insideQuotedBacktick(stack)) {
+      if (context === "escapedDouble") stack.pop();
+      else stack.push("escapedDouble");
+      index += 2;
       boundary = false;
       continue;
     }
@@ -260,8 +277,8 @@ function shellComments(source: string): RawComment[] {
       boundary = false;
       continue;
     }
-    if (context === "double") {
-      if (char === '"') stack.pop();
+    if (context === "double" || context === "escapedDouble") {
+      if (char === '"' && context === "double") stack.pop();
       index++;
       continue;
     }
@@ -305,6 +322,23 @@ function shellComments(source: string): RawComment[] {
       index = end;
       continue;
     }
+    if (boundary && startsShellWord(source, index, "[[")) {
+      if (SHELL_COMMAND_START.test(source.slice(0, index))) {
+        push("conditional", 2);
+        continue;
+      }
+    }
+    if (boundary && context === "conditional" && startsShellWord(source, index, "]]")) {
+      stack.pop();
+      index += 2;
+      boundary = false;
+      continue;
+    }
+    if (context === "conditional" && char === "(") {
+      push("extendedGlob", 1);
+      boundary = false;
+      continue;
+    }
     if (boundary && startsShellWord(source, index, "case")) {
       if (SHELL_COMMAND_START.test(source.slice(0, index))) {
         push("caseStatement", 4);
@@ -336,7 +370,7 @@ function shellComments(source: string): RawComment[] {
       HEREDOC_OPERATOR.lastIndex = index;
       const match = HEREDOC_OPERATOR.exec(source);
       if (match !== null) {
-        heredocs.push(heredocOf(match));
+        heredocs.push({ ...heredocOf(match), depth: stack.length });
         index += match[0].length;
         boundary = false;
         continue;
@@ -383,7 +417,12 @@ function startsShellWord(source: string, index: number, word: string): boolean {
   return source.startsWith(word, index) && (after === undefined || SHELL_METACHARACTER.test(after));
 }
 
-function heredocOf(match: RegExpExecArray): Heredoc {
+function insideQuotedBacktick(stack: ShellContext[]): boolean {
+  const double = stack.lastIndexOf("double");
+  return double >= 0 && stack.lastIndexOf("backtick") > double;
+}
+
+function heredocOf(match: RegExpExecArray): Omit<Heredoc, "depth"> {
   const word = match[2] ?? "";
   const delimiter = word.replace(
     /'([^']*)'|"([^"]*)"|\\([\s\S])/g,
