@@ -56,6 +56,19 @@ describe("findComments", () => {
     expect(texts("a.yml", source)).toEqual(["after the block", "real", 'cut"']);
   });
 
+  it("treats anchored and tagged block scalars as block scalars", () => {
+    const source = [
+      "message: &welcome |",
+      "  # Welcome",
+      "tagged: !!str >-",
+      "  # folded",
+      "- &item |",
+      "  # item",
+      "after: 1 # real",
+    ].join("\n");
+    expect(texts("a.yml", source)).toEqual(["real"]);
+  });
+
   it("reads quoted values after colons in JSON-style flow mappings", () => {
     const source = 'data: {"message":"hello # world"} # real\nlist: ["a#b", "c # d"]\n';
     expect(texts("a.yml", source)).toEqual(["real"]);
@@ -73,6 +86,16 @@ describe("findComments", () => {
       "echo done",
     ].join("\n");
     expect(texts("a.sh", source)).toEqual(["real", "trailing"]);
+  });
+
+  it("starts a shell comment only at a word boundary", () => {
+    const source = [
+      "echo foo\\ #bar",
+      'echo "a"#b',
+      "echo a;# after semicolon",
+      "echo a\\  # after escape",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["after semicolon", "after escape"]);
   });
 
   it("skips heredoc bodies whatever their delimiter, but not here-strings or shifts", () => {

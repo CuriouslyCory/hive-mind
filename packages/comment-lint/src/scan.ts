@@ -164,8 +164,9 @@ function shellComments(source: string): RawComment[] {
     if (lineIndex === 0 && line.startsWith("#!")) continue;
     const startQuote = quote;
     let commentAt = -1;
+    let boundary = true;
     for (let index = 0; index < line.length; index++) {
-      const char = line[index];
+      const char = line[index] ?? "";
       if (quote !== null) {
         if (char === "\\" && quote === '"') index++;
         else if (char === quote) quote = null;
@@ -173,13 +174,15 @@ function shellComments(source: string): RawComment[] {
       }
       if (char === "\\") {
         index++;
+        boundary = false;
         continue;
       }
       if (char === '"' || char === "'") {
         quote = char;
+        boundary = false;
         continue;
       }
-      if (char === "#" && (index === 0 || /\s/.test(line[index - 1] ?? ""))) {
+      if (char === "#" && boundary) {
         commentAt = index;
         comments.push({
           kind: "hash",
@@ -189,6 +192,7 @@ function shellComments(source: string): RawComment[] {
         });
         break;
       }
+      boundary = /[\s;&|()<>]/.test(char);
     }
     if (startQuote === null) {
       heredocs.push(...heredocsOpenedBy(commentAt >= 0 ? line.slice(0, commentAt) : line));
@@ -232,7 +236,8 @@ function insideQuotes(code: string): boolean {
   return quote !== null;
 }
 
-const YAML_BLOCK_SCALAR = /(?:^|:\s+|-\s+)[|>][-+1-9]{0,2}\s*$/;
+const YAML_NODE_PROPERTIES = /^(?:[&!]\S*\s+)*/;
+const YAML_BLOCK_SCALAR = /(?:^|:\s+|-\s+)(?:[&!]\S*\s+)*[|>][-+1-9]{0,2}\s*$/;
 
 function yamlComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
@@ -304,7 +309,7 @@ function blockScalarParentColumn(line: string, indent: number): number {
     column += 2;
     while (line[column] === " ") column++;
   }
-  const rest = line.slice(column);
+  const rest = line.slice(column).replace(YAML_NODE_PROPERTIES, "");
   return rest.startsWith("|") || rest.startsWith(">") ? indent : column;
 }
 
