@@ -15,10 +15,12 @@ export function stripComments(path: string, source: string): string {
   const unique = ranges.filter(
     (range, index) => ranges.findIndex((other) => other.start === range.start) === index,
   );
-  const css = extensionOf(path) === "css";
+  const extension = extensionOf(path);
+  const css = extension === "css";
+  const shell = extension === "sh";
   let result = source;
   for (const range of unique.toReversed()) {
-    result = range.jsx ? removeJsxContainer(result, range) : removeRange(result, range, css);
+    result = range.jsx ? removeJsxContainer(result, range) : removeRange(result, range, css, shell);
   }
   parseScript(path, result);
   return result;
@@ -45,12 +47,15 @@ function removeJsxContainer(source: string, { start, end }: Range): string {
   return removeWholeLines(source, lineStart, lineEnd);
 }
 
-function removeRange(source: string, { start, end }: Range, css: boolean): string {
+function removeRange(source: string, { start, end }: Range, css: boolean, shell: boolean): string {
   const lineStart = source.lastIndexOf("\n", start - 1) + 1;
   const lineEnd = lineEndAt(source, end);
   const before = source.slice(lineStart, start);
   const after = source.slice(end, lineEnd);
   if (before.trim() === "" && after.trim() === "") {
+    if (shell && continuesOntoNextLine(source.slice(0, Math.max(lineStart - 1, 0)))) {
+      return source.slice(0, lineStart) + source.slice(lineEnd);
+    }
     return removeWholeLines(source, lineStart, lineEnd);
   }
   if (after.trim() === "") {
@@ -69,6 +74,11 @@ function removeRange(source: string, { start, end }: Range, css: boolean): strin
   const tight =
     /[([]$/.test(joined) || /^[)\],;]/.test(rest) || (joined.endsWith("{") && rest.startsWith("}"));
   return tight ? joined + rest : `${joined} ${rest}`;
+}
+
+function continuesOntoNextLine(textBeforeNewline: string): boolean {
+  const backslashes = /\\*$/.exec(textBeforeNewline)?.[0].length ?? 0;
+  return backslashes % 2 === 1;
 }
 
 function lineEndAt(source: string, offset: number): number {

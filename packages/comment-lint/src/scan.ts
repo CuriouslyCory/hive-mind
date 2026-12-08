@@ -237,6 +237,7 @@ const YAML_BLOCK_SCALAR = /(?:^|:\s+|-\s+)[|>][-+1-9]{0,2}\s*$/;
 function yamlComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
   let quote: string | null = null;
+  let flowDepth = 0;
   let blockParentColumn: number | null = null;
   let offset = 0;
   for (const line of source.split("\n")) {
@@ -271,9 +272,12 @@ function yamlComments(source: string): RawComment[] {
         valueStart = false;
         continue;
       }
+      if (char === "[" || char === "{") flowDepth++;
+      else if ((char === "]" || char === "}") && flowDepth > 0) flowDepth--;
       const next = line[index + 1] ?? "";
       valueStart =
         ((char === "-" || char === ":" || char === "?") && (next === "" || /\s/.test(next))) ||
+        (char === ":" && flowDepth > 0) ||
         char === "[" ||
         char === "{" ||
         char === ",";

@@ -56,6 +56,11 @@ describe("findComments", () => {
     expect(texts("a.yml", source)).toEqual(["after the block", "real", 'cut"']);
   });
 
+  it("reads quoted values after colons in JSON-style flow mappings", () => {
+    const source = 'data: {"message":"hello # world"} # real\nlist: ["a#b", "c # d"]\n';
+    expect(texts("a.yml", source)).toEqual(["real"]);
+  });
+
   it("skips the shebang, parameter expansions and heredoc bodies in shell", () => {
     const source = [
       "#!/bin/sh",

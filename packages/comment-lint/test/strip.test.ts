@@ -64,6 +64,14 @@ describe("stripComments", () => {
     );
   });
 
+  it("keeps the newline of a shell comment line that ends a continued command", () => {
+    const source = "echo foo \\\n# note\necho bar\n";
+    expect(stripComments("a.sh", source)).toBe("echo foo \\\n\necho bar\n");
+    expect(stripComments("a.sh", "echo foo \\\\\n# note\necho bar\n")).toBe(
+      "echo foo \\\\\necho bar\n",
+    );
+  });
+
   it("keeps directives", () => {
     const source = "// biome-ignore lint/style: reason\nconst a = 1; // gone\n";
     expect(stripComments("a.ts", source)).toBe(
