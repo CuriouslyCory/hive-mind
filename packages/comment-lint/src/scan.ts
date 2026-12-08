@@ -471,6 +471,11 @@ function shellComments(source: string): RawComment[] {
       boundary = context === "group";
       continue;
     }
+    if (context === "conditional" && (char === "|" || char === "&")) {
+      boundary = next === char || source[index - 1] === char;
+      index++;
+      continue;
+    }
     boundary = SHELL_METACHARACTER.test(char);
     index++;
   }
@@ -492,8 +497,16 @@ function startsShellWord(source: string, index: number, word: string): boolean {
   return source.startsWith(word, index) && (after === undefined || SHELL_METACHARACTER.test(after));
 }
 
+function withoutTrailingContinuations(prefix: string): string {
+  let text = prefix.replace(/[ \t]+$/, "");
+  while (text.endsWith("\n") && (/\\*$/.exec(text.slice(0, -1))?.[0].length ?? 0) % 2 === 1) {
+    text = text.slice(0, -2).replace(/[ \t]+$/, "");
+  }
+  return text;
+}
+
 function endsWithUnescapedOperator(prefix: string): boolean {
-  const trimmed = prefix.replace(/[ \t]+$/, "");
+  const trimmed = withoutTrailingContinuations(prefix);
   if (trimmed === "") return true;
   if (!/[;&|()\n]$/.test(trimmed)) return false;
   const backslashes = /\\*$/.exec(trimmed.slice(0, -1))?.[0].length ?? 0;
@@ -501,11 +514,13 @@ function endsWithUnescapedOperator(prefix: string): boolean {
 }
 
 function atEsacPosition(source: string, index: number, bodyStart: number): boolean {
-  const firstInBody = bodyStart !== -1 && /^[ \t\n]*$/.test(source.slice(bodyStart, index));
+  const firstInBody =
+    bodyStart !== -1 && /^(?:[ \t\n]|\\\n)*$/.test(source.slice(bodyStart, index));
   return firstInBody || endsWithUnescapedOperator(source.slice(0, index));
 }
 
-function atCommandStart(prefix: string): boolean {
+function atCommandStart(text: string): boolean {
+  const prefix = withoutTrailingContinuations(text);
   if (/^[ \t\n]*$/.test(prefix) || endsWithUnescapedOperator(prefix)) return true;
   const reserved = SHELL_RESERVED_PREFIX.exec(prefix);
   if (reserved === null) return false;
@@ -529,6 +544,8 @@ const ANSI_C_ESCAPES: Record<string, string> = {
   v: "\v",
 };
 
+const ANSI_C_LITERAL = /^[\\'"?]$/;
+
 function decodeAnsiC(body: string): string {
   return body.replace(
     /\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|c([\s\S])|([\s\S]))/g,
@@ -549,7 +566,8 @@ function decodeAnsiC(body: string): string {
       if (octal !== undefined) return String.fromCharCode(Number.parseInt(octal, 8));
       if (control !== undefined)
         return String.fromCharCode(control.toUpperCase().charCodeAt(0) & 0x1f);
-      return ANSI_C_ESCAPES[character ?? ""] ?? character ?? "";
+      const escaped = character ?? "";
+      return ANSI_C_ESCAPES[escaped] ?? (ANSI_C_LITERAL.test(escaped) ? escaped : `\\${escaped}`);
     },
   );
 }

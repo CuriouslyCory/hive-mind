@@ -272,6 +272,31 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "nested", "keyword", "newline"]);
   });
 
+  it("keeps a command position across a line continuation", () => {
+    const source = [
+      `printf '%s\\n' "$(\\`,
+      `case x in x) printf '%s' "hello # world";; esac)" # real`,
+      "case y in \\",
+      "esac # after",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("keeps an unparenthesized regex alternation inside a conditional word", () => {
+    const source = [
+      `[[ "#bar" =~ foo|#bar ]] && echo match # real`,
+      "[[ a == a && b == b || c ]] # after",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("keeps the backslash of an unrecognized ANSI-C escape in a heredoc delimiter", () => {
+    const source = ["cat <<$'E\\z'", "# payload", "Ez", "# more payload", "E\\z", "# real"].join(
+      "\n",
+    );
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("reads a heredoc declared in a case arm after esac closes it", () => {
     const source = [
       "case x in x) cat <<EOF;; esac",
