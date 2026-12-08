@@ -9,9 +9,16 @@ import {
 } from "./scan.ts";
 
 export function stripComments(path: string, source: string): string {
-  const removable = findComments(path, source).filter((comment) => !comment.directive);
+  const comments = findComments(path, source);
+  const removable = comments.filter((comment) => !comment.directive);
   if (removable.length === 0) return source;
-  const containers = emptyJsxContainers(path, source);
+  const directives = comments.filter((comment) => comment.directive);
+  const containers = emptyJsxContainers(path, source).filter(
+    (container) =>
+      !directives.some(
+        (directive) => container.start <= directive.start && directive.end <= container.end,
+      ),
+  );
   const ranges: Removal[] = removable.map((comment) => {
     const container = containers.find(
       (candidate) => candidate.start <= comment.start && comment.end <= candidate.end,
@@ -23,17 +30,15 @@ export function stripComments(path: string, source: string): string {
   const unique = ranges.filter(
     (range, index) => ranges.findIndex((other) => other.start === range.start) === index,
   );
-  const extension = extensionOf(path);
-  const css = extension === "css";
-  const shell = extension === "sh";
+  const language = languageOf(extensionOf(path));
   let result = source;
   for (const range of unique.toReversed()) {
     result = range.jsx
       ? removeJsxContainer(path, result, range)
-      : removeRange(result, range, css, shell);
+      : removeRange(result, range, language);
   }
   parseScript(path, result);
-  if (extension === "yml" || extension === "yaml") assertSameYamlData(source, result);
+  if (language === "yaml") assertSameYamlData(source, result);
   return result;
 }
 
@@ -47,6 +52,38 @@ function assertSameYamlData(original: string, stripped: string): void {
 
 interface Removal extends Range {
   jsx: boolean;
+}
+
+type Language = "script" | "css" | "shell" | "yaml";
+
+function languageOf(extension: string): Language {
+  if (extension === "css") return "css";
+  if (extension === "sh") return "shell";
+  if (extension === "yml" || extension === "yaml") return "yaml";
+  return "script";
+}
+
+const BLANK: Record<Language, RegExp> = {
+  script: /\s/,
+  css: /[ \t\n\r\f]/,
+  shell: /[ \t]/,
+  yaml: /[ \t]/,
+};
+
+function isBlank(text: string, blank: RegExp): boolean {
+  return [...text].every((character) => blank.test(character));
+}
+
+function trimBlankEnd(text: string, blank: RegExp): string {
+  let end = text.length;
+  while (end > 0 && blank.test(text[end - 1] ?? "")) end--;
+  return text.slice(0, end);
+}
+
+function trimBlankStart(text: string, blank: RegExp): string {
+  let start = 0;
+  while (start < text.length && blank.test(text[start] ?? "")) start++;
+  return text.slice(start);
 }
 
 function removeJsxContainer(path: string, source: string, { start, end }: Range): string {
@@ -93,21 +130,20 @@ function renderedChildren(
   children: { type?: unknown; value?: unknown; expression?: unknown }[],
 ): string[] {
   const rendered: string[] = [];
-  let text: string | null = null;
+  let text = "";
   for (const child of children) {
     if (child.type === "JSXText" && typeof child.value === "string") {
-      text = (text ?? "") + cleanJsxText(child.value);
+      text += cleanJsxText(child.value);
       continue;
     }
+    if (text !== "") rendered.push(text);
+    text = "";
     const empty =
       child.type === "JSXExpressionContainer" &&
       (child.expression as { type?: unknown } | undefined)?.type === "JSXEmptyExpression";
-    if (empty) continue;
-    if (text !== null) rendered.push(text);
-    text = null;
-    rendered.push(String(child.type));
+    if (!empty) rendered.push(String(child.type));
   }
-  if (text !== null) rendered.push(text);
+  if (text !== "") rendered.push(text);
   return rendered;
 }
 
@@ -124,20 +160,23 @@ function cleanJsxText(value: string): string {
   return text;
 }
 
-function removeRange(source: string, { start, end }: Range, css: boolean, shell: boolean): string {
+function removeRange(source: string, { start, end }: Range, language: Language): string {
+  const blank = BLANK[language];
+  const css = language === "css";
+  const shell = language === "shell";
   const lineStart = source.lastIndexOf("\n", start - 1) + 1;
   const lineEnd = lineEndAt(source, end);
   const before = source.slice(lineStart, start);
   const after = source.slice(end, lineEnd);
-  if (before.trim() === "" && after.trim() === "") {
+  if (isBlank(before, blank) && isBlank(after, blank)) {
     if (shell && continuesOntoNextLine(source.slice(0, Math.max(lineStart - 1, 0)))) {
       return source.slice(0, lineStart) + source.slice(lineEnd);
     }
-    return removeWholeLines(source, lineStart, lineEnd);
+    return removeWholeLines(source, lineStart, lineEnd, blank);
   }
-  if (after.trim() === "") {
+  if (isBlank(after, blank)) {
     const prefix = source.slice(0, start);
-    const kept = shell ? prefix.replace(/[ \t]+$/, "") : prefix.trimEnd();
+    const kept = trimBlankEnd(prefix, blank);
     const owned = css
       ? kept.length < prefix.length &&
         cssWhitespaceBelongsToEscape(prefix.slice(0, kept.length + 1))
@@ -149,18 +188,21 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
         : "";
     return kept + terminator + source.slice(end);
   }
-  if (before.trim() === "") {
-    return source.slice(0, start) + source.slice(end).trimStart();
+  if (isBlank(before, blank)) {
+    return source.slice(0, start) + trimBlankStart(source.slice(end), blank);
   }
   if (css) {
     const rest = source.slice(end);
-    const unescapedSpaceBefore = /\s$/.test(before) && !cssWhitespaceBelongsToEscape(before);
-    if (unescapedSpaceBefore) return source.slice(0, start) + rest.trimStart();
-    if (/^\s/.test(rest) && endsWithOpenCssHexEscape(before)) {
+    const spaceBefore = blank.test(before.at(-1) ?? "");
+    const spaceAfter = blank.test(rest[0] ?? "");
+    if (spaceBefore && !cssWhitespaceBelongsToEscape(before)) {
+      return source.slice(0, start) + trimBlankStart(rest, blank);
+    }
+    if (spaceAfter && endsWithOpenCssHexEscape(before)) {
       return `${source.slice(0, start)} ${rest}`;
     }
     if (
-      /^\s/.test(rest) ||
+      spaceAfter ||
       (CSS_SAFE_BEFORE.test(before.at(-1) ?? "") && !continuesOntoNextLine(before.slice(0, -1))) ||
       CSS_SAFE_AFTER.test(rest[0] ?? "")
     ) {
@@ -171,14 +213,15 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
       `line ${line}: removing this CSS comment could join the tokens around it; remove it by hand`,
     );
   }
-  const joined = source.slice(0, start).trimEnd();
-  const rest = source.slice(end).trimStart();
-  if (source.slice(start, end).includes("\n")) return `${joined}\n${rest}`;
+  const joined = trimBlankEnd(source.slice(0, start), blank);
+  const rest = trimBlankStart(source.slice(end), blank);
+  if (LINE_TERMINATOR.test(source.slice(start, end))) return `${joined}\n${rest}`;
   const tight =
     /[([]$/.test(joined) || /^[)\],;]/.test(rest) || (joined.endsWith("{") && rest.startsWith("}"));
   return tight ? joined + rest : `${joined} ${rest}`;
 }
 
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/;
 const CSS_SAFE_BEFORE = /[{};,()[\]:]/;
 const CSS_SAFE_AFTER = /[{};,)[\]:]/;
 
@@ -202,19 +245,24 @@ function lineEndAt(source: string, offset: number): number {
   return newline === -1 ? source.length : newline;
 }
 
-function removeWholeLines(source: string, lineStart: number, lineEnd: number): string {
+function removeWholeLines(
+  source: string,
+  lineStart: number,
+  lineEnd: number,
+  blank: RegExp = BLANK.script,
+): string {
   let removeEnd = lineEnd < source.length ? lineEnd + 1 : lineEnd;
-  const previousBlank = lineStart === 0 || isBlankLineEndingAt(source, lineStart - 1);
+  const previousBlank = lineStart === 0 || isBlankLineEndingAt(source, lineStart - 1, blank);
   if (previousBlank) {
     const nextEnd = lineEndAt(source, removeEnd);
-    if (removeEnd < source.length && source.slice(removeEnd, nextEnd).trim() === "") {
+    if (removeEnd < source.length && isBlank(source.slice(removeEnd, nextEnd), blank)) {
       removeEnd = nextEnd < source.length ? nextEnd + 1 : nextEnd;
     }
   }
   return source.slice(0, lineStart) + source.slice(removeEnd);
 }
 
-function isBlankLineEndingAt(source: string, newlineIndex: number): boolean {
+function isBlankLineEndingAt(source: string, newlineIndex: number, blank: RegExp): boolean {
   const previousStart = source.lastIndexOf("\n", newlineIndex - 1) + 1;
-  return source.slice(previousStart, newlineIndex).trim() === "";
+  return isBlank(source.slice(previousStart, newlineIndex), blank);
 }

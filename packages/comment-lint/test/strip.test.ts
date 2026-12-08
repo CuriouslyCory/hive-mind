@@ -25,9 +25,16 @@ describe("stripComments", () => {
     );
   });
 
-  it("removes an inline JSX comment without changing the text around it", () => {
+  it("refuses an inline JSX comment between text, which would merge two children", () => {
     const source = "export const A = () => <p>hello{/* reason */}world</p>;\n";
-    expect(stripComments("a.tsx", source)).toBe("export const A = () => <p>helloworld</p>;\n");
+    expect(() => stripComments("a.tsx", source)).toThrow(/remove it by hand/);
+  });
+
+  it("keeps a JSX container that also holds a directive", () => {
+    const source = "const a = <div>{/* note */ /* @ts-expect-error reason */}</div>;\n";
+    expect(stripComments("a.tsx", source)).toBe(
+      "const a = <div>{ /* @ts-expect-error reason */}</div>;\n",
+    );
   });
 
   it("refuses to drop an own-line JSX comment that separates two pieces of text", () => {
@@ -43,8 +50,8 @@ describe("stripComments", () => {
     expect(() => stripComments("a.tsx", "const a = <p>hello\n{/* note */}world</p>;\n")).toThrow(
       /remove it by hand/,
     );
-    expect(stripComments("a.tsx", "const a = <p>hello {/* note */}\nworld</p>;\n")).toBe(
-      "const a = <p>hello \nworld</p>;\n",
+    expect(() => stripComments("a.tsx", "const a = <p>hello {/* note */}\nworld</p>;\n")).toThrow(
+      /remove it by hand/,
     );
     expect(() => stripComments("a.tsx", "const a = <p>hello\n{/* note */}\n)</p>;\n")).toThrow(
       /remove it by hand/,
@@ -149,6 +156,25 @@ describe("stripComments", () => {
   it("keeps a non-breaking space that ends a shell word before a trailing comment", () => {
     expect(stripComments("a.sh", "printf '<%s>\\n' foo\u00a0 # note\n")).toBe(
       "printf '<%s>\\n' foo\u00a0\n",
+    );
+  });
+
+  it("keeps a line break held by a comment with any ECMAScript line terminator", () => {
+    for (const terminator of ["\r", "\u2028", "\u2029"]) {
+      const source = `function f() {\n  return /* reason${terminator} continued */ 42;\n}\n`;
+      expect(stripComments("a.ts", source)).toBe("function f() {\n  return\n42;\n}\n");
+    }
+  });
+
+  it("refuses a YAML strip that changes a value hidden by a colliding key", () => {
+    expect(() => stripComments("a.yml", '1: |+\n  hello\n# note\n\n"1": overwrite\n')).toThrow(
+      /change the YAML's data/,
+    );
+  });
+
+  it("uses CSS whitespace rules when removing a selector separator", () => {
+    expect(stripComments("a.css", ".a\u1680/* note */ .b { color: red; }\n")).toBe(
+      ".a\u1680 .b { color: red; }\n",
     );
   });
 

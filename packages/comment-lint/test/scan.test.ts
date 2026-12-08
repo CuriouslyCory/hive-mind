@@ -91,6 +91,15 @@ describe("findComments", () => {
     expect(texts("a.css", source)).toEqual(["real"]);
   });
 
+  it("skips unquoted CSS url tokens spelled with escapes", () => {
+    const source = "a { background: u\\72l(/*segment*/image.png); } /* real */\n";
+    expect(texts("a.css", source)).toEqual(["real"]);
+  });
+
+  it("parses .cjs files as CommonJS", () => {
+    expect(texts("a.cjs", "if (require.main !== module) return;\n// real\n")).toEqual(["real"]);
+  });
+
   it("reads quoted values after anchors and tags", () => {
     const source = [
       'message: &greeting "hello # world" # real',
@@ -268,6 +277,15 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
+  it("decodes Unicode escapes in an ANSI-C heredoc delimiter", () => {
+    const source = ["cat <<$'\\u0045OF'", "# data", "EOF", "# real"].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
+  it("starts a backtick substitution at a word boundary", () => {
+    expect(texts("a.sh", "x=`# note\necho ok`\n")).toEqual(["note"]);
+  });
+
   it("decodes an ANSI-C quoted heredoc delimiter", () => {
     const source = [
       "cat <<$'EOF'",
@@ -325,8 +343,13 @@ describe("findComments", () => {
   });
 
   it("treats the version tag after a pinned GitHub Action as a directive", () => {
-    const source = "- uses: actions/checkout@3d3c42e # v7.0.1\n# v7.0.1 is pinned\n";
-    expect(findComments("a.yml", source).map((c) => c.directive)).toEqual([true, false]);
+    const source = [
+      "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+      "- uses: actions/checkout@v7 # v7.0.1",
+      "# v7.0.1",
+      "",
+    ].join("\n");
+    expect(findComments("a.yml", source).map((c) => c.directive)).toEqual([true, false, false]);
   });
 });
 

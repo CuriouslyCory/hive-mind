@@ -22,6 +22,7 @@ const DIRECTIVE =
   /^[\s*]*(?:biome-ignore|@ts-(?:expect-error|ignore|nocheck|check)\b|\/\s*<reference\b|@vitest-environment\b|@jsxImportSource\b|webpack[A-Z]|[#@]__PURE__|shellcheck\b|yaml-language-server:)/;
 
 const VERSION_TAG = /^\s*v\d+(?:\.\d+)*\s*$/;
+const PINNED_ACTION = /\buses:[ \t]*[^\s#]+@[0-9a-f]{40}[ \t]+$/;
 
 export function extensionOf(path: string): string {
   return /\.([^./]+)$/.exec(path)?.[1] ?? "";
@@ -52,13 +53,18 @@ export function findComments(path: string, source: string): SourceComment[] {
   else if (HASH_EXTENSIONS.has(extension)) raw = yamlComments(source);
   else return [];
   const lineStarts = lineStartsOf(source);
-  return raw.map((comment) => ({
-    ...comment,
-    line: lineAt(lineStarts, comment.start),
-    endLine: lineAt(lineStarts, Math.max(comment.start, comment.end - 1)),
-    directive:
-      isDirective(comment.text) || (comment.kind === "hash" && VERSION_TAG.test(comment.text)),
-  }));
+  return raw.map((comment) => {
+    const line = lineAt(lineStarts, comment.start);
+    const codeBefore = source.slice(lineStarts[line - 1] ?? 0, comment.start);
+    const pinnedActionTag =
+      comment.kind === "hash" && VERSION_TAG.test(comment.text) && PINNED_ACTION.test(codeBefore);
+    return {
+      ...comment,
+      line,
+      endLine: lineAt(lineStarts, Math.max(comment.start, comment.end - 1)),
+      directive: isDirective(comment.text) || pinnedActionTag,
+    };
+  });
 }
 
 export interface Range {
@@ -74,7 +80,8 @@ export function parseScript(path: string, source: string): File | null {
     : extension === "tsx"
       ? ["typescript", "jsx"]
       : ["jsx"];
-  return parse(source, { sourceType: "module", plugins, attachComment: false });
+  const sourceType = extension === "cjs" ? "commonjs" : "module";
+  return parse(source, { sourceType, plugins, attachComment: false });
 }
 
 export function emptyJsxContainers(path: string, source: string): Range[] {
@@ -118,7 +125,24 @@ function scriptComments(path: string, source: string): RawComment[] {
   return comments;
 }
 
-const CSS_UNQUOTED_URL = /url\(\s*(?!["'\s])(?:\\.|[^)\\])*\)/iy;
+const CSS_IDENTIFIER_BEFORE =
+  /(?:[\w-]|\P{ASCII}|\\[0-9a-fA-F]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-fA-F])+$/u;
+const CSS_UNQUOTED_URL_BODY = /[ \t\n\r\f]*(?!["'])(?:\\[\s\S]|[^)\\ \t\n\r\f"'(])*[ \t\n\r\f]*\)/y;
+
+function isCssUrlFunction(source: string, openParenthesis: number): boolean {
+  const name = CSS_IDENTIFIER_BEFORE.exec(
+    source.slice(Math.max(0, openParenthesis - 64), openParenthesis),
+  );
+  if (name === null) return false;
+  const decoded = name[0].replace(
+    /\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\([\s\S])/g,
+    (_, hex?: string, character?: string) =>
+      hex === undefined
+        ? (character ?? "")
+        : String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)),
+  );
+  return decoded.toLowerCase() === "url";
+}
 
 function cssComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
@@ -138,11 +162,12 @@ function cssComments(source: string): RawComment[] {
       quote = char;
       continue;
     }
-    CSS_UNQUOTED_URL.lastIndex = index;
-    const url = CSS_UNQUOTED_URL.exec(source);
-    if (url !== null && !/[\w-]/.test(source[index - 1] ?? "")) {
-      index += url[0].length - 1;
-      continue;
+    if (char === "(" && isCssUrlFunction(source, index)) {
+      CSS_UNQUOTED_URL_BODY.lastIndex = index + 1;
+      if (CSS_UNQUOTED_URL_BODY.exec(source) !== null) {
+        index = CSS_UNQUOTED_URL_BODY.lastIndex - 1;
+        continue;
+      }
     }
     if (char === "/" && source[index + 1] === "*") {
       const close = source.indexOf("*/", index + 2);
@@ -282,7 +307,7 @@ function shellComments(source: string): RawComment[] {
     }
     if (char === "`") {
       push("backtick", 1);
-      boundary = false;
+      boundary = true;
       continue;
     }
     if (context === "double" || context === "escapedDouble") {
@@ -451,10 +476,24 @@ const ANSI_C_ESCAPES: Record<string, string> = {
 
 function decodeAnsiC(body: string): string {
   return body.replace(
-    /\\(?:x([0-9a-fA-F]{1,2})|([0-7]{1,3})|([\s\S]))/g,
-    (_, hex?: string, octal?: string, character?: string) => {
+    /\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|c([\s\S])|([\s\S]))/g,
+    (
+      _,
+      hex?: string,
+      unicode?: string,
+      longUnicode?: string,
+      octal?: string,
+      control?: string,
+      character?: string,
+    ) => {
       if (hex !== undefined) return String.fromCharCode(Number.parseInt(hex, 16));
+      const codePoint = unicode ?? longUnicode;
+      if (codePoint !== undefined) {
+        return String.fromCodePoint(Math.min(Number.parseInt(codePoint, 16), 0x10ffff));
+      }
       if (octal !== undefined) return String.fromCharCode(Number.parseInt(octal, 8));
+      if (control !== undefined)
+        return String.fromCharCode(control.toUpperCase().charCodeAt(0) & 0x1f);
       return ANSI_C_ESCAPES[character ?? ""] ?? character ?? "";
     },
   );
@@ -517,7 +556,7 @@ export function yamlData(source: string): unknown[] {
   if (!Array.isArray(documents)) return [];
   const [error] = documents.flatMap((document) => document.errors);
   if (error !== undefined) throw new Error(error.message);
-  return documents.map((document) => document.toJS());
+  return documents.map((document) => document.toJS({ mapAsMap: true }));
 }
 
 function yamlComments(source: string): RawComment[] {
