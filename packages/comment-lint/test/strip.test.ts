@@ -81,6 +81,19 @@ describe("stripComments", () => {
     );
   });
 
+  it("keeps the whitespace after a CSS hex escape's terminator", () => {
+    expect(stripComments("a.css", ".\\31 /* reason */ a { color: red }\n")).toBe(
+      ".\\31  a { color: red }\n",
+    );
+    expect(stripComments("a.css", ".\\78 /* note */ .y { color: red; }\n")).toBe(
+      ".\\78  .y { color: red; }\n",
+    );
+    expect(stripComments("a.css", ".a { --x: \\31 /* note */\n; }\n")).toBe(
+      ".a { --x: \\31 \n; }\n",
+    );
+    expect(stripComments("a.css", ".a { color: red /* note */; }\n")).toBe(".a { color: red ; }\n");
+  });
+
   it("refuses an inline CSS comment whose removal could join or split tokens", () => {
     for (const source of [
       ".card/* reason */.active { color: red; }\n",

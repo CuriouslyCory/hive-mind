@@ -136,17 +136,20 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
     return removeWholeLines(source, lineStart, lineEnd);
   }
   if (after.trim() === "") {
-    const kept = source.slice(0, start).trimEnd();
-    const escaped =
-      (shell || css) && continuesOntoNextLine(kept) ? (source[kept.length] ?? "") : "";
-    return kept + escaped + source.slice(end);
+    const prefix = source.slice(0, start);
+    const kept = prefix.trimEnd();
+    const owned = css
+      ? kept.length < prefix.length &&
+        cssWhitespaceBelongsToEscape(prefix.slice(0, kept.length + 1))
+      : shell && continuesOntoNextLine(kept);
+    return kept + (owned ? (prefix[kept.length] ?? "") : "") + source.slice(end);
   }
   if (before.trim() === "") {
     return source.slice(0, start) + source.slice(end).trimStart();
   }
   if (css) {
     const rest = source.slice(end);
-    const unescapedSpaceBefore = /\s$/.test(before) && !continuesOntoNextLine(before.slice(0, -1));
+    const unescapedSpaceBefore = /\s$/.test(before) && !cssWhitespaceBelongsToEscape(before);
     if (unescapedSpaceBefore) return source.slice(0, start) + rest.trimStart();
     if (
       /^\s/.test(rest) ||
@@ -170,6 +173,13 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
 
 const CSS_SAFE_BEFORE = /[{};,()[\]:]/;
 const CSS_SAFE_AFTER = /[{};,)[\]:]/;
+
+function cssWhitespaceBelongsToEscape(textEndingInWhitespace: string): boolean {
+  const body = textEndingInWhitespace.slice(0, -1);
+  if (continuesOntoNextLine(body)) return true;
+  const hexEscape = /(\\+)[0-9a-fA-F]{1,6}$/.exec(body);
+  return hexEscape !== null && (hexEscape[1]?.length ?? 0) % 2 === 1;
+}
 
 function continuesOntoNextLine(textBeforeNewline: string): boolean {
   const backslashes = /\\*$/.exec(textBeforeNewline)?.[0].length ?? 0;
