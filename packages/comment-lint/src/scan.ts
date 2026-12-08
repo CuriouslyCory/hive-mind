@@ -1,5 +1,6 @@
 import { type ParserPlugin, parse } from "@babel/parser";
 import type { File } from "@babel/types";
+import { Parser, parseAllDocuments } from "yaml";
 
 export type CommentKind = "line" | "block" | "hash";
 
@@ -146,191 +147,217 @@ function cssComments(source: string): RawComment[] {
   return comments;
 }
 
-function shellComments(source: string): RawComment[] {
-  const comments: RawComment[] = [];
-  let quote: string | null = null;
-  const heredocs: Heredoc[] = [];
-  let offset = 0;
-  const lines = source.split("\n");
-  let boundary = true;
-  let continued = false;
-  let expansionDepth = 0;
-  for (const [lineIndex, line] of lines.entries()) {
-    const lineOffset = offset;
-    offset += line.length + 1;
-    const heredoc = heredocs[0];
-    if (heredoc !== undefined) {
-      const candidate = heredoc.indented ? line.replace(/^\t+/, "") : line;
-      if (candidate === heredoc.delimiter) heredocs.shift();
-      continue;
-    }
-    if (lineIndex === 0 && line.startsWith("#!")) continue;
-    const startQuote = quote;
-    let commentAt = -1;
-    if (!continued) boundary = true;
-    continued = false;
-    for (let index = 0; index < line.length; index++) {
-      const char = line[index] ?? "";
-      if (quote !== null) {
-        if (char === "\\" && quote === '"') index++;
-        else if (char === quote) quote = null;
-        continue;
-      }
-      if (char === "\\") {
-        continued = index === line.length - 1;
-        if (!continued) boundary = false;
-        index++;
-        continue;
-      }
-      if (char === '"' || char === "'") {
-        quote = char;
-        boundary = false;
-        continue;
-      }
-      if (char === "$" && line[index + 1] === "{") {
-        expansionDepth++;
-        index++;
-        boundary = false;
-        continue;
-      }
-      if (expansionDepth > 0) {
-        if (char === "}") expansionDepth--;
-        boundary = false;
-        continue;
-      }
-      if (char === "#" && boundary) {
-        commentAt = index;
-        comments.push({
-          kind: "hash",
-          start: lineOffset + index,
-          end: lineOffset + line.length,
-          text: line.slice(index + 1),
-        });
-        break;
-      }
-      boundary = /[\s;&|()<>]/.test(char);
-    }
-    if (startQuote === null) {
-      heredocs.push(...heredocsOpenedBy(commentAt >= 0 ? line.slice(0, commentAt) : line));
-    }
-  }
-  return comments;
-}
+type ShellContext =
+  | "command"
+  | "substitution"
+  | "group"
+  | "double"
+  | "single"
+  | "ansi"
+  | "backtick"
+  | "parameter"
+  | "arithmetic"
+  | "arithmeticGroup";
 
 interface Heredoc {
   delimiter: string;
   indented: boolean;
 }
 
-const HEREDOC_OPERATOR = /(?<!<)<<(?!<)(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)/g;
+const HEREDOC_OPERATOR = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)/y;
+const SHELL_METACHARACTER = /[\s;&|()<>]/;
 
-function heredocsOpenedBy(code: string): Heredoc[] {
-  const opened: Heredoc[] = [];
-  for (const match of code.matchAll(HEREDOC_OPERATOR)) {
-    const prefix = code.slice(0, match.index);
-    const arithmetic = (prefix.match(/\(\(/g)?.length ?? 0) > (prefix.match(/\)\)/g)?.length ?? 0);
-    if (arithmetic || insideQuotes(prefix)) continue;
-    const word = match[2] ?? "";
-    const delimiter = word.replace(
-      /'([^']*)'|"([^"]*)"|\\(.)/g,
-      (_, single?: string, double?: string, escaped?: string) => single ?? double ?? escaped ?? "",
-    );
-    opened.push({ delimiter, indented: match[1] === "-" });
-  }
-  return opened;
-}
-
-function insideQuotes(code: string): boolean {
-  let quote: string | null = null;
-  for (let index = 0; index < code.length; index++) {
-    const char = code[index];
-    if (quote === null && char === "\\") index++;
-    else if (quote === '"' && char === "\\") index++;
-    else if (quote === null && (char === '"' || char === "'")) quote = char;
-    else if (char === quote) quote = null;
-  }
-  return quote !== null;
-}
-
-const YAML_NODE_PROPERTIES = /^(?:[&!]\S*\s+)*/;
-const YAML_BLOCK_SCALAR = /(?:^|:\s+|-\s+)(?:[&!]\S*\s+)*[|>][-+1-9]{0,2}\s*$/;
-
-function yamlComments(source: string): RawComment[] {
+function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
-  let quote: string | null = null;
-  let flowDepth = 0;
-  let blockParentColumn: number | null = null;
-  let offset = 0;
-  for (const line of source.split("\n")) {
-    const lineOffset = offset;
-    offset += line.length + 1;
-    const indent = line.length - line.trimStart().length;
-    if (blockParentColumn !== null) {
-      if (line.trim() === "" || indent > blockParentColumn) continue;
-      blockParentColumn = null;
+  const stack: ShellContext[] = ["command"];
+  const heredocs: Heredoc[] = [];
+  let boundary = true;
+  let index = source.startsWith("#!") ? lineEndAt(source, 0) : 0;
+  const push = (context: ShellContext, width: number): void => {
+    stack.push(context);
+    index += width;
+  };
+  while (index < source.length) {
+    const char = source[index] ?? "";
+    const next = source[index + 1] ?? "";
+    const context = stack[stack.length - 1] ?? "command";
+    const commandLevel = context === "command" || context === "substitution" || context === "group";
+    if (char === "\n" && commandLevel && heredocs.length > 0) {
+      index = skipHeredocs(source, index + 1, heredocs.splice(0));
+      boundary = true;
+      continue;
     }
-    let valueStart = quote === null;
-    let commentAt = -1;
-    for (let index = 0; index < line.length; index++) {
-      const char = line[index] ?? "";
-      if (quote === "'") {
-        if (char === "'" && line[index + 1] === "'") index++;
-        else if (char === "'") quote = null;
+    if (context === "single") {
+      if (char === "'") stack.pop();
+      index++;
+      continue;
+    }
+    if (context === "ansi" || context === "backtick") {
+      if (char === "\\") index += 2;
+      else {
+        if (char === (context === "ansi" ? "'" : "`")) stack.pop();
+        index++;
+      }
+      continue;
+    }
+    if (char === "\\") {
+      if (commandLevel && next !== "\n") boundary = false;
+      index += 2;
+      continue;
+    }
+    if (char === "$" && next === "(" && source[index + 2] === "(") {
+      push("arithmetic", 3);
+      boundary = false;
+      continue;
+    }
+    if (char === "$" && next === "(") {
+      push("substitution", 2);
+      boundary = true;
+      continue;
+    }
+    if (char === "$" && next === "{") {
+      push("parameter", 2);
+      boundary = false;
+      continue;
+    }
+    if (char === "`") {
+      push("backtick", 1);
+      boundary = false;
+      continue;
+    }
+    if (context === "double") {
+      if (char === '"') stack.pop();
+      index++;
+      continue;
+    }
+    if (char === "$" && next === "'" && context !== "arithmetic") {
+      push("ansi", 2);
+      boundary = false;
+      continue;
+    }
+    if (char === '"' || (char === "'" && context !== "arithmetic")) {
+      push(char === '"' ? "double" : "single", 1);
+      boundary = false;
+      continue;
+    }
+    if (context === "parameter") {
+      if (char === "}") stack.pop();
+      index++;
+      continue;
+    }
+    if (context === "arithmetic" || context === "arithmeticGroup") {
+      if (char === "(") push("arithmeticGroup", 1);
+      else if (context === "arithmeticGroup" && char === ")") {
+        stack.pop();
+        index++;
+      } else if (char === ")" && next === ")") {
+        stack.pop();
+        index += 2;
+      } else index++;
+      continue;
+    }
+    if (char === "#" && boundary) {
+      const end = lineEndAt(source, index);
+      comments.push({ kind: "hash", start: index, end, text: source.slice(index + 1, end) });
+      index = end;
+      continue;
+    }
+    if (boundary && char === "(" && next === "(") {
+      push("arithmetic", 2);
+      continue;
+    }
+    if (char === "<" && next === "<") {
+      if (source[index + 2] === "<") {
+        index += 3;
+        boundary = false;
         continue;
       }
-      if (quote === '"') {
-        if (char === "\\") index++;
-        else if (char === '"') quote = null;
+      HEREDOC_OPERATOR.lastIndex = index;
+      const match = HEREDOC_OPERATOR.exec(source);
+      if (match !== null) {
+        heredocs.push(heredocOf(match));
+        index += match[0].length;
+        boundary = false;
         continue;
       }
-      if (/\s/.test(char)) continue;
-      if (char === "#" && (index === 0 || /\s/.test(line[index - 1] ?? ""))) {
-        commentAt = index;
-        break;
-      }
-      if (valueStart && (char === '"' || char === "'")) {
-        quote = char;
-        valueStart = false;
-        continue;
-      }
-      if (valueStart && (char === "&" || char === "!")) {
-        while (index + 1 < line.length && !/[\s,[\]{}]/.test(line[index + 1] ?? "")) index++;
-        continue;
-      }
-      if (char === "[" || char === "{") flowDepth++;
-      else if ((char === "]" || char === "}") && flowDepth > 0) flowDepth--;
-      const next = line[index + 1] ?? "";
-      valueStart =
-        ((char === "-" || char === ":" || char === "?") && (next === "" || /\s/.test(next))) ||
-        (char === ":" && flowDepth > 0) ||
-        char === "[" ||
-        char === "{" ||
-        char === ",";
     }
-    if (commentAt >= 0) {
-      comments.push({
-        kind: "hash",
-        start: lineOffset + commentAt,
-        end: lineOffset + line.length,
-        text: line.slice(commentAt + 1),
-      });
+    if (char === "(") {
+      push("group", 1);
+      boundary = true;
+      continue;
     }
-    const code = commentAt >= 0 ? line.slice(0, commentAt) : line;
-    if (quote === null && YAML_BLOCK_SCALAR.test(code)) {
-      blockParentColumn = blockScalarParentColumn(line, indent);
+    if (char === ")" && context !== "command") {
+      stack.pop();
+      index++;
+      boundary = context === "group";
+      continue;
     }
+    boundary = SHELL_METACHARACTER.test(char);
+    index++;
   }
   return comments;
 }
 
-function blockScalarParentColumn(line: string, indent: number): number {
-  let column = indent;
-  while (line.startsWith("- ", column)) {
-    column += 2;
-    while (line[column] === " ") column++;
+function heredocOf(match: RegExpExecArray): Heredoc {
+  const delimiter = (match[2] ?? "").replace(
+    /'([^']*)'|"([^"]*)"|\\(.)/g,
+    (_, single?: string, double?: string, escaped?: string) => single ?? double ?? escaped ?? "",
+  );
+  return { delimiter, indented: match[1] === "-" };
+}
+
+function skipHeredocs(source: string, start: number, heredocs: Heredoc[]): number {
+  let position = start;
+  for (const heredoc of heredocs) {
+    while (position < source.length) {
+      const end = lineEndAt(source, position);
+      const line = source.slice(position, end);
+      position = end + 1;
+      if ((heredoc.indented ? line.replace(/^\t+/, "") : line) === heredoc.delimiter) break;
+    }
   }
-  const rest = line.slice(column).replace(YAML_NODE_PROPERTIES, "");
-  return rest.startsWith("|") || rest.startsWith(">") ? indent : column;
+  return position;
+}
+
+function lineEndAt(source: string, from: number): number {
+  const end = source.indexOf("\n", from);
+  return end === -1 ? source.length : end;
+}
+
+export function assertValidYaml(source: string): void {
+  const [error] = parseAllDocuments(source).flatMap((document) =>
+    "errors" in document ? document.errors : [],
+  );
+  if (error !== undefined) throw new Error(error.message);
+}
+
+function yamlComments(source: string): RawComment[] {
+  assertValidYaml(source);
+  const comments: RawComment[] = [];
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (typeof value !== "object" || value === null) return;
+    const token = value as { type?: unknown; offset?: unknown; source?: unknown };
+    if (
+      token.type === "comment" &&
+      typeof token.offset === "number" &&
+      typeof token.source === "string"
+    ) {
+      comments.push({
+        kind: "hash",
+        start: token.offset,
+        end: token.offset + token.source.length,
+        text: token.source.slice(1),
+      });
+      return;
+    }
+    for (const child of Object.values(token)) visit(child);
+  };
+  for (const document of new Parser().parse(source)) visit(document);
+  return comments.sort((left, right) => left.start - right.start);
 }
 
 function lineStartsOf(source: string): number[] {

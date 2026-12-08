@@ -427,6 +427,9 @@ importers:
       '@babel/parser':
         specifier: ^7.29.17
         version: 7.29.17
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
     devDependencies:
       '@babel/types':
         specifier: ^7.29.17

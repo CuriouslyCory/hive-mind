@@ -1,4 +1,11 @@
-import { emptyJsxContainers, extensionOf, findComments, parseScript, type Range } from "./scan.ts";
+import {
+  assertValidYaml,
+  emptyJsxContainers,
+  extensionOf,
+  findComments,
+  parseScript,
+  type Range,
+} from "./scan.ts";
 
 export function stripComments(path: string, source: string): string {
   const removable = findComments(path, source).filter((comment) => !comment.directive);
@@ -23,6 +30,7 @@ export function stripComments(path: string, source: string): string {
     result = range.jsx ? removeJsxContainer(result, range) : removeRange(result, range, css, shell);
   }
   parseScript(path, result);
+  if (extension === "yml" || extension === "yaml") assertValidYaml(result);
   return result;
 }
 

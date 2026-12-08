@@ -62,8 +62,9 @@ describe("findComments", () => {
       "  # Welcome",
       "tagged: !!str >-",
       "  # folded",
-      "- &item |",
-      "  # item",
+      "items:",
+      "  - &item |",
+      "    # item",
       "after: 1 # real",
     ].join("\n");
     expect(texts("a.yml", source)).toEqual(["real"]);
@@ -74,11 +75,17 @@ describe("findComments", () => {
     expect(texts("a.yml", source)).toEqual(["real"]);
   });
 
+  it("keeps a block scalar whose indicator is on its own line", () => {
+    const source = "message:\n  |\n    # Welcome\n    hello # world\nnext: 1 # real\n";
+    expect(texts("a.yml", source)).toEqual(["real"]);
+  });
+
   it("reads quoted values after anchors and tags", () => {
     const source = [
       'message: &greeting "hello # world" # real',
       "tagged: !!str 'a # b'",
-      '- &item !local "c # d"',
+      "items:",
+      '  - &item !local "c # d"',
       'flow: [&x "e # f", !t "g # h"]',
     ].join("\n");
     expect(texts("a.yml", source)).toEqual(["real"]);
@@ -117,6 +124,17 @@ describe("findComments", () => {
       "# comment",
     ].join("\n");
     expect(texts("a.sh", source)).toEqual(["real", "after", "comment"]);
+  });
+
+  it("tracks quotes inside command substitutions and ANSI-C strings", () => {
+    const source = [
+      `printf '%s\\n' "$(printf '%s' "hello # world")" # real`,
+      "printf '%s\\n' $'it\\'s # data' # ansi",
+      "echo $(echo a # inner",
+      ") # outer",
+      "echo $(( 16#ff )) `echo b # tick` # end",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "ansi", "inner", "outer", "end"]);
   });
 
   it("keeps the word boundary across an escaped newline", () => {
