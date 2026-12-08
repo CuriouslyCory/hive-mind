@@ -30,6 +30,13 @@ describe("stripComments", () => {
     expect(stripComments("a.tsx", source)).toBe("try {\n  run();\n} catch {}\n");
   });
 
+  it("keeps the line break a multi-line comment held between tokens", () => {
+    const source = "function f() {\n  return /* reason\n  continued */ 42;\n}\n";
+    const stripped = stripComments("a.ts", source);
+    expect(stripped).toBe("function f() {\n  return\n42;\n}\n");
+    expect(new Function(`${stripped}; return f();`)()).toBeUndefined();
+  });
+
   it("keeps CSS tokens joined or spaced as they were around an inline comment", () => {
     expect(stripComments("a.css", ".card/* reason */.active { color: red; }\n")).toBe(
       ".card.active { color: red; }\n",

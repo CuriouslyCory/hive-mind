@@ -42,6 +42,7 @@ function removeRange(source: string, { start, end }: Range, css: boolean): strin
   }
   const joined = source.slice(0, start).trimEnd();
   const rest = source.slice(end).trimStart();
+  if (source.slice(start, end).includes("\n")) return `${joined}\n${rest}`;
   const tight =
     /[([]$/.test(joined) || /^[)\],;]/.test(rest) || (joined.endsWith("{") && rest.startsWith("}"));
   return tight ? joined + rest : `${joined} ${rest}`;
