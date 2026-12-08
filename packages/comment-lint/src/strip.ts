@@ -28,7 +28,9 @@ export function stripComments(path: string, source: string): string {
   const shell = extension === "sh";
   let result = source;
   for (const range of unique.toReversed()) {
-    result = range.jsx ? removeJsxContainer(result, range) : removeRange(result, range, css, shell);
+    result = range.jsx
+      ? removeJsxContainer(path, result, range)
+      : removeRange(result, range, css, shell);
   }
   parseScript(path, result);
   if (extension === "yml" || extension === "yaml") assertSameYamlData(source, result);
@@ -43,46 +45,83 @@ function assertSameYamlData(original: string, stripped: string): void {
   }
 }
 
-function isJsxText(before: string | undefined, after: string | undefined): boolean {
-  return (
-    before !== undefined && after !== undefined && !/[\s>}]/.test(before) && !/[<{]/.test(after)
-  );
-}
-
 interface Removal extends Range {
   jsx: boolean;
 }
 
-function removeJsxContainer(source: string, { start, end }: Range): string {
+function removeJsxContainer(path: string, source: string, { start, end }: Range): string {
   const lineStart = source.lastIndexOf("\n", start - 1) + 1;
   const lineEnd = lineEndAt(source, end);
-  const startsLine = source.slice(lineStart, start).trim() === "";
-  const endsLine = source.slice(end, lineEnd).trim() === "";
-  if (!startsLine || !endsLine) {
-    const joinsTextAcrossLines =
-      (endsLine &&
-        lineEnd < source.length &&
-        isJsxText(source[start - 1], source.slice(lineEnd).trimStart()[0])) ||
-      (startsLine &&
-        lineStart > 0 &&
-        isJsxText(source.slice(0, lineStart).trimEnd().at(-1), source[end]));
-    if (joinsTextAcrossLines) {
-      const line = source.slice(0, start).split("\n").length;
-      throw new Error(
-        `line ${line}: removing this JSX comment would add a space between the text around it; remove it by hand`,
-      );
-    }
-    return source.slice(0, start) + source.slice(end);
-  }
-  const previous = source.slice(0, lineStart).trimEnd().at(-1) ?? "";
-  const next = source.slice(lineEnd).trimStart().at(0) ?? "";
-  if (!/[>}(]/.test(previous) && !/[<{)]/.test(next)) {
+  const ownLine =
+    source.slice(lineStart, start).trim() === "" && source.slice(end, lineEnd).trim() === "";
+  const result = ownLine
+    ? removeWholeLines(source, lineStart, lineEnd)
+    : source.slice(0, start) + source.slice(end);
+  if (jsxText(path, result) !== jsxText(path, source)) {
     const line = source.slice(0, start).split("\n").length;
     throw new Error(
-      `line ${line}: removing this JSX comment would join the text around it; remove it by hand`,
+      `line ${line}: removing this JSX comment would change the text around it; remove it by hand`,
     );
   }
-  return removeWholeLines(source, lineStart, lineEnd);
+  return result;
+}
+
+function jsxText(path: string, source: string): string {
+  const elements: string[][] = [];
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (typeof value !== "object" || value === null) return;
+    const node = value as { type?: unknown; children?: unknown };
+    if (
+      (node.type === "JSXElement" || node.type === "JSXFragment") &&
+      Array.isArray(node.children)
+    ) {
+      elements.push(renderedChildren(node.children));
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (key !== "loc" && key !== "comments") visit(child);
+    }
+  };
+  visit(parseScript(path, source)?.program);
+  return JSON.stringify(elements);
+}
+
+function renderedChildren(
+  children: { type?: unknown; value?: unknown; expression?: unknown }[],
+): string[] {
+  const rendered: string[] = [];
+  let text: string | null = null;
+  for (const child of children) {
+    if (child.type === "JSXText" && typeof child.value === "string") {
+      text = (text ?? "") + cleanJsxText(child.value);
+      continue;
+    }
+    const empty =
+      child.type === "JSXExpressionContainer" &&
+      (child.expression as { type?: unknown } | undefined)?.type === "JSXEmptyExpression";
+    if (empty) continue;
+    if (text !== null) rendered.push(text);
+    text = null;
+    rendered.push(String(child.type));
+  }
+  if (text !== null) rendered.push(text);
+  return rendered;
+}
+
+function cleanJsxText(value: string): string {
+  const lines = value.split(/\r\n|\n|\r/);
+  const lastNonEmpty = lines.findLastIndex((line) => /[^ \t]/.test(line));
+  let text = "";
+  for (const [index, line] of lines.entries()) {
+    let trimmed = line.replace(/\t/g, " ");
+    if (index > 0) trimmed = trimmed.replace(/^ +/, "");
+    if (index < lines.length - 1) trimmed = trimmed.replace(/ +$/, "");
+    if (trimmed !== "") text += index === lastNonEmpty ? trimmed : `${trimmed} `;
+  }
+  return text;
 }
 
 function removeRange(source: string, { start, end }: Range, css: boolean, shell: boolean): string {
@@ -107,7 +146,8 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
   }
   if (css) {
     const rest = source.slice(end);
-    if (/\s$/.test(before)) return source.slice(0, start) + rest.trimStart();
+    const unescapedSpaceBefore = /\s$/.test(before) && !continuesOntoNextLine(before.slice(0, -1));
+    if (unescapedSpaceBefore) return source.slice(0, start) + rest.trimStart();
     if (
       /^\s/.test(rest) ||
       CSS_SAFE_BEFORE.test(before.at(-1) ?? "") ||

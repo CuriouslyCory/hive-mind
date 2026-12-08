@@ -46,6 +46,9 @@ describe("stripComments", () => {
     expect(stripComments("a.tsx", "const a = <p>hello {/* note */}\nworld</p>;\n")).toBe(
       "const a = <p>hello \nworld</p>;\n",
     );
+    expect(() => stripComments("a.tsx", "const a = <p>hello\n{/* note */}\n)</p>;\n")).toThrow(
+      /remove it by hand/,
+    );
   });
 
   it("keeps the braces of an empty block that held a comment", () => {
@@ -69,6 +72,12 @@ describe("stripComments", () => {
   it("keeps an escaped space before a trailing CSS comment", () => {
     expect(stripComments("a.css", ".a { --x: foo\\ /*comment*/\n; }\n")).toBe(
       ".a { --x: foo\\ \n; }\n",
+    );
+  });
+
+  it("keeps the whitespace after an escaped space before an inline CSS comment", () => {
+    expect(stripComments("a.css", ".x\\ /* note */ .y { color: red; }\n")).toBe(
+      ".x\\  .y { color: red; }\n",
     );
   });
 
