@@ -37,7 +37,6 @@ afterAll(async () => {
   await testDb?.drop();
 });
 
-/** A Project with an active Plan, a Task and two live Sessions of one User. */
 async function setup() {
   const base = await setupProject(testDb.db);
   const a = await sessionAged(testDb.db, base.project.id, base.principal, MINUTE, {

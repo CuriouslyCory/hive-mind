@@ -2,15 +2,6 @@ import { DEFAULT_PAGE_LIMIT } from "@hivemind/contract";
 import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import { apiError } from "./authorize";
 
-// Keyset pagination over (created_at, id), oldest first. The cursor holds
-// the last row's position, so pages stay consistent while rows are added or
-// deleted, and a page costs one indexed range scan however deep it is.
-//
-// `created_at` has microsecond precision but a JS Date only milliseconds, so
-// the position is read from Postgres as text (UTC, microseconds) rather than
-// round-tripped through a Date, which would repeat or skip rows created in
-// the same millisecond.
-
 export interface Position {
   createdAt: string;
   id: string;
@@ -26,12 +17,10 @@ function isPositionTime(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 19) === seconds;
 }
 
-/** The row's position as exact UTC text; select it alongside the row. */
 export function positionOf(createdAt: AnyColumn): SQL<string> {
   return sql<string>`to_char(${createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 }
 
-/** Rows after `position` in (created_at, id) order. */
 export function after(createdAt: AnyColumn, id: AnyColumn, position: Position): SQL {
   return sql`(${createdAt}, ${id}) > (${position.createdAt}::timestamptz, ${position.id}::uuid)`;
 }
@@ -40,7 +29,6 @@ export function encodeCursor(position: Position): string {
   return Buffer.from(`${position.createdAt}|${position.id}`).toString("base64url");
 }
 
-/** The position in a cursor from a previous page; 400 for anything else. */
 export function decodeCursor(cursor: string): Position {
   const [createdAt = "", id = "", ...rest] = Buffer.from(cursor, "base64url")
     .toString("utf8")
@@ -51,10 +39,6 @@ export function decodeCursor(cursor: string): Position {
   return { createdAt, id };
 }
 
-/**
- * Turns `limit + 1` fetched rows into a page: the first `limit` items, and a
- * cursor when the extra row shows there is more.
- */
 export function toPage<Row extends { position: string; id: string }, Item>(
   rows: Row[],
   limit: number,

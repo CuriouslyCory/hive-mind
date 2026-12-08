@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// npm entry point for the hivemind CLI. The binary itself ships in one
-// optional dependency per platform, `<this package's name>-<os>-<arch>`, which
-// npm installs only where its os/cpu/libc fields match. This file finds that
-// package, runs its binary with the same arguments and stdio, forwards
-// termination signals to it, and ends the same way it did: the same exit code,
-// or the same signal.
-//
-// Plain JavaScript with no dependencies so it runs on any supported Node
-// without a build step. scripts/npm-packages.ts copies it into the package.
 
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -53,12 +44,6 @@ try {
 
 const child = spawn(binary, process.argv.slice(2), { stdio: "inherit" });
 
-// Forwarding covers a signal sent to this process alone, such as `kill <pid>`
-// from a supervisor. A terminal's Ctrl-C (or a kill of the whole process
-// group) reaches both processes already, so the binary then gets the signal
-// twice within milliseconds; it treats a repeat of the same signal within a
-// short window as one interruption (src/interrupt.ts in the CLI), so this
-// stays a clean cancel rather than the "second Ctrl-C, exit now" path.
 const forward = (signal) => {
   child.kill(signal);
 };
@@ -76,8 +61,6 @@ child.on("exit", (code, signal) => {
   if (signal === "SIGILL" && platform === "linux-x64") {
     process.stderr.write("hivemind: the binary needs a CPU with AVX2 (x86-64-v3).\n");
   }
-  // Re-raise so the caller sees the same signal; the exit code is the shell
-  // convention in case the signal does not terminate this process.
   process.exitCode = 128 + (constants.signals[signal] ?? 0);
   process.kill(process.pid, signal);
 });

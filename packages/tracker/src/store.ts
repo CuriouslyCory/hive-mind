@@ -38,23 +38,8 @@ import type {
   TrackerSnapshot,
 } from "./types.ts";
 
-// The tracker's reads and its rules (docs/tracker.md). Every writer, the page's
-// server action and the agent CLI alike, goes through `runTrackerCommand` or
-// `runTrackerBatch`, so the rules live only here.
-//
-// This module is loaded by the CLI under Node's type stripping, so it imports
-// runtime values only from packages that load that way: @hivemind/db's schema
-// entry, not its root (whose modules use syntax Node cannot strip).
-//
-// Optimistic concurrency: a caller sends back the `updatedAt` it read, and the
-// write's WHERE clause includes it. Writes here store updated_at at
-// millisecond precision, the precision a JavaScript Date (and so the ISO
-// string a caller holds) has, and an update always moves it forward by at
-// least a millisecond, so two writes never leave the same value.
-
 export type TrackerErrorKind = "input" | "conflict" | "not_found" | "rule";
 
-/** A refusal whose message is safe to show to the user or agent that sent the command. */
 export class TrackerError extends Error {
   readonly kind: TrackerErrorKind;
 
@@ -65,14 +50,12 @@ export class TrackerError extends Error {
   }
 }
 
-/** The input failed validation. The message lists each failing field path. */
 export class TrackerInputError extends TrackerError {
   constructor(message: string) {
     super("input", message);
   }
 }
 
-/** The row changed since the caller read it. */
 export class TrackerConflictError extends TrackerError {
   constructor(message: string) {
     super("conflict", message);
@@ -85,7 +68,6 @@ export class TrackerNotFoundError extends TrackerError {
   }
 }
 
-/** The input is valid but a tracker rule forbids the change. */
 export class TrackerRuleError extends TrackerError {
   constructor(message: string) {
     super("rule", message);
@@ -106,21 +88,17 @@ function parseInput<S extends z.ZodType>(schema: S, raw: unknown): z.output<S> {
   throw new TrackerInputError(`Invalid input: ${listed.join("; ")}`);
 }
 
-/** The current time at millisecond precision, for a new row's updated_at. */
 const nowMs = () => sql`date_trunc('milliseconds', clock_timestamp())`;
 
-/** The current time at millisecond precision, but always after the row's previous updated_at. */
 function nextUpdatedAt(column: AnyPgColumn): SQL {
   return sql`greatest(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', ${column}) + interval '1 millisecond')`;
 }
 
-/** Matches the row only if it is unchanged since the caller read `updatedAt`. No condition without one. */
 function unchangedSince(column: AnyPgColumn, updatedAt: string | undefined): SQL | undefined {
   if (updatedAt === undefined) return undefined;
   return sql`date_trunc('milliseconds', ${column}) = ${updatedAt}::timestamptz`;
 }
 
-/** Refuses a write against a row the caller read before its last change. */
 function assertUnchanged(current: Date, updatedAt: string | undefined, what: string): void {
   if (updatedAt !== undefined && current.getTime() !== new Date(updatedAt).getTime()) {
     throw changedError(what);
@@ -131,10 +109,8 @@ function changedError(what: string): TrackerConflictError {
   return new TrackerConflictError(`${what} changed since you read it; refresh and try again.`);
 }
 
-/** Today's UTC date as `YYYY-MM-DD`. */
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 
-/** Whether `error`, or the driver error Drizzle wraps in its `cause`, violated the unique `constraint`. */
 function isUniqueViolation(error: unknown, constraint: string): boolean {
   const candidates = [error, (error as { cause?: unknown } | null)?.cause];
   return candidates.some(
@@ -151,8 +127,6 @@ const isoOrNull = (value: Date | null) => (value ? value.toISOString() : null);
 
 type Queryable = Db | Transaction;
 
-// Reads
-
 function scanView(scan: TrackerScan | undefined): TrackerScanView | null {
   if (!scan) return null;
   return {
@@ -165,7 +139,6 @@ function scanView(scan: TrackerScan | undefined): TrackerScanView | null {
   };
 }
 
-/** The newest completed scan of a kind, whose `throughAt` (and SHA) the next scan starts from. */
 export async function getLatestScan(
   db: Queryable,
   kind: ScanKind,
@@ -179,7 +152,6 @@ export async function getLatestScan(
   return scanView(scan);
 }
 
-/** Everything the tracker shows, read from one consistent snapshot. */
 export async function getTrackerSnapshot(db: Db): Promise<TrackerSnapshot> {
   return db.transaction(
     async (tx) => {
@@ -292,10 +264,6 @@ export async function getTrackerSnapshot(db: Db): Promise<TrackerSnapshot> {
   );
 }
 
-/**
- * The Backlog tab's "Up next": in phase order, then issue order, the first
- * open issue with an unfinished step, and that step.
- */
 export function nextActionableStep(backlog: readonly BacklogPhaseView[]): NextStepView | null {
   for (const phase of backlog) {
     for (const issue of phase.issues) {
@@ -313,9 +281,6 @@ export function nextActionableStep(backlog: readonly BacklogPhaseView[]): NextSt
   }
   return null;
 }
-
-// Commands. Each validates its raw input, then reads and writes in the
-// transaction it is given.
 
 export async function saveChangelogEntry(tx: Transaction, raw: unknown): Promise<{ id: string }> {
   const input = parseInput(saveChangelogEntryInput, raw);
@@ -371,11 +336,6 @@ async function refuseChangelogWrite(tx: Transaction, id: string): Promise<never>
   throw new TrackerNotFoundError("Changelog entry not found.");
 }
 
-/**
- * Creates or updates a blog idea. A published idea is a record of what went
- * out: it stays published, and only its publication date, URL and sort order
- * can change. To revise an announcement, create a new idea.
- */
 export async function saveBlogIdea(tx: Transaction, raw: unknown): Promise<{ id: string }> {
   const input = parseInput(saveBlogIdeaInput, raw);
   const previous = input.id === undefined ? undefined : await findBlogIdea(tx, input.id);
@@ -405,7 +365,6 @@ export async function saveBlogIdea(tx: Transaction, raw: unknown): Promise<{ id:
     notes: input.notes,
     prNumbers: input.prNumbers,
     status: input.status,
-    // Becoming published without a date means published today (UTC).
     publishedAt: published ? (input.publishedAt ?? previous?.publishedAt ?? todayUtc()) : null,
     publishedUrl: published ? input.publishedUrl : null,
     sortOrder: input.sortOrder,
@@ -418,8 +377,6 @@ export async function saveBlogIdea(tx: Transaction, raw: unknown): Promise<{ id:
       .returning({ id: trackerBlogIdea.id });
     return { id: insertedId(row) };
   }
-  // The status the rules were checked against is part of the condition, so a
-  // publish that commits between the read and this write is never overwritten.
   const [row] = await tx
     .update(trackerBlogIdea)
     .set({ ...values, updatedAt: nextUpdatedAt(trackerBlogIdea.updatedAt) })
@@ -435,7 +392,6 @@ export async function saveBlogIdea(tx: Transaction, raw: unknown): Promise<{ id:
   return { id: previous.id };
 }
 
-/** Deletes an unpublished blog idea. Published ideas are never deleted. */
 export async function deleteBlogIdea(tx: Transaction, raw: unknown): Promise<{ id: string }> {
   const input = parseInput(deleteBlogIdeaInput, raw);
   const previous = await findBlogIdea(tx, input.id);
@@ -503,11 +459,8 @@ export async function savePhase(tx: Transaction, raw: unknown): Promise<{ id: st
   return { id: input.id };
 }
 
-/** Deletes an empty phase. Move or delete its issues first. */
 export async function deletePhase(tx: Transaction, raw: unknown): Promise<{ id: string }> {
   const input = parseInput(deletePhaseInput, raw);
-  // The row lock makes an issue added concurrently wait for this delete (and
-  // then fail its foreign key) instead of slipping in after the count.
   const phase = await findPhase(tx, input.id, true);
   assertUnchanged(phase.updatedAt, input.updatedAt, "The phase");
   const [issues] = await tx
@@ -531,12 +484,6 @@ async function findPhase(tx: Transaction, id: string, forUpdate = false) {
   return phase;
 }
 
-/**
- * Creates (`mode: "create"`) or updates (`mode: "update"`) the backlog entry
- * for a GitHub issue. The mode states which the caller expects, so creating an
- * issue that is already tracked, or updating one that is not, is refused
- * rather than silently doing the other.
- */
 export async function saveIssue(tx: Transaction, raw: unknown): Promise<{ id: string }> {
   const input = parseInput(saveIssueInput, raw);
   const existing = await findIssue(tx, input.issueNumber);
@@ -546,7 +493,6 @@ export async function saveIssue(tx: Transaction, raw: unknown): Promise<{ id: st
   if (input.mode === "update" && !existing) {
     throw new TrackerRuleError(`Issue #${input.issueNumber} is not tracked.`);
   }
-  // Locks the phase against deletion until this transaction ends.
   await findPhase(tx, input.phaseId);
   const values = {
     title: input.title,
@@ -588,7 +534,6 @@ export async function saveIssue(tx: Transaction, raw: unknown): Promise<{ id: st
   return { id: existing.id };
 }
 
-/** Removes an issue from the backlog, with its steps. */
 export async function deleteIssue(tx: Transaction, raw: unknown): Promise<{ issueNumber: number }> {
   const input = parseInput(deleteIssueInput, raw);
   const issue = await findIssue(tx, input.issueNumber);
@@ -620,10 +565,6 @@ async function refuseIssueWrite(tx: Transaction, issueNumber: number): Promise<n
   throw new TrackerNotFoundError(`Issue #${issueNumber} is not tracked.`);
 }
 
-/**
- * Creates or updates a step of a tracked issue. An existing step must belong to
- * that issue; a step never moves between issues. Keys are unique per issue.
- */
 export async function saveStep(tx: Transaction, raw: unknown): Promise<{ id: string }> {
   const input = parseInput(saveStepInput, raw);
   const [issue] = await tx
@@ -659,8 +600,6 @@ export async function saveStep(tx: Transaction, raw: unknown): Promise<{ id: str
     prompt: input.prompt,
     sortOrder: input.sortOrder,
   };
-  // A step with the same key committed after the check above is refused like
-  // one found by it: the insert skips it, and the update fails the constraint.
   if (input.id === undefined) {
     const [row] = await tx
       .insert(trackerBacklogStep)
@@ -706,11 +645,6 @@ export async function deleteStep(tx: Transaction, raw: unknown): Promise<{ id: s
   return { id: input.id };
 }
 
-/**
- * Marks a step complete (copying its prompt does this) or not. Completing a
- * step that is already complete keeps its original completion time and
- * leaves the row unchanged.
- */
 export async function setStepComplete(
   tx: Transaction,
   raw: unknown,
@@ -746,14 +680,8 @@ async function refuseStepWrite(tx: Transaction, id: string): Promise<never> {
   throw changedError("The step");
 }
 
-/** How far ahead of this machine's clock a scan cursor may be, for clock skew. */
 const MAX_CURSOR_LEAD_MS = 5 * 60_000;
 
-/**
- * Records a completed scan. `throughAt` is the inclusive source cursor (the
- * newest reviewed PR merge or issue update), never the completion time, which
- * is recorded as now.
- */
 export async function recordScan(tx: Transaction, raw: unknown): Promise<{ id: string }> {
   const input = parseInput(recordScanInput, raw);
   if (input.kind === "git_history" && input.throughSha === null) {
@@ -782,8 +710,6 @@ function insertedId(row: { id: string } | undefined): string {
   return row.id;
 }
 
-// Dispatch
-
 export const trackerCommands = {
   "save-changelog-entry": saveChangelogEntry,
   "delete-changelog-entry": deleteChangelogEntry,
@@ -806,10 +732,6 @@ export type TrackerCommandResult<N extends TrackerCommandName> = Awaited<
   ReturnType<(typeof trackerCommands)[N]>
 >;
 
-/**
- * Runs one command in its own transaction. `name` is checked at runtime too,
- * since the server action receives it from the browser.
- */
 export async function runTrackerCommand<N extends TrackerCommandName>(
   db: Db,
   name: N,
@@ -825,11 +747,6 @@ export async function runTrackerCommand<N extends TrackerCommandName>(
   return db.transaction((tx) => command(tx, raw));
 }
 
-/**
- * Runs `[{ command, input }, ...]` in order in one transaction and returns
- * each command's result. If any command fails, nothing is written, and the
- * error's message starts with the failing command's index.
- */
 export async function runTrackerBatch(db: Db, raw: unknown): Promise<unknown[]> {
   const commands = parseInput(batchInput, raw);
   return db.transaction(async (tx) => {

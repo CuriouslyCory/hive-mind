@@ -1,27 +1,3 @@
-// Generates and packs the public npm packages from the release binaries.
-//
-//   node scripts/npm-packages.ts --assets <dir> --out-dir <dir>
-//   node scripts/npm-packages.ts --binary <target>=<path> [...] --out-dir <dir>
-//   node scripts/npm-packages.ts verify --out-dir <dir> [--assets <dir>]
-//
-// The launcher package is npm/package.template.json plus npm/bin/hivemind.js.
-// Its name in that template is the only place the public name is written
-// (ADR-0012, docs/setup.md H7); each binary ships in `<name>-<os>-<arch>`, an optional
-// dependency limited to that platform by os/cpu/libc. Every package gets
-// apps/cli's version, so the published launcher, its binaries and the
-// GitHub release always agree.
-//
-// Why optional platform packages rather than downloading on first run: the
-// binary arrives through the registry with npm's integrity check, installs
-// work offline and behind registry mirrors, nothing runs at install time
-// (pnpm and npm can block install scripts), and the GitHub repository can stay
-// private. The cost is publishing five packages instead of one.
-//
-// --assets reads the binaries out of the release archives, so the npm packages
-// hold the same bytes as the smoke-tested GitHub release assets. Output:
-// <out-dir>/*.tgz from `npm pack`, and <out-dir>/npm-packages.json listing
-// name, version, file and integrity for the publish job.
-
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -52,7 +28,6 @@ export function launcherTemplate(): Template {
   return JSON.parse(readFileSync(join(NPM_DIR, "package.template.json"), "utf8")) as Template;
 }
 
-/** The public launcher package name; npm/package.template.json is its single source. */
 export function launcherName(): string {
   return launcherTemplate().name;
 }
@@ -72,8 +47,6 @@ export interface PackedPackage {
 }
 
 function npmPack(dir: string, outDir: string): PackedPackage {
-  // Run from the package directory so npm reads that manifest, not the
-  // workspace root (whose devEngines would reject npm).
   const result = spawnSync("npm", ["pack", "--json", "--pack-destination", outDir], {
     cwd: dir,
     encoding: "utf8",
@@ -101,7 +74,6 @@ function npmPack(dir: string, outDir: string): PackedPackage {
   };
 }
 
-/** Stages and packs the launcher plus one package per given binary. */
 export function buildNpmPackages(options: {
   binaries: Partial<Record<Target, string>>;
   outDir: string;
@@ -173,7 +145,6 @@ export function buildNpmPackages(options: {
   return packed;
 }
 
-/** Reads the binary out of each release archive in `assetsDir` into `outDir`. */
 export function binariesFromAssets(assetsDir: string, outDir: string, version: string) {
   const binaries: Partial<Record<Target, string>> = {};
   for (const target of TARGETS) {
@@ -189,11 +160,6 @@ export function binariesFromAssets(assetsDir: string, outDir: string, version: s
   return binaries;
 }
 
-/**
- * Problems with a packed set, empty if none: exactly the launcher and four
- * platform packages at `version`, only the expected files, an executable
- * binary per platform and, given the release assets, the same binary bytes.
- */
 export function verifyNpmPackages(outDir: string, version: string, assetsDir?: string): string[] {
   const problems: string[] = [];
   const name = launcherName();

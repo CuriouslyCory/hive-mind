@@ -8,7 +8,6 @@ describe("safeReturnPath", () => {
     ["/device?user_code=ABCD-EFGH", "/device?user_code=ABCD-EFGH"],
     ["/device?user_code=x#fragment", "/device?user_code=x"],
     ["/projects/abc", "/projects/abc"],
-    // Dot segments resolve before the checks, so they cannot hide a path.
     ["/device/../settings", "/settings"],
   ])("keeps %s as %s", (input, path) => {
     expect(safeReturnPath(input)).toBe(path);

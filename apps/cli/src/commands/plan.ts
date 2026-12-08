@@ -31,12 +31,6 @@ import {
   taskLine,
 } from "./coordination.ts";
 
-/**
- * Plans: a Project's units of coordinated work, named `PLAN-<n>` within the
- * Project or by UUID. Writes accept `--session` (or HIVEMIND_SESSION) only to
- * attribute their Event to one of the caller's Sessions.
- */
-
 const PLAN_ARG = {
   name: "plan",
   description: "Plan key (PLAN-12) or id",
@@ -298,12 +292,6 @@ export const planLog: CommandDefinition = {
   },
 };
 
-/**
- * A decision as the contract stores it: trimmed, then one line of 1 to
- * `MAX_DECISION_TEXT_LENGTH` characters without control characters or line
- * and paragraph separators (U+2028, U+2029). Checked here, with the
- * contract's own schema, so a bad decision fails before any request.
- */
 function decisionTextOf(value: string): string {
   const parsed = decisionTextSchema.safeParse(value);
   if (parsed.success) return parsed.data;

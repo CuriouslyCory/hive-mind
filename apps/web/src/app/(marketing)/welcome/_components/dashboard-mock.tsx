@@ -4,10 +4,6 @@ import { Card } from "../../../../design-system/card";
 import { Cell } from "../../../../design-system/cell";
 import { Tabs } from "../../../../design-system/tabs";
 
-// A picture of a Project page with sample data: one Project with four Plans
-// and four live Sessions. Everything here is made up and consistent with
-// itself (the counts in the Cells and tabs match the rows).
-
 type SampleSession = {
   status: "Buzzing" | "Resting";
   intent: string;
@@ -60,7 +56,6 @@ type SamplePlan = {
   total: number;
 };
 
-// Three active Plans with 11 open Tasks between them, as the Cells say.
 const PLANS: readonly SamplePlan[] = [
   { key: "PLAN-1", title: "Project keys for CI", status: "Done", done: 5, total: 5 },
   { key: "PLAN-2", title: "Document Project keys", status: "Active", done: 2, total: 4 },
@@ -107,12 +102,6 @@ const EVENTS: readonly SampleEvent[] = [
     when: "9 min ago",
   },
 ];
-
-// The panels are tables, so each cell is announced with its column header.
-// Below 720px a column that does not fit (lp-hide-sm) moves to a secondary
-// line in the main cell (lp-show-sm) rather than disappearing, and below
-// 480px the Sessions' heartbeat moves under the status (lp-hide-xs,
-// lp-show-xs).
 
 function SessionsPanel() {
   return (
@@ -267,7 +256,6 @@ export function DashboardMock() {
           <Cell label="Open tasks" value="11" tone="neutral" />
           <Cell label="Overlaps" value="1" tone="neutral" />
         </div>
-        {/* Part of a static picture: announcing it would interrupt the page. */}
         <Alert tone="warning" live={false} title="Overlap on packages/parser/lexer.ts">
           Two live Sessions' Scopes cover this path. Advisory only; nothing is blocked.
         </Alert>

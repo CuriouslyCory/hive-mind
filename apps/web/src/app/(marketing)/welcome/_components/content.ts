@@ -1,7 +1,3 @@
-// Landing page copy that must stay in step with docs/cli.md.
-// apps/web/test/landing-content.test.ts checks both against the doc.
-
-/** docs/cli.md → Install → Install script. */
 export const INSTALL_COMMAND =
   "curl -fsSL https://github.com/CuriouslyCory/hive-mind/releases/latest/download/install.sh | sh";
 
@@ -11,15 +7,12 @@ export type TerminalLine =
   | {
       kind: "command";
       text: string;
-      /** A second line after a trailing ` \`, indented under the first. */
       continuation?: string;
-      /** A trailing `# …` comment. */
       note?: string;
     };
 
 const TASK_ID = "7a2e3d4c-5b6a-4f90-8b1c-2d3e4f5a6b7c";
 
-/** docs/cli.md → Coordination → A typical run, with explanatory comment lines. */
 export const TYPICAL_RUN: readonly TerminalLine[] = [
   { kind: "comment", text: "# one Session per agent run" },
   {
@@ -50,7 +43,6 @@ export const TYPICAL_RUN: readonly TerminalLine[] = [
   { kind: "command", text: "unset HIVEMIND_SESSION" },
 ];
 
-/** A command line as one shell command: the continuation joined, the note dropped. */
 export function fullCommand(line: Extract<TerminalLine, { kind: "command" }>): string {
   if (!line.continuation) return line.text;
   return `${line.text.replace(/\s*\\$/, "")} ${line.continuation}`;

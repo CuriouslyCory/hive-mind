@@ -22,93 +22,47 @@ import {
   type ScopeOverlap,
 } from "./scope.ts";
 
-// Stored Scopes, touched-path collections and overlap checks (issue #12,
-// "Scopes and overlap"; ADR-0014). Mutations run under the Project's
-// coordination lock and act only on the caller's own, effectively live
-// Session. Reads use one database timestamp and write nothing. Every
-// function returns a plain outcome; apps/web maps it to HTTP (ok 200,
-// not_found 404, forbidden 403, conflict 409, invalid 400).
-
-/** Most declared Scopes one Session may have. */
 export const MAX_DECLARED_SCOPES_PER_SESSION = 32;
-/** Most touched Scopes one Session may have; more lose coverage for good. */
 export const MAX_TOUCHED_SCOPES_PER_SESSION = 96;
-/** Most paths in one collection batch. */
 export const MAX_COLLECTION_BATCH_PATHS = 16;
-/** Most paths one collection manifest may describe (and so most batches). */
 export const MAX_COLLECTION_PATHS = 1024;
-/** Page size bounds for Scope lists and overlap results and candidates. */
 export const SCOPE_PAGE_DEFAULT_LIMIT = 50;
 export const SCOPE_PAGE_MAX_LIMIT = 100;
 
 export type ScopeConflictReason =
-  /** The Session is effectively stale, ended or abandoned. */
   | "session_not_live"
-  /** The Session already has `MAX_DECLARED_SCOPES_PER_SESSION` declared Scopes. */
   | "declared_capacity"
-  /** Touched Scopes are evidence of work and cannot be removed. */
   | "touched_scope"
-  /** The Session has no collection yet (no heartbeat opened one). */
   | "no_collection"
-  /** A newer heartbeat replaced this collection. */
   | "obsolete_collection"
-  /** A different manifest was already registered for this collection. */
   | "manifest_conflict"
-  /** Batches and finalize need the collection's manifest first. */
   | "manifest_missing"
-  /** The batch index is not below the manifest's batch count. */
   | "batch_out_of_range"
-  /** Different paths were already accepted at this batch index. */
   | "batch_conflict"
-  /** A batch held paths that cannot be stored; coverage is now incomplete for good. */
   | "unrepresentable_paths"
-  /** Finalize found batches missing. */
   | "batches_missing"
-  /** Finalize found the accepted paths do not match the manifest. */
   | "manifest_mismatch";
 
 export type ScopeStoreFailure =
   | { status: "not_found" }
-  /** The Session is visible in the Project but not the principal's own. */
   | { status: "forbidden" }
   | { status: "conflict"; reason: ScopeConflictReason; message: string }
   | { status: "invalid"; reason: string; message: string };
 
 export type ScopeStoreOutcome<T> = ({ status: "ok" } & T) | ScopeStoreFailure;
 
-/** Identifies the caller's own Session. `principal` comes from authentication. */
 export interface OwnSessionInput {
   projectId: string;
   sessionId: string;
   principal: Principal;
 }
 
-/**
- * Whether a Session's touched-path coverage is a reliable record: its current
- * collection was finalized and no earlier coverage was lost. Overlap checks
- * that involve a Session for which this is false are never complete.
- */
 export function isScopeComplete(
   session: Pick<AgentSession, "collectionComplete" | "scopeHistoryIncomplete">,
 ): boolean {
   return session.collectionComplete && !session.scopeHistoryIncomplete;
 }
 
-// --- Canonical collection manifest -----------------------------------------
-//
-// The CLI computes the same values without importing this package, so the
-// algorithm is fixed:
-// 1. Take the collection's distinct touched paths (exact strings, no
-//    normalization).
-// 2. Sort them by Unicode code point, which is the byte order of their UTF-8
-//    encoding (not JavaScript's default UTF-16 order).
-// 3. contentHash = lowercase hex SHA-256 of the UTF-8 bytes of every path
-//    followed by one NUL, concatenated. No paths hash the empty string.
-// Batches are consecutive runs of that sorted list, at most 16 paths each
-// (fewer when the request body would exceed 16 KiB), indexed from 0, so a
-// retry reproduces identical batches.
-
-/** Orders touched paths by Unicode code point. */
 export function compareTouchedPaths(a: string, b: string): number {
   const left = a[Symbol.iterator]();
   const right = b[Symbol.iterator]();
@@ -121,12 +75,10 @@ export function compareTouchedPaths(a: string, b: string): number {
   }
 }
 
-/** The distinct paths in manifest order. */
 export function canonicalTouchedPaths(paths: Iterable<string>): string[] {
   return [...new Set(paths)].sort(compareTouchedPaths);
 }
 
-/** The manifest `contentHash` of a collection's paths (see the algorithm above). */
 export function touchedPathsContentHash(paths: Iterable<string>): string {
   return sha256Hex(
     canonicalTouchedPaths(paths)
@@ -135,14 +87,8 @@ export function touchedPathsContentHash(paths: Iterable<string>): string {
   );
 }
 
-// --- Shared checks ----------------------------------------------------------
-
 type SessionAccess = { status: "ok"; session: AgentSession } | ScopeStoreFailure;
 
-/**
- * Loads the principal's own, effectively live Session under the lock. A
- * Session of another Project is not_found, like an absent one.
- */
 async function ownLiveSession(
   { tx, now }: CoordinationContext,
   input: OwnSessionInput,
@@ -171,10 +117,6 @@ function actorOf(input: OwnSessionInput) {
   return { ...input.principal, sessionId: input.sessionId };
 }
 
-/**
- * Sets the Session's sticky `scope_history_incomplete` and records why, once:
- * if it is already set, nothing is written.
- */
 async function loseCoverage(
   { tx, now }: CoordinationContext,
   input: OwnSessionInput,
@@ -197,17 +139,10 @@ async function loseCoverage(
   });
 }
 
-// --- Declared Scopes --------------------------------------------------------
-
 export interface AddDeclaredScopeInput extends OwnSessionInput {
-  /** The glob as the caller wrote it; it is validated and stored normalized. */
   pattern: string;
 }
 
-/**
- * Declares a glob for the caller's own live Session. An equal declared Scope
- * already present is returned with `created: false` and no Event.
- */
 export async function addDeclaredScope(
   db: Db,
   input: AddDeclaredScopeInput,
@@ -274,11 +209,6 @@ export interface RemoveScopeInput extends OwnSessionInput {
   scopeId: string;
 }
 
-/**
- * Removes one declared Scope of the caller's own live Session. A Scope the
- * Session does not have (already removed, or another Session's) is a no-op
- * with `removed: false` and no Event. Touched Scopes cannot be removed.
- */
 export async function removeScope(
   db: Db,
   input: RemoveScopeInput,
@@ -314,7 +244,6 @@ export async function removeScope(
   });
 }
 
-/** Keyset position after the last Scope of a page. */
 export interface ScopeCursor {
   createdAt: Date;
   id: string;
@@ -322,7 +251,6 @@ export interface ScopeCursor {
 
 export interface ListScopesInput {
   projectId: string;
-  /** One Session's Scopes (any status); without it, the Scopes of the Project's live Sessions. */
   sessionId?: string;
   source?: ScopeSource;
   limit?: number;
@@ -334,12 +262,6 @@ function pageLimit(limit: number | undefined): number {
   return Math.min(Math.max(Math.trunc(limit), 1), SCOPE_PAGE_MAX_LIMIT);
 }
 
-/**
- * Lists Scopes oldest first, `limit` at a time. Authorization (Project read
- * access) is the caller's. A `sessionId` outside the Project is not_found.
- * The cursor relies on Scope timestamps having millisecond precision, which
- * holds because this module writes `created_at` from the transaction's `now`.
- */
 export async function listScopes(
   db: Db,
   input: ListScopesInput,
@@ -347,7 +269,6 @@ export async function listScopes(
   return withCoordinationRead(db, (context) => readScopes(context, input));
 }
 
-/** `listScopes` inside the caller's read transaction, at its `now`. */
 export async function readScopes(
   { tx, now }: CoordinationContext,
   input: ListScopesInput,
@@ -396,23 +317,16 @@ export async function readScopes(
   return { status: "ok", items, nextCursor };
 }
 
-// --- Touched-path collections -------------------------------------------------
-
-/** Where the Session's current collection stands. */
 export interface CollectionState {
   sessionId: string;
   collectionId: string;
-  /** The registered manifest; null until it is registered. */
   expectedBatches: number | null;
   pathCount: number | null;
   contentHash: string | null;
   omittedPathCount: number | null;
   receivedBatchCount: number;
-  /** The collection was finalized: every batch arrived and matched the manifest. */
   collectionComplete: boolean;
-  /** Sticky: coverage was lost earlier in the Session. */
   scopeHistoryIncomplete: boolean;
-  /** `collectionComplete && !scopeHistoryIncomplete`. */
   scopeComplete: boolean;
 }
 
@@ -422,7 +336,6 @@ export interface CollectionInput extends OwnSessionInput {
 
 type CollectionAccess = { status: "ok"; session: AgentSession } | ScopeStoreFailure;
 
-/** Owner, liveness and generation checks shared by the collection steps. */
 async function currentCollection(
   context: CoordinationContext,
   input: CollectionInput,
@@ -476,11 +389,8 @@ async function collectionState(
 
 export interface CollectionManifestInput extends CollectionInput {
   expectedBatches: number;
-  /** Distinct paths the batches carry. */
   pathCount: number;
-  /** Lowercase hex SHA-256 from `touchedPathsContentHash`. */
   contentHash: string;
-  /** Changed paths the client could not upload. Any omission loses coverage for good. */
   omittedPathCount?: number;
 }
 
@@ -510,12 +420,6 @@ function manifestProblem(input: CollectionManifestInput): string | null {
   return null;
 }
 
-/**
- * Registers the manifest of the Session's current collection. An identical
- * replay is a no-op (`changed: false`); a different manifest for the same
- * collection, or an obsolete collection, is a conflict. A nonzero
- * `omittedPathCount` sets the Session's sticky historical incompleteness.
- */
 export async function recordCollectionManifest(
   db: Db,
   input: CollectionManifestInput,
@@ -577,31 +481,16 @@ export async function recordCollectionManifest(
 
 export interface CollectionBatchInput extends CollectionInput {
   batchIndex: number;
-  /** Distinct touched paths in strictly ascending `compareTouchedPaths` order. */
   paths: readonly string[];
 }
 
 export interface CollectionBatchResult {
   collection: CollectionState;
-  /** False for an exact replay of an accepted batch. */
   changed: boolean;
-  /** Paths of this batch that are stored as touched Scopes (new or already present). */
   storedPathCount: number;
-  /** Paths of this batch not stored because the Session reached its touched-Scope limit. */
   overCapacityPathCount: number;
 }
 
-/**
- * Accepts one batch of the current collection: stores a receipt (so an exact
- * replay is a no-op and finalize can recompute the manifest) and adds its
- * paths as touched Scopes, deduplicated per Session. Paths beyond the
- * Session's touched-Scope limit are not stored; that sets the sticky
- * historical incompleteness and is reported, never silently dropped.
- *
- * A path that cannot be stored as written (invalid UTF-8, over 256 bytes) is
- * a representation failure: the batch is refused with `unrepresentable_paths`
- * and, unlike other refusals, the sticky incompleteness is committed with it.
- */
 export async function uploadCollectionBatch(
   db: Db,
   input: CollectionBatchInput,
@@ -641,8 +530,6 @@ export async function uploadCollectionBatch(
       };
     }
   }
-  // The receipt fingerprint, computed before the lock. Paths are already in
-  // canonical order, so this is the batch's own manifest hash.
   const fingerprint = unrepresentable === 0 ? touchedPathsContentHash(paths) : null;
 
   return withAuthorizedCoordinationLock(db, input, async (context) => {
@@ -773,14 +660,6 @@ export async function uploadCollectionBatch(
   });
 }
 
-/**
- * Finalizes the Session's current collection: every expected batch must have
- * arrived, and the manifest recomputed from the stored receipts (distinct
- * path count and content hash, no path in two batches) must equal the
- * registered one. Only then is `collection_complete` set. A replay after
- * success is a no-op. Finalizing an older collection is a conflict, so a
- * delayed finalize never clears a newer collection's warning.
- */
 export async function finalizeCollection(
   db: Db,
   input: CollectionInput,
@@ -859,9 +738,6 @@ export async function finalizeCollection(
   });
 }
 
-// --- Overlap ------------------------------------------------------------------
-
-/** A Scope as overlap results show it. */
 export interface OverlapScope {
   id: string;
   source: ScopeSource;
@@ -873,28 +749,18 @@ export interface ScopeOverlapItem {
   otherSessionId: string;
   scope: OverlapScope;
   otherScope: OverlapScope;
-  /** `possible`: the pair's search ran out of budget, so it may overlap (`witness: null`). */
   kind: "overlap" | "possible";
-  /** A normalized repository path both Scopes match; null for `possible`. */
   witness: string | null;
 }
 
-/** Why a result is not a reliable all-clear. Each one means an overlap may be missing. */
 export type OverlapIncompleteReason =
-  /** More live candidate Sessions follow on later pages. */
   | { kind: "candidates_continued" }
-  /** More results follow on later pages. */
   | { kind: "results_continued" }
-  /** An earlier page of this check was incomplete for one of the reasons below. */
   | { kind: "earlier_page_incomplete" }
-  /** Project-wide summary only: more live Sessions than it compares. */
   | { kind: "sessions_capped"; limit: number }
   | { kind: "comparison_budget_exhausted"; sessionIds: string[]; skippedComparisons: number }
-  /** Pairs whose search ran out of state budget; they appear as `possible` items. */
   | { kind: "state_budget_exhausted"; pairs: number }
-  /** A stored Scope failed validation and was not compared. */
   | { kind: "invalid_scope"; sessionId: string; scopeId: string | null }
-  /** Compared Sessions whose touched-path coverage is incomplete (`isScopeComplete` false). */
   | { kind: "scope_incomplete"; sessionIds: string[] };
 
 interface ComparedSession {
@@ -903,7 +769,6 @@ interface ComparedSession {
   scopeHistoryIncomplete: boolean;
 }
 
-/** Scope rows keyed by Session, source and value (raw and normalized). */
 function scopeIndex(rows: readonly Scope[]) {
   const byKey = new Map<string, Scope>();
   const key = (sessionId: string, source: ScopeSource, value: string) =>
@@ -920,17 +785,11 @@ function scopeIndex(rows: readonly Scope[]) {
   }
   return (sessionId: string, source: ScopeSource, value: string): OverlapScope => {
     const row = byKey.get(key(sessionId, source, value));
-    // findScopeOverlaps reports only values it was given (declared ones
-    // normalized), so every lookup finds its row.
     if (!row) throw new Error(`no stored Scope for ${sessionId} ${source} ${value}`);
     return { id: row.id, source: row.source, value: row.value };
   };
 }
 
-/**
- * Compares one selected Session with others and turns the matcher's report
- * into items with Scope ids, plus the reasons it is incomplete.
- */
 function compareSelected(
   context: ScopeMatchContext,
   selectedSessionId: string,
@@ -1001,7 +860,6 @@ function matcherReason(
         },
       ];
     case "state_budget_exhausted":
-      // Counted by the caller, which adds one summary reason.
       return [];
   }
 }
@@ -1023,54 +881,31 @@ function overlapWarning(reasons: readonly OverlapIncompleteReason[]): string | n
   return `Possible overlaps were not ruled out (${kinds}); this is not an all-clear.`;
 }
 
-/** Position in a paged overlap check. Opaque to clients; apps/web encodes it. */
 export interface OverlapCursor {
-  /** Candidates are the live Sessions with ids after this one (null: from the start). */
   candidatesAfter: string | null;
-  /** Results of the current candidate page already returned. */
   resultOffset: number;
-  /** An earlier page found a gap, so no later page may report `complete`. */
   earlierIncomplete: boolean;
 }
 
 export interface CheckScopeOverlapInput {
   projectId: string;
-  /** The selected Session; any Session of the Project (authorization is the caller's). */
   sessionId: string;
   cursor?: OverlapCursor | null;
-  /** Live candidate Sessions compared per page. */
   candidateLimit?: number;
-  /** Results returned per page. */
   resultLimit?: number;
 }
 
 export interface ScopeOverlapPage {
   sessionId: string;
-  /** Whether the selected Session itself is effectively live. */
   selectedLive: boolean;
   items: ScopeOverlapItem[];
   nextCursor: OverlapCursor | null;
-  /**
-   * True only on the last page of a check in which nothing was skipped:
-   * no budget ran out, every compared Session has complete coverage, and
-   * every Scope was valid. Never true when an overlap could be missing.
-   */
   complete: boolean;
   reasons: OverlapIncompleteReason[];
-  /** Compared Sessions (the selected one included) whose `isScopeComplete` is false. */
   incompleteSessionIds: string[];
-  /** A one-line possible-overlap warning when `complete` is false. */
   warning: string | null;
 }
 
-/**
- * Compares the selected Session's Scopes with those of the Project's other
- * effectively live Sessions (stale, ended and abandoned ones are left out;
- * other Projects are never read), in one read transaction with one
- * `ScopeMatchContext`. Candidates are paged by Session id and results within
- * a candidate page by offset, independently; follow `nextCursor` to the end.
- * Overlaps are warnings only and never block a claim.
- */
 export async function checkScopeOverlap(
   db: Db,
   input: CheckScopeOverlapInput,
@@ -1160,23 +995,14 @@ export async function checkScopeOverlap(
 }
 
 export interface ProjectOverlapSummary {
-  /** Live Sessions compared, by id; at most `sessionLimit`. */
   sessionIds: string[];
-  /** Overlaps between pairs of them, at most `overlapLimit`. */
   overlaps: ScopeOverlapItem[];
-  /** False when an overlap may be missing (see `reasons`), including when either list was capped. */
   complete: boolean;
   reasons: OverlapIncompleteReason[];
   incompleteSessionIds: string[];
   warning: string | null;
 }
 
-/**
- * A bounded Project-wide overlap summary for `status`: every pair of the
- * Project's effectively live Sessions (the first `sessionLimit` by id),
- * sharing one `ScopeMatchContext`. Runs inside the caller's read transaction
- * so status uses one timestamp throughout.
- */
 export async function summarizeProjectOverlaps(
   { tx, now }: CoordinationContext,
   input: { projectId: string; sessionLimit?: number; overlapLimit?: number },
@@ -1213,7 +1039,6 @@ export async function summarizeProjectOverlaps(
   const reasons: OverlapIncompleteReason[] = [];
   const bySession = Map.groupBy(rows, (row) => row.sessionId);
   sessions.forEach((selected, index) => {
-    // Each pair once: the selected Session against those after it.
     const later = new Set(sessions.slice(index + 1).map((session) => session.id));
     const pairRows = [
       ...(bySession.get(selected.id) ?? []),
@@ -1222,8 +1047,6 @@ export async function summarizeProjectOverlaps(
     if (later.size === 0) return;
     const result = compareSelected(context, selected.id, pairRows);
     items.push(...result.items);
-    // Invalid Scopes of later Sessions are reported once per comparison;
-    // keep each only once.
     for (const reason of result.reasons) {
       if (!reasons.some((seen) => JSON.stringify(seen) === JSON.stringify(reason))) {
         reasons.push(reason);

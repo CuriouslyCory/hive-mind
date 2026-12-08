@@ -25,13 +25,6 @@ import {
 } from "../src/credentials/keychain-binding.ts";
 import { PROBE_BINARY } from "./helpers/binaries.ts";
 
-// Spike (b). macOS binaries cannot run on this Linux host, so this proves what
-// a cross-compile can: each Darwin binary embeds exactly its own Keychain addon
-// byte for byte, with no separate .node file and no generic loader. The
-// save/read/replace/delete proof is `probe roundtrip keychain`, run on native
-// macOS runners by scripts/smoke.ts (.github/workflows/cli-native.yml).
-
-/** In-memory stand-in for the addon's Entry class, keyed by service + account. */
 function fakeBinding(): KeyringBinding {
   const items = new Map<string, string>();
   return {
@@ -76,7 +69,6 @@ describe("keychain store", () => {
   });
 
   it("is unavailable when the build has no addon or it fails to load", async () => {
-    // Under Node (no build target) nothing is embedded and the loader returns null.
     expect(embeddedAddonPath()).toBeNull();
     expect(loadKeyringBinding()).toBeNull();
     expect(await createKeychainStore().get("https://a.example")).toMatchObject({
@@ -147,7 +139,6 @@ describe("materializeAddon", () => {
     const decoy = join(root, "decoy.node");
     writeFileSync(decoy, addon);
     const planted: [string, () => void][] = [
-      // Same size and owner: the case Bun's own extraction would trust.
       ["same-size junk", () => writeFileSync(path, Buffer.alloc(addon.length), { mode: 0o600 })],
       ["a truncated copy", () => writeFileSync(path, addon.subarray(1), { mode: 0o600 })],
       [
@@ -181,10 +172,6 @@ describe("materializeAddon", () => {
   });
 });
 
-// Each target embeds only what it needs, checked on the binary built for this
-// host. A host can build only its own target (ADR-0012), so the Darwin
-// binaries are checked on macOS runners, where scripts/smoke.ts runs the same
-// inspection on the release archive and then a real Keychain roundtrip.
 describe("the compiled binary embeds its own Keychain addon", () => {
   it("matches its target, with the addon on Darwin and none on Linux", () => {
     const target = hostTarget();
@@ -199,7 +186,6 @@ describe("the compiled binary embeds its own Keychain addon", () => {
           )
         : undefined;
     expect(inspectBinary(binary, target, addon)).toEqual([]);
-    // Linux binaries carry no Node-API addon at all (Linux uses secret-tool; see ADR-0012).
     if (os === "linux") expect(binary.includes("keyring.darwin")).toBe(false);
   });
 });

@@ -3,14 +3,6 @@ import { Breadcrumb, type Crumb } from "../_shell/breadcrumb";
 import { formatUtc } from "./format";
 import { projectPath } from "./paths";
 
-/**
- * A Project page's heading: the breadcrumb from the Dashboard through the
- * Project to the page, the page's `<h1>`, and its context (the Organization,
- * and the database time the page's data was read at). On the overview the
- * Project is the current page and its name the heading; a Plan, Session or
- * ADR page passes `trail` (the crumbs after the Project, the last one
- * current) and its own `title`.
- */
 export function ProjectHeading({
   project,
   asOf,

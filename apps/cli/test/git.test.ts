@@ -45,7 +45,6 @@ function git(cwd: string, ...args: string[]): string {
   });
 }
 
-/** A repository with one commit holding `files`. */
 function repo(files: Record<string, string> = { "README.md": "hi\n" }): string {
   const root = join(scratch, `repo-${counter++}`);
   mkdirSync(root);
@@ -146,7 +145,7 @@ describe("touched paths", () => {
   });
 
   it("counts names it cannot send as omitted instead of dropping them", async () => {
-    if (process.platform === "darwin") return; // APFS refuses names that are not UTF-8
+    if (process.platform === "darwin") return;
     const root = repo();
     const latin1 = Buffer.concat([
       Buffer.from(`${root}/bad`),
@@ -194,7 +193,6 @@ describe("parsePorcelainZ and selectTouchedPaths", () => {
 });
 
 describe("commit reads for ADR sync", () => {
-  /** A `git` that answers yes to everything and logs each argument on its own line. */
   function yesGit(): { env: { PATH: string; HOME: string }; argv: () => string[] } {
     const bin = join(scratch, `yes-git-${counter++}`);
     mkdirSync(bin);
@@ -223,7 +221,6 @@ describe("commit reads for ADR sync", () => {
     expect(fake.argv()).not.toContain("--all");
     expect(fake.argv()).not.toContain("--batch");
 
-    // Full hashes reach git after --end-of-options.
     expect(await gitIsAncestor(scratch, fake.env, a, b)).toBe(true);
     expect(fake.argv().slice(-5)).toEqual([
       "merge-base",

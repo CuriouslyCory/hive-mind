@@ -5,20 +5,8 @@ import {
   UNAVAILABLE_EVENT_TYPE,
 } from "@hivemind/contract";
 
-// Plain-text descriptions of Events for the dashboard (issue #11, "Shared
-// content"). Callers pass Events through the shared projection first
-// (server/event-projection.ts, ADR-0015), so an Event this build cannot read
-// arrives as `event.unavailable` and shows a fixed text. Each known type
-// still reads only the payload fields its catalog entry
-// (packages/db/src/event.ts) defines, each checked for its type; a missing or
-// mistyped field is left out rather than shown raw. The result is rendered as
-// React-escaped text, except `markdown`, which goes through the dashboard's
-// markdown renderer. Payloads are never spread into HTML or props.
-
 export interface EventText {
-  /** A one-line description, shown as escaped text. */
   text: string;
-  /** Markdown to render below it (a Plan log entry), or null. */
   markdown: string | null;
 }
 
@@ -45,7 +33,6 @@ function strings(payload: Payload, key: string): string[] {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 
-/** At most this many touched paths are listed in one Event's text. */
 const MAX_LISTED_PATHS = 16;
 
 function quoted(value: string | null): string {
@@ -58,7 +45,6 @@ function change(from: string | null, to: string | null): string {
   return "";
 }
 
-/** The description of an Event of `type` with `payload`, as stored. */
 export function describeEvent(type: string, rawPayload: unknown): EventText {
   const payload = asPayload(rawPayload);
   const text = (value: string): EventText => ({ text: value, markdown: null });
@@ -77,7 +63,6 @@ export function describeEvent(type: string, rawPayload: unknown): EventText {
     case "plan.log_appended":
       return { text: "Added a log entry", markdown: str(payload, "message") };
     case "plan.decision_recorded": {
-      // Plain text, never markdown: shown escaped on the one line.
       const decision = str(payload, "text");
       return text(decision ? `Recorded a decision: ${decision}` : "Recorded a decision");
     }
@@ -167,7 +152,6 @@ export function describeEvent(type: string, rawPayload: unknown): EventText {
   }
 }
 
-/** `ADR-0017` for 17, or "an ADR" when the number is missing or not an ADR number. */
 function adrKey(number: number | null): string {
   return number !== null &&
     Number.isInteger(number) &&

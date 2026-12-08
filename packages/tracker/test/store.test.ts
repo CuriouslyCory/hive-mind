@@ -33,7 +33,6 @@ function run<N extends TrackerCommandName>(name: N, input: TrackerCommandInput<N
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
-// Issue numbers are unique per database, so each test takes its own.
 let nextIssueNumber = 1000;
 
 async function newPhase(title = "Phase", sortOrder = 0) {
@@ -92,7 +91,6 @@ const blogIdea = {
 } satisfies TrackerCommandInput<"save-blog-idea">;
 
 describeDb("tracker snapshot", () => {
-  // Its own database, so the ordering checks see only their own rows.
   let snapshotDb: TestDatabase;
 
   beforeAll(async () => {
@@ -193,7 +191,6 @@ describeDb("tracker snapshot", () => {
     expect(snapshot.backlog[0]?.issues.map((issue) => issue.issueNumber)).toEqual([1, 2]);
     expect(snapshot.backlog[0]?.issues[0]?.steps.map((step) => step.key)).toEqual(["a", "b"]);
     expect(snapshot.backlog[0]?.issues[0]?.githubUpdatedAt).toBe("2026-09-30T10:00:00.000Z");
-    // The newest completed scan, not the newest cursor.
     expect(snapshot.backlogScan).toMatchObject({ kind: "backlog", note: "newer" });
     expect(snapshot.gitScan).toBeNull();
     expect(await getLatestScan(snapshotDb.db, "backlog")).toEqual(snapshot.backlogScan);
@@ -209,7 +206,6 @@ describeDb("tracker snapshot", () => {
     const steps = (await getTrackerSnapshot(snapshotDb.db)).backlog[0]?.issues.flatMap(
       (issue) => issue.steps,
     );
-    // Issue #1's two steps.
     for (const step of steps?.slice(0, 2) ?? []) {
       await exec("set-step-complete", { id: step.id, complete: true });
     }
@@ -249,14 +245,12 @@ describeDb("changelog entries", () => {
     const updatedAt = read?.updatedAt ?? "";
 
     await run("save-changelog-entry", { ...entry, id, updatedAt, title: "Edited" });
-    // The first write moved updatedAt, so a second write from the same read is refused.
     await expect(
       run("save-changelog-entry", { ...entry, id, updatedAt, title: "Stale" }),
     ).rejects.toThrow(TrackerConflictError);
     await expect(run("delete-changelog-entry", { id, updatedAt })).rejects.toThrow(
       TrackerConflictError,
     );
-    // Without updatedAt the write is unconditional.
     await run("save-changelog-entry", { ...entry, id, title: "Blind" });
     await run("delete-changelog-entry", { id });
 
@@ -284,7 +278,6 @@ describeDb("blog ideas", () => {
     const before = new Date().toISOString().slice(0, 10);
     const published = await run("save-blog-idea", { ...blogIdea, status: "published" });
     const publishedAt = (await findBlogIdea(published.id)).publishedAt;
-    // Today's UTC date (or tomorrow's, if the test ran across midnight).
     expect([before, new Date().toISOString().slice(0, 10)]).toContain(publishedAt);
 
     const dated = await run("save-blog-idea", {
@@ -350,7 +343,6 @@ describeDb("blog ideas", () => {
       run("save-blog-idea", { ...published, status: "draft", updatedAt: read.updatedAt }),
     ).rejects.toThrow(TrackerRuleError);
 
-    // Keeps the stored date when none is sent.
     await run("save-blog-idea", {
       ...published,
       sortOrder: 7,
@@ -394,20 +386,15 @@ describeDb("blog ideas", () => {
     const { id } = await run("save-blog-idea", blogIdea);
     const read = await findBlogIdea(id);
 
-    // Another writer publishes the idea and holds its transaction open.
     const publisher = await testDb.pool.connect();
     try {
       await publisher.query("begin");
-      // updated_at is left as it was, so only the edit's status condition
-      // can refuse it.
       await publisher.query(
         `update tracker_blog_idea
          set status = 'published', published_at = current_date
          where id = $1`,
         [id],
       );
-      // The edit reads the committed row (still an idea), passes the rules,
-      // then waits on the publisher's row lock.
       const edit = run("save-blog-idea", {
         ...blogIdea,
         id,
@@ -429,11 +416,6 @@ describeDb("blog ideas", () => {
   });
 });
 
-/**
- * Waits until a backend in the test database is waiting on a lock. It polls
- * outside any transaction: pg_stat_activity is cached for a transaction's
- * duration, so a poll inside one would never see the change.
- */
 async function waitForLockWait() {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
@@ -643,7 +625,6 @@ describeDb("backlog steps", () => {
       new TrackerRuleError(`Issue #${issueNumber} already has a step with key "${key}".`);
 
     for (const [key, save] of [
-      // A new step: the insert waits on the other writer's uncommitted row.
       [
         "raced-insert",
         () =>
@@ -655,7 +636,6 @@ describeDb("backlog steps", () => {
             sortOrder: 3,
           }),
       ],
-      // A renamed step: the update fails the unique constraint once it commits.
       [
         "raced-rename",
         () =>
@@ -685,7 +665,6 @@ describeDb("backlog steps", () => {
         writer.release();
       }
     }
-    // Only the other writer's rows were added, and the renamed step kept its key.
     expect((await findIssueView(issueNumber)).steps.map((step) => step.key).sort()).toEqual([
       "implement",
       "plan",
@@ -704,7 +683,6 @@ describeDb("backlog steps", () => {
     expect(done.completedAt).toEqual(expect.any(String));
     const updatedAt = (await findIssueView(issueNumber)).steps[0]?.updatedAt;
     expect(await run("set-step-complete", { id: step.id, complete: true })).toEqual(done);
-    // Repeating it changed nothing, so an edit from the earlier read still applies.
     expect((await findIssueView(issueNumber)).steps[0]?.updatedAt).toBe(updatedAt);
 
     expect(await run("set-step-complete", { id: step.id, complete: false })).toEqual({
@@ -874,7 +852,6 @@ describeDb("input validation", () => {
         prNumbers: [1, tooLarge],
       }),
     ).rejects.toThrow(/^Invalid input: prNumbers\.1:/);
-    // The largest integer is still accepted.
     await expect(run("delete-issue", { issueNumber: tooLarge - 1 })).rejects.toThrow(
       TrackerNotFoundError,
     );

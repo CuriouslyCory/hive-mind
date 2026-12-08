@@ -1,19 +1,10 @@
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 
-// A reverse proxy for the app that adds an unknown field to every JSON object
-// the API answers with, nested ones included (in an error body, only below its
-// top level). ADR-0009 lets the server add response fields without breaking
-// released CLIs; running the compiled CLI through this proxy checks that it
-// tolerates them.
-
-/** The field the proxy adds to every object. */
 const ADDED_FIELD = "e2eAddedField";
 
 export interface FieldAddingProxy {
-  /** The proxy's origin, e.g. `http://127.0.0.1:41234`. */
   origin: string;
-  /** How many JSON answers the proxy changed. */
   changedAnswers(): number;
   close(): Promise<void>;
 }
@@ -23,7 +14,6 @@ export async function startFieldAddingProxy(target: string): Promise<FieldAdding
   let changed = 0;
   const server = createServer((incoming, outgoing) => {
     const headers = { ...incoming.headers, host: targetUrl.host };
-    // An uncompressed answer, so the proxy can rewrite it.
     delete headers["accept-encoding"];
     const upstream = request(
       {
@@ -40,9 +30,6 @@ export async function startFieldAddingProxy(target: string): Promise<FieldAdding
           let body = Buffer.concat(chunks);
           if (String(answer.headers["content-type"] ?? "").includes("application/json")) {
             const json: unknown = JSON.parse(body.toString("utf8"));
-            // An error body is oRPC's fixed `{ defined, code, status, message,
-            // data? }` (ADR-0009); oRPC clients reject other top-level keys, so
-            // a server can only add fields below it.
             const isError = (answer.statusCode ?? 500) >= 400;
             body = Buffer.from(JSON.stringify(isError ? addFieldBelow(json) : addField(json)));
             changed += 1;

@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { stripComments } from "../src/strip.ts";
+
+describe("stripComments", () => {
+  it("removes own-line comments with their lines", () => {
+    const source = "// header\n// more\nconst a = 1;\n/**\n * doc\n */\nexport const b = a;\n";
+    expect(stripComments("a.ts", source)).toBe("const a = 1;\nexport const b = a;\n");
+  });
+
+  it("removes trailing and inline comments but keeps the code", () => {
+    const source = "const a = 1; // trailing\nconst b = /* inline */ 2;\n";
+    expect(stripComments("a.ts", source)).toBe("const a = 1;\nconst b = 2;\n");
+  });
+
+  it("does not leave two blank lines where a commented paragraph was", () => {
+    const source = "const a = 1;\n\n// note\n\nconst b = 2;\n";
+    expect(stripComments("a.ts", source)).toBe("const a = 1;\n\nconst b = 2;\n");
+  });
+
+  it("removes JSX comment containers, braces included", () => {
+    const source =
+      "export const A = () => (\n  <div>\n    {/* hidden */}\n    <span />\n  </div>\n);\n";
+    expect(stripComments("a.tsx", source)).toBe(
+      "export const A = () => (\n  <div>\n    <span />\n  </div>\n);\n",
+    );
+  });
+
+  it("keeps the braces of an empty block that held a comment", () => {
+    const source = "try {\n  run();\n} catch { /* ignored */ }\n";
+    expect(stripComments("a.tsx", source)).toBe("try {\n  run();\n} catch {}\n");
+  });
+
+  it("keeps directives", () => {
+    const source = "// biome-ignore lint/style: reason\nconst a = 1; // gone\n";
+    expect(stripComments("a.ts", source)).toBe(
+      "// biome-ignore lint/style: reason\nconst a = 1;\n",
+    );
+  });
+
+  it("strips CSS, YAML and shell comments", () => {
+    expect(stripComments("a.css", "/* a */\n.x { color: red; /* b */ }\n")).toBe(
+      ".x { color: red; }\n",
+    );
+    expect(stripComments("a.yml", "# a\nkey: value # b\n")).toBe("key: value\n");
+    expect(stripComments("a.sh", "#!/bin/sh\n# a\necho hi # b\n")).toBe("#!/bin/sh\necho hi\n");
+  });
+});

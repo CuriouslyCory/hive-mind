@@ -16,7 +16,6 @@ export interface FakeServer {
 
 export type Handler = (request: RecordedRequest, response: ServerResponse) => void | Promise<void>;
 
-/** A loopback HTTP server that records every request (method, URL, Authorization, body). */
 export async function startServer(handler: Handler): Promise<FakeServer> {
   const requests: RecordedRequest[] = [];
   const server = createServer(async (incoming: IncomingMessage, response) => {
@@ -48,7 +47,6 @@ export function sendJson(response: ServerResponse, status: number, body: unknown
   response.end(JSON.stringify(body));
 }
 
-/** The oRPC error body the real server sends. */
 export function sendOrpcError(
   response: ServerResponse,
   status: number,

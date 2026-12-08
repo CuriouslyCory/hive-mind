@@ -1,18 +1,7 @@
-/* The dev tracker (docs/tracker.md), inside the app shell. The design
-   system's baseline styles its type, links, form controls and focus
-   (ADR-0019): a control without a design-system class looks like the
-   outline Button or the Input, and the primary and danger actions use the
-   Button's classes. This file lays out the tracker's cards, lists and forms.
-   Every rule is scoped under .tracker, the page's root: Next keeps global
-   stylesheets loaded after client navigation, so an unscoped rule would
-   reach the other pages. Status is spelled out in text; colour only repeats
-   it. */
-
 .tracker .muted {
   color: var(--ink-muted);
 }
 
-/* A confirm button whose action is running (aria-disabled keeps its focus). */
 .tracker button[aria-disabled="true"] {
   cursor: progress;
   opacity: 0.7;
@@ -29,8 +18,6 @@
   font-weight: 700;
 }
 
-/* The last action's outcome; keeps its height while empty. Its words carry
-   the outcome, the dot only repeats it. */
 .tracker .tracker-status {
   min-height: 22px;
   margin: 0;
@@ -64,7 +51,6 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
 }
 
-/* Cards: the scan cards and Up next. */
 .tracker .tracker-card {
   margin: 0 0 var(--space-6);
   padding: var(--space-5);
@@ -77,7 +63,6 @@
 .tracker .tracker-card h2 {
   margin: 0 0 var(--space-3);
 }
-/* Up next is the selected tile: the honey halo, beside its heading. */
 .tracker .tracker-next {
   box-shadow: var(--shadow-cell), var(--shadow-glow);
 }
@@ -128,7 +113,6 @@
   gap: var(--space-2);
 }
 
-/* Day and phase headings, and the entries, ideas and issues under them. */
 .tracker :is(.tracker-day, .tracker-phase > h2) {
   margin: var(--space-8) 0 var(--space-3);
   padding-bottom: var(--space-2);
@@ -178,7 +162,6 @@
   height: 18px;
 }
 
-/* Forms */
 .tracker .tracker-form fieldset {
   display: grid;
   gap: var(--space-3) var(--space-4);
@@ -203,7 +186,6 @@
   font-family: var(--font-mono);
 }
 
-/* Touch targets: at least 44px tall on small screens and on any touch screen. */
 @media (max-width: 720px), (pointer: coarse) {
   .tracker :is(button, .hm-btn) {
     min-height: 44px;

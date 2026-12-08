@@ -26,7 +26,6 @@ import {
 } from "./support/fixtures.ts";
 import { migrateFrom, migrationsFolderWith } from "./support/migrations.ts";
 
-/** The migrations M1 shipped. */
 const M1_MIGRATIONS = [
   "0000_auth",
   "0001_account_provider_unique",
@@ -43,7 +42,6 @@ afterAll(async () => {
   await testDb?.drop();
 });
 
-/** Two Projects, each with a User, an active Plan with one Task, and a Session. */
 async function twoProjects() {
   const sides = [];
   for (let i = 0; i < 2; i++) {
@@ -171,7 +169,6 @@ describeDb("coordination schema: row checks", () => {
         insertSession(testDb.db, a.project.id, a.principal, owner),
       ).rejects.toMatchObject(violation("23514", "agent_session_owner_check"));
     }
-    // A key id is historical identity with no foreign key: any UUID is accepted.
     const keyOwned = await insertSession(testDb.db, a.project.id, { kind: "project_key", keyId });
     expect(keyOwned).toMatchObject({ ownerKind: "key", keyId, userId: null });
   });
@@ -295,7 +292,6 @@ describeDb("coordination schema: Event ordering columns", () => {
     );
     expect(inserted.seq).toBe("9007199254740994");
 
-    // No transaction id this high exists yet, so write one directly.
     const maxXid = "18446744073709551615";
     await testDb.pool.query("update event set writer_xid = $1::xid8 where id = $2", [
       maxXid,
@@ -307,7 +303,6 @@ describeDb("coordination schema: Event ordering columns", () => {
 
   it("bounds the payload, with room for the largest legitimate one", async () => {
     const { a } = await twoProjects();
-    // 8 KiB of a character JSON escapes as six bytes.
     const message = "\u0001".repeat(8 * 1024);
     const stored = await withCoordinationLock(testDb.db, a.project.id, ({ tx, now }) =>
       insertEvent(tx, {

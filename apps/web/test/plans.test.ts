@@ -47,10 +47,6 @@ import {
   insertFutureEvent,
 } from "./support/future-events";
 
-// The Plan, Task (add/list) and Event read routes of #12: the authorization
-// matrix, nested-id isolation, attribution, limits, pages, creation replay,
-// rollback, Plan transitions and claim visibility.
-
 describeDb("/api/v1 Plans, Tasks and Events", () => {
   let api: ApiHarness;
   let owner: SignedInUser;
@@ -107,7 +103,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
     return call(token, `/projects/${projectId}/plans/${planRef}/status`, { body: { status } });
   }
 
-  /** A Session row inserted directly; lifecycle routes are not under test here. */
   async function insertSession(
     projectId: string,
     owned: { userId: string } | { keyId: string },
@@ -130,7 +125,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
     return row;
   }
 
-  /** Gives `sessionId` a claim on the Task, as a claim would, without the claim route. */
   async function seedClaim(taskId: string, sessionId: string, leaseSeconds = 300) {
     await api.testDb.db
       .update(task)
@@ -151,7 +145,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
   }
 
   describe("the authorization matrix", () => {
-    // One valid request per route, in a fresh Plan of `projectId`.
     async function routes(
       projectId: string,
     ): Promise<Record<string, Omit<RequestOptions, "token"> & { path: string }>> {
@@ -234,7 +227,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
       const denied = await attempt(projectA, ["plan:read", "plan:write"]);
       expect(denied).toBeInstanceOf(ORPCError);
       expect(denied).toMatchObject({ code: "FORBIDDEN", status: 403 });
-      // Another Project is 404 whatever the permissions.
       expect(await attempt(projectB, ["plan:write"])).toMatchObject({ code: "NOT_FOUND" });
     });
 
@@ -293,7 +285,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
       }
       const unknown = await call(owner.token, `/projects/${projectA}/plans/PLAN-999999`);
       expect(unknown.status).toBe(404);
-      // The foreign Plan is untouched.
       const intact = await call(owner.token, `/projects/${projectB}/plans/${foreign.id}`);
       expect(planSchema.parse(await intact.json())).toMatchObject({
         title: "Plan",
@@ -304,7 +295,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
     it("resolves PLAN-N within the path's Project", async () => {
       const inA = await createPlan(owner.token, projectA, { title: "In A" });
       const number = inA.key;
-      // Give projectB a Plan with the same number if it has fewer Plans.
       let inB = await createPlan(owner.token, projectB, { title: "In B" });
       while (Number(inB.key.slice(5)) < Number(number.slice(5))) {
         inB = await createPlan(owner.token, projectB, { title: "In B" });
@@ -413,7 +403,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         call(member.token, `/projects/${projectA}/plans/${plan.key}/log`, {
           body: { eventId: uuid(), message: "X", sessionId },
         });
-      // Visible Sessions of the Project the caller does not own.
       for (const foreign of [others.id, keys.id]) {
         const response = await append(foreign);
         expect(response.status).toBe(403);
@@ -437,7 +426,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         body: { planId: uuid(), title: "x".repeat(MAX_PLAN_TITLE_LENGTH) },
       });
       expect(maxTitle.status).toBe(200);
-      // 2 bytes per character: 4097 characters are 8194 bytes.
       const longBody = await call(owner.token, path, {
         body: { planId: uuid(), title: "Long", body: "é".repeat(MAX_MARKDOWN_BYTES / 2 + 1) },
       });
@@ -451,7 +439,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
     it("answers 413 when JSON escaping makes a valid field exceed the 16 KiB body", async () => {
       const plan = await createPlan(owner.token, projectA);
       const before = (await eventsOf(projectA)).length;
-      // 8 KiB of quotes is a valid message that JSON doubles to 16 KiB.
       const response = await call(owner.token, `/projects/${projectA}/plans/${plan.key}/log`, {
         body: { eventId: uuid(), message: '"'.repeat(MAX_MARKDOWN_BYTES) },
       });
@@ -462,8 +449,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
 
     it("keeps a maximal log entry's Event under 64 KiB", async () => {
       const plan = await createPlan(owner.token, projectA);
-      // Backslashes double when JSON-encoded; this is about as large an
-      // encoded message as fits in the 16 KiB request bound.
       const message = `${"\\".repeat(MAX_MARKDOWN_BYTES / 2 - 100)}x`;
       const response = await call(owner.token, `/projects/${projectA}/plans/${plan.key}/log`, {
         body: { eventId: uuid(), message },
@@ -493,11 +478,8 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         creationFingerprint: null,
         createdAt: new Date(),
       };
-      // Over the writer's payload limit: corruption, a generic error that
-      // names no stored value.
       expect(() => toEventDto(row)).toThrow(/payload_too_large/);
       expect(() => toEventDto(row)).not.toThrow(/xxxx|plan\.log_appended/);
-      // An unknown type is a newer writer's, not corruption (ADR-0015).
       expect(toEventDto({ ...row, type: "plan.unknown", payload: { secret: "x" } })).toEqual({
         id: row.id,
         projectId: projectA,
@@ -605,7 +587,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
       const first = await call(owner.token, `/projects/${projectA}/plans`, { body });
       const created = createPlanOutputSchema.parse(await first.json());
       expect(created.created).toBe(true);
-      // Edited since: the replay compares the original input, not current fields.
       await call(owner.token, `/projects/${projectA}/plans/${planId}`, {
         method: "PATCH",
         body: { title: "Edited" },
@@ -640,7 +621,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
           plan: { id: planId, key: first.plan.key },
         });
       }
-      // A Project key bound to the Project accepts its id in either case.
       const byKey = await call(keyA.secret, `/projects/${upper}/plans/${planId.toUpperCase()}`);
       expect(byKey.status).toBe(200);
       expect(await eventsOf(projectA)).toHaveLength(before);
@@ -666,7 +646,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         body: { planId, title: "One" },
       });
       expect(elsewhere.status).toBe(404);
-      // The generic answer: nothing about the Plan that holds the id.
       expect(await elsewhere.json()).toMatchObject({
         code: "NOT_FOUND",
         message: API_ERRORS.NOT_FOUND.message,
@@ -681,7 +660,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
       const first = addTaskOutputSchema.parse(
         await (await call(owner.token, taskPath, { body: taskBody })).json(),
       );
-      // Retried by UUID instead of key: the same Plan, so the same input.
       const again = addTaskOutputSchema.parse(
         await (
           await call(owner.token, `/projects/${projectA}/plans/${plan.id}/tasks`, {
@@ -723,7 +701,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         (await call(owner.token, logPath, { body: { ...logBody, message: "Twice." } })).status,
       ).toBe(409);
       expect((await call(keyA.secret, logPath, { body: logBody })).status).toBe(409);
-      // A Plan's own creation Event id is not a log entry id.
       const [created] = await api.testDb.db
         .select()
         .from(event)
@@ -733,7 +710,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         (await call(owner.token, logPath, { body: { eventId: created?.id, message: "Once." } }))
           .status,
       ).toBe(409);
-      // Another Project's log entry id.
       const foreignLog = await call(
         owner.token,
         `/projects/${projectB}/plans/${foreignPlan.key}/log`,
@@ -772,7 +748,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
           payload: { text: "Retry with jittered backoff, capped at 30 seconds." },
         },
       });
-      // It is part of the Plan's activity.
       const log = eventPageSchema.parse(
         await (await call(owner.token, `/projects/${projectA}/plans/${plan.key}/log`)).json(),
       );
@@ -788,7 +763,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         await (await call(owner.token, path, { body })).json(),
       );
       const before = (await eventsOf(projectA)).length;
-      // Trimming happens before the fingerprint, so padding is the same input.
       const again = await call(owner.token, decisionsOf(projectA, plan.id), {
         body: { ...body, text: ` ${body.text} ` },
       });
@@ -805,7 +779,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         expect(conflict.status).toBe(409);
         expect(await errorCode(conflict)).toBe("CONFLICT");
       }
-      // A Plan log entry's id is not a decision id, and the reverse.
       const logBody = { eventId: uuid(), message: body.text };
       await call(owner.token, `/projects/${projectA}/plans/${plan.key}/log`, { body: logBody });
       expect(
@@ -819,7 +792,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
           })
         ).status,
       ).toBe(409);
-      // Another Project's decision id.
       const foreign = await call(owner.token, decisionsOf(projectB, foreignPlan.key), { body });
       expect(foreign.status).toBe(404);
       expect(await errorCode(foreign)).toBe("NOT_FOUND");
@@ -879,11 +851,7 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
     });
   });
 
-  // Rows a newer deployment stored, read after a rollback (ADR-0015, issue
-  // #15). The rows come from support/future-events.ts with Postgres-assigned
-  // seq and writer_xid; everything else is written through the API.
   describe("Events a newer deployment wrote", () => {
-    /** The fields of a stored Event every reader returns, built from its columns. */
     function metadataOf(row: EventRow) {
       return {
         id: row.id,
@@ -914,7 +882,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
       };
     }
 
-    /** Every page of `path` at one Event per page, each answered 200. */
     async function readEveryPage(path: string) {
       const items: EventDto[] = [];
       const bodies: string[] = [];
@@ -963,8 +930,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
           taskId: added.id,
         },
       };
-      // Two unavailable rows, then a known log entry, twice: cursors must
-      // chain across adjacent unavailable rows as well as single ones.
       const future = new Set<string>();
       for (const [index, name] of (Object.keys(shapes) as (keyof typeof shapes)[]).entries()) {
         const row = await insertFutureEvent(api.testDb.db, {
@@ -995,8 +960,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         const { items, raw } = await readEveryPage(path);
         expect(items.map((item) => item.id)).toEqual(rows.map((row) => row.id));
         for (const [index, row] of rows.entries()) {
-          // Known Events keep their exact payload; unavailable ones keep only
-          // their metadata, with seq and writerXid as the stored text.
           expect([path, items[index]]).toEqual([
             path,
             future.has(row.id)
@@ -1021,9 +984,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
       const plan = await createPlan(owner.token, project);
       const secret = canary();
       const eventId = uuid();
-      // The row `appendPlanLog` (packages/db/src/plan.ts) would store for this
-      // input, with its creation fingerprint, at a payload version this build
-      // does not know.
       const row = await insertFutureEvent(api.testDb.db, {
         id: eventId,
         projectId: project,
@@ -1049,7 +1009,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         created: false,
       });
       expect(await eventsOf(project)).toHaveLength(before);
-      // Other input under the same id is still a conflict, not a replay.
       const changed = await call(owner.token, logPath, { body: { eventId, message: "Other." } });
       expect(changed.status).toBe(409);
     });
@@ -1058,7 +1017,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
       const project = await api.createProject(owner);
       const plan = await createPlan(owner.token, project);
       const secret = canary();
-      // Over the writer's payload limit, which no newer writer may exceed.
       const row = await insertFutureEvent(api.testDb.db, {
         projectId: project,
         type: "plan.log_appended",
@@ -1202,7 +1160,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
         body: { taskId: uuid(), title: "Late" },
       });
       expect(lateTask.status).toBe(409);
-      // The log stays open on a terminal Plan.
       const lateLog = await call(owner.token, `${path}/log`, {
         body: { eventId: uuid(), message: "Retro." },
       });
@@ -1272,7 +1229,6 @@ describeDb("/api/v1 Plans, Tasks and Events", () => {
           ["task.released", expired.id, lapsed.id, { reason: "lease_expired" }],
         ]),
       );
-      // The holder's history shows the release that affected it.
       const history = eventPageSchema.parse(
         await (
           await call(owner.token, `/projects/${projectA}/sessions/${holder.id}/events`)

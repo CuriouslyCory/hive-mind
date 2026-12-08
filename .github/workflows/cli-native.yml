@@ -1,15 +1,5 @@
 name: CLI native
 
-# Builds the hivemind binary for all four release targets, each on its own
-# native runner (ADR-0012), packs it as the release archive and runs
-# apps/cli/scripts/smoke.ts against that archive. The routine root build in
-# ci.yml compiles only the host target.
-#
-# Runs on pull requests and pushes to main that touch the CLI, the contract it
-# speaks, the installer, the release workflows or the toolchain that runs them
-# (root package.json pins pnpm, .nvmrc pins Node); release.yml calls it to
-# build the release assets, which it uploads as hivemind-<target> artifacts.
-
 on:
   pull_request:
     paths:
@@ -36,8 +26,6 @@ on:
       - .github/workflows/release.yml
   workflow_call:
 
-# New pushes to a PR cancel its older run. When release.yml calls this
-# workflow, github.workflow is "Release", so the group is the release's own.
 concurrency:
   group: ${{ github.workflow }}-native-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -51,7 +39,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
-      # Every target reports its own result.
       fail-fast: false
       matrix:
         include:
@@ -59,7 +46,6 @@ jobs:
             runner: ubuntu-24.04
           - target: bun-linux-arm64
             runner: ubuntu-24.04-arm
-          # Last Intel macOS image GitHub offers (macos-13 was retired).
           - target: bun-darwin-x64
             runner: macos-15-intel
           - target: bun-darwin-arm64
@@ -70,8 +56,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Installs only this runner's platform packages: the Bun runtime that
-      # becomes the binary and, on macOS, its Keychain addon.
       - name: Set up pnpm and Node, install dependencies
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
@@ -79,10 +63,6 @@ jobs:
           cache: true
           require-lockfile: true
 
-      # build.ts fails if the runner is not the target's OS and CPU, because
-      # only the host's platform packages are installed. The commit is passed
-      # explicitly (build.ts never reads git) and so is the archive mtime, so
-      # a rebuild of the same commit gives the same archive bytes.
       - name: Build and pack ${{ matrix.target }}
         working-directory: apps/cli
         env:
@@ -101,9 +81,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libsecret-tools gnome-keyring dbus
 
-      # A private session bus with an unlocked gnome-keyring, so the libsecret
-      # roundtrip uses a real Secret Service. smoke.ts also runs secret-tool
-      # without the bus and requires "unavailable".
       - name: Smoke test the archive (Linux)
         if: runner.os == 'Linux'
         working-directory: apps/cli
@@ -116,9 +93,6 @@ jobs:
             node scripts/smoke.ts --archive '$archive' --probe dist/native/probe \
               --commit '$COMMIT' --secret-service"
 
-      # The runner's login keychain is unlocked, so the Keychain roundtrip
-      # needs no prompt. smoke.ts also runs codesign --verify on the archived
-      # binary.
       - name: Smoke test the archive (macOS)
         if: runner.os == 'macOS'
         working-directory: apps/cli

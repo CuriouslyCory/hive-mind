@@ -32,7 +32,6 @@ let dbs: Db[];
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) return;
   testDb = await createTestDatabase();
-  // One connection each, so concurrent calls run in separate transactions.
   pools = Array.from({ length: 6 }, () => new pg.Pool({ connectionString: testDb.url, max: 1 }));
   dbs = pools.map((pool) => createDb(pool));
 });
@@ -99,7 +98,6 @@ describeDb("Plan helpers", () => {
     ).toEqual({
       status: "id_not_found",
     });
-    // Replays and refusals consumed no Plan number and wrote no Event.
     expect((await newPlan(writer)).number).toBe(2);
     expect(await eventTypes(project.id)).toEqual(["plan.created", "plan.created"]);
   });
@@ -208,7 +206,6 @@ describeDb("Plan helpers", () => {
       from: "done",
       to: "active",
     });
-    // Log entries are still accepted on a terminal Plan.
     const logged = await appendPlanLog(testDb.db, {
       ...writer,
       ref,
@@ -225,7 +222,6 @@ describeDb("Plan helpers", () => {
       status: "plan_closed",
       planStatus: "done",
     });
-    // A replay of the earlier addition is still recognized.
     expect(
       await addTask(testDb.db, { ...writer, ref, taskId: added.task.task.id, title: "T" }),
     ).toMatchObject({ status: "replay" });
@@ -303,7 +299,6 @@ describeDb("Plan helpers", () => {
         leaseExpiresAt: sql`now() + interval '5 minutes'`,
       })
       .where(eq(task.id, ids[0] ?? ""));
-    // A lease that ended in the past (the boundary itself counts as expired).
     await testDb.db
       .update(task)
       .set({
@@ -376,7 +371,6 @@ describeDb("Plan helpers", () => {
       beforeSeq: all.items[1]?.seq,
     });
     expect(older).toMatchObject({ hasMore: false });
-    // Past the bigint range: refused before the query, never a cast error.
     await expect(
       listEvents(testDb.db, {
         projectId: project.id,
@@ -435,7 +429,6 @@ describeDb("Plan helpers", () => {
       },
     });
 
-    // A retry is a replay, by the Plan's key or its UUID, and writes nothing.
     expect(await recordPlanDecision(testDb.db, input)).toMatchObject({
       status: "replay",
       event: { id: eventId, seq: created.status === "created" ? created.event.seq : "" },
@@ -443,7 +436,6 @@ describeDb("Plan helpers", () => {
     expect(await recordPlanDecision(testDb.db, { ...input, ref: plan.id })).toMatchObject({
       status: "replay",
     });
-    // The same id with other input, another principal or in another Project.
     expect(await recordPlanDecision(testDb.db, { ...input, text: "Other" })).toEqual({
       status: "conflict",
     });
@@ -461,7 +453,6 @@ describeDb("Plan helpers", () => {
     expect(
       await recordPlanDecision(testDb.db, { ...other.writer, ref: elsewhere.id, eventId, text }),
     ).toEqual({ status: "id_not_found" });
-    // A decision id and a Plan log entry id never replay as each other.
     expect(
       await appendPlanLog(testDb.db, { ...writer, ref: plan.id, eventId, message: text }),
     ).toEqual({ status: "conflict" });
@@ -475,7 +466,6 @@ describeDb("Plan helpers", () => {
       "plan.decision_recorded",
       "plan.log_appended",
     ]);
-    // A Plan log entry's fingerprint is unchanged by the shared writer.
     const [log] = await testDb.db.select().from(event).where(eq(event.id, logId));
     expect(log?.creationFingerprint).toBe(
       creationFingerprint({ planId: plan.id, message: text, sessionId: null }),

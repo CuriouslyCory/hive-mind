@@ -9,24 +9,18 @@ import { Viewer, ViewerView } from "../src/app/(app)/_shell/viewer";
 import RootLayout from "../src/app/layout";
 import { getFreshLoginSession } from "../src/server/login-session";
 
-// The baseline theme on <html> and the signed-in pages' frame (ADR-0019,
-// docs/design-system.md → App shell), rendered to markup.
-
-// next/font only works inside a Next build; the class names stand in for it.
 vi.mock("../src/design-system/fonts", () => ({ designSystemFontClassName: "fonts hm-fonts" }));
 const pathname = vi.hoisted(() => ({ current: "/" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname.current,
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
-// The real module reads request headers and the database.
 vi.mock("../src/server/login-session", () => ({ getFreshLoginSession: vi.fn() }));
 
 function render(element: ReactElement): string {
   return renderToStaticMarkup(element);
 }
 
-/** The opening tags named `name`, as attribute maps. */
 function tags(html: string, name: string): Array<Record<string, string>> {
   const pattern = new RegExp(`<${name}\\b([^>]*)>`, "g");
   return [...html.matchAll(pattern)].map((match) => {
@@ -39,8 +33,6 @@ function tags(html: string, name: string): Array<Record<string, string>> {
   });
 }
 
-// createElement's types want children among the props when they are
-// required; JSX callers pass them as the element's content.
 const Shell = AppShell as (props: {
   viewer?: ReactNode;
   navItems?: ReturnType<typeof appNavItems>;
@@ -141,7 +133,6 @@ describe("Breadcrumb", () => {
     expect(tags(html, "nav")).toEqual([{ "aria-label": "Breadcrumb", class: "app-breadcrumb" }]);
     expect(tags(html, "a").map((link) => link.href)).toEqual(["/", "/projects/p1"]);
     expect(html).toContain('<span aria-current="page" class="app-crumb-current">PLAN-1</span>');
-    // A separator between items only, and decorative.
     expect(tags(html, "svg")).toHaveLength(2);
     expect(tags(html, "svg").every((svg) => svg["aria-hidden"] === "true")).toBe(true);
   });

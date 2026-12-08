@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The dev tracker's gate (docs/tracker.md → Opening the page), with Next.js's
-// request APIs and the login session check as stand-ins: a 404 everywhere
-// but local `next dev`, and the fresh login session check only after it.
-
 const request = vi.hoisted(() => ({ host: "localhost:3000" as string | null }));
 const NOT_FOUND = new Error("NEXT_NOT_FOUND");
 

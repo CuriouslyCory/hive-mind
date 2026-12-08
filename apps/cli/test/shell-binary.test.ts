@@ -15,9 +15,6 @@ import { run, runAsync, SHELL_BINARY, shippedBinary } from "./helpers/binaries.t
 import { workingSecretTool } from "./helpers/fake-secret-tool.ts";
 import { onlyJsonLine } from "./helpers/shell.ts";
 
-// The shell as a real compiled process: stdout/stderr separation, exit codes,
-// escaping, credential precedence and redirect handling over a real socket.
-
 const root = mkdtempSync(join(tmpdir(), "hivemind-shell-bin-"));
 const servers: FakeServer[] = [];
 afterAll(async () => {
@@ -154,7 +151,6 @@ describe.skipIf(process.platform !== "linux")("secrets never reach subprocess ar
       TERM: "dumb",
       TEST_TOKEN: "hm_pty_secret_token",
     };
-    // `script` provides a PTY, so the shell treats the run as interactive and uses libsecret.
     const result = spawnSync(
       "script",
       ["-qec", `${SHELL_BINARY} cred save --json --server https://hive.example`, "/dev/null"],

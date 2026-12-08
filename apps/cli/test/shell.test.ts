@@ -162,7 +162,6 @@ describe("output contract", () => {
     expect(human.stderr).toBe("progress name\\x1b]0;pwned\\x07\\x1b[2J\\r\\nforged line\\u202e\n");
     const failure = await runShell(["fail", "X"]);
     expect(failure.stderr).not.toContain("\u001b");
-    // JSON keeps the exact string (JSON escapes control characters itself).
     const json = await runShell(["hostile", "--json"]);
     expect(json.stdout).not.toContain("\u001b");
     expect(envelope(json.stdout)).toMatchObject({ data: { name: HOSTILE } });
@@ -177,7 +176,6 @@ describe("output contract", () => {
     expect(envelope(result.stdout)).toMatchObject({ error: { code: "INTERNAL_ERROR" } });
     expect(result.stdout + result.stderr).not.toContain(token);
     expect(result.stderr).toContain("[REDACTED]");
-    // The debug stack is human output too: escaped line by line.
     expect(result.stderr).toContain("boom\\x9b2J");
     expect(result.stderr).not.toContain("\u009b");
   });

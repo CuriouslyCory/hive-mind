@@ -13,7 +13,6 @@ const LABELS: Record<CopyState, string> = {
   failed: "Select and copy",
 };
 
-/** Selects the text of the element with id `sourceId`, so Ctrl+C copies it. */
 function selectSource(sourceId: string) {
   const source = document.getElementById(sourceId);
   const selection = window.getSelection();
@@ -24,11 +23,6 @@ function selectSource(sourceId: string) {
   selection.addRange(range);
 }
 
-/**
- * Copies `text` to the clipboard and says "Copied" for a moment. Without a
- * clipboard (an insecure origin, a denied permission) it selects the element
- * `sourceId`, which shows the same text, and says how to copy it by hand.
- */
 export function CopyButton({
   text,
   what,

@@ -22,20 +22,6 @@ import {
 import { createPrompter } from "./prompt.ts";
 import { redact } from "./redact.ts";
 
-/**
- * The command shell: global flags, command lookup, option parsing, help,
- * output mode and exit codes.
- *
- * Parsing uses `node:util`'s `parseArgs` (built into Node and Bun, so nothing
- * extra is bundled and startup stays fast) with a small dispatcher on top:
- * the leading non-option words select the command (`key create`), then the
- * remaining arguments are parsed strictly against the global flags plus that
- * command's options. Global flags may appear anywhere.
- *
- * User-supplied argument text is never echoed in errors unless it looks like
- * a command or option name: a mistyped command line can contain a token.
- */
-
 export interface CliRuntime {
   argv: readonly string[];
   env: Env;
@@ -44,11 +30,8 @@ export interface CliRuntime {
   stdin: NodeJS.ReadableStream & { isTTY?: boolean };
   stdout: OutputStream;
   stderr: OutputStream & NodeJS.WritableStream;
-  /** Aborted on SIGINT/SIGTERM by index.ts. */
   signal?: AbortSignal;
-  /** Overrides TTY detection (tests). */
   interactive?: boolean;
-  /** Test seams. */
   fetch?: typeof globalThis.fetch;
   credentialOptions?: CredentialManagerOptions;
   clock?: Clock;
@@ -157,7 +140,6 @@ function groupHelp(group: string, commands: readonly CommandDefinition[]): strin
   return `${lines.join("\n")}\n`;
 }
 
-/** Checks a registry for mistakes that would make parsing ambiguous. Run by the tests. */
 export function validateRegistry(commands: readonly CommandDefinition[]): string[] {
   const problems: string[] = [];
   const names = new Set<string>();
@@ -177,7 +159,6 @@ export function validateRegistry(commands: readonly CommandDefinition[]): string
     }
   }
   for (const name of names) {
-    // "key" cannot be both a command and the group of "key create".
     if ([...names].some((other) => other.startsWith(`${name} `)))
       problems.push(`${name}: is also a command group`);
   }
@@ -186,15 +167,11 @@ export function validateRegistry(commands: readonly CommandDefinition[]): string
 
 interface Dispatch {
   command: CommandDefinition | null;
-  /** Command words matched so far, for group help or the envelope name. */
   words: string[];
-  /** argv without the command words. */
   rest: string[];
-  /** The first positional that did not match a command, if any. */
   unknown: string | null;
 }
 
-/** Finds the command named by the leading positional words, skipping global flags. */
 function dispatch(argv: readonly string[], commands: readonly CommandDefinition[]): Dispatch {
   const positions: number[] = [];
   for (let index = 0; index < argv.length; index++) {
@@ -205,7 +182,6 @@ function dispatch(argv: readonly string[], commands: readonly CommandDefinition[
       continue;
     }
     if (token.startsWith("-") && token !== "-") {
-      // An option before the command words ends the search: command words come first.
       if (positions.length === 0) continue;
       break;
     }
@@ -221,7 +197,6 @@ function dispatch(argv: readonly string[], commands: readonly CommandDefinition[
     }
   }
   const used = best ? best.length : 0;
-  // Words that name a group prefix ("key") without a full command.
   let groupWords = 0;
   if (!best) {
     while (
@@ -268,7 +243,6 @@ function describeParseError(error: unknown, argv: readonly string[], known: Set<
   return usageError("Invalid arguments.");
 }
 
-/** Runs one CLI invocation and returns the exit code. Never throws. */
 export async function runCli(
   runtime: CliRuntime,
   commands: readonly CommandDefinition[],
@@ -395,8 +369,6 @@ export async function runCli(
   } catch (error) {
     if (isCliError(error)) return fail(error);
     if (runtime.env.HIVEMIND_DEBUG === "1" && error instanceof Error && error.stack) {
-      // Escaped line by line, so the stack keeps its shape but a message from
-      // a server cannot drive the terminal.
       const stack = redact(error.stack).split("\n").map(escapeTerminal).join("\n");
       stderr.write(`${stack}\n`);
     }
@@ -409,11 +381,6 @@ export async function runCli(
   }
 }
 
-/**
- * All of `stream`, or null once it exceeds `maxBytes` (the rest is left
- * unread). Rejects with CANCELLED when `signal` aborts, so an explicit `-`
- * on a terminal or a stalled pipe can still be interrupted.
- */
 async function readStream(
   stream: NodeJS.ReadableStream,
   maxBytes: number,
@@ -444,8 +411,6 @@ async function readStream(
     }
   } finally {
     if (onAbort) signal.removeEventListener("abort", onAbort);
-    // Stopped early (too large, cancelled): close stdin, or a writer that
-    // keeps the pipe open would keep the process alive after the error.
     if (!done) iterator.return?.().catch(() => undefined);
   }
   return Buffer.concat(chunks);
@@ -512,8 +477,6 @@ function createContext(
       const target = context.origin().origin;
       const credential =
         options.credential ?? (options.auth === "none" ? null : await context.credential());
-      // Loaded on first use so --help, --version and local-only commands do
-      // not pay for the oRPC client.
       const { createApiClient } = await import("./client.ts");
       return createApiClient({
         origin: target,

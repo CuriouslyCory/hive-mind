@@ -18,7 +18,6 @@ function git(cwd: string, ...args: string[]): void {
   });
 }
 
-/** A repository with a committed binding and a linked worktree on another branch. */
 function repoWithWorktree() {
   const main = join(root, "main");
   mkdirSync(join(main, "src", "deep"), { recursive: true });

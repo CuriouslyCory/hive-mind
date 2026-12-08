@@ -19,20 +19,13 @@ import {
 import { authPathVariants } from "./support/auth-paths";
 
 const PRODUCTION_URL = "https://hivemind.curiouslycory.com";
-/** A preview deployment's VERCEL_URL and VERCEL_BRANCH_URL. */
 const PREVIEW_HOSTS = [
   "hive-mind-web-a1b2c3d4e-curiouslycorys-projects.vercel.app",
   "hive-mind-web-git-feat-login-curiouslycorys-projects.vercel.app",
 ];
 const PREVIEW_ORIGINS = PREVIEW_HOSTS.map((host) => `https://${host}`);
 const [PREVIEW_ORIGIN = ""] = PREVIEW_ORIGINS;
-/** The production deployment's own VERCEL_URL, which production does not serve. */
 const PRODUCTION_DEPLOYMENT_HOST = "hive-mind-web-f9e8d7c6b-curiouslycorys-projects.vercel.app";
-/**
- * Another Vercel team with the slug `evil-curiouslycorys-projects` could
- * deploy this host. The old `hive-mind-*-curiouslycorys-projects.vercel.app`
- * pattern matched it.
- */
 const EVIL_ORIGIN = "https://hive-mind-x-evil-curiouslycorys-projects.vercel.app";
 
 const ENV = {
@@ -111,7 +104,6 @@ describe("suffixedSlug", () => {
   });
 
   it("does not leave a hyphen before the separator", () => {
-    // Cut at 32 characters, the base ends in a hyphen.
     expect(suffixedSlug(`${"a".repeat(31)}-bbbbbbb`, "abc123")).toBe(`${"a".repeat(31)}-abc123`);
   });
 
@@ -126,7 +118,6 @@ describe("the app's auth instance", () => {
     vi.resetModules();
     const route = await import("../src/app/api/auth/[...all]/route");
     const request = new Request("http://localhost:3000/api/auth/ok");
-    // The first request reads the environment and names what is missing.
     await expect(Promise.resolve().then(() => route.GET(request))).rejects.toThrow(
       /BETTER_AUTH_SECRET[\s\S]*DATABASE_URL[\s\S]*OAUTH_PROXY_SECRET/,
     );
@@ -135,7 +126,6 @@ describe("the app's auth instance", () => {
   it("answers GET /api/auth/ok", async () => {
     unsetEnv();
     for (const [name, value] of Object.entries(ENV)) vi.stubEnv(name, value);
-    // /ok never queries, so the pool never connects.
     vi.stubEnv("DATABASE_URL", "postgres://user:pass@127.0.0.1:1/unused");
     vi.resetModules();
     const route = await import("../src/app/api/auth/[...all]/route");
@@ -149,8 +139,6 @@ describe("the app's auth instance", () => {
   it.each(RAW_API_KEY_PATH_VARIANTS)(
     "answers 404 for %s before better-auth sees it",
     async (path) => {
-      // No environment: had the request reached better-auth, creating the
-      // instance would have thrown.
       unsetEnv();
       vi.resetModules();
       const route = await import("../src/app/api/auth/[...all]/route");
@@ -181,10 +169,6 @@ describe("the app's auth instance", () => {
   );
 });
 
-/**
- * Paths that are, or that a router could normalize to, api-key plugin routes.
- * Relative to the auth base path.
- */
 const RAW_API_KEY_PATH_VARIANTS = [
   ...API_KEY_PATHS_DISABLED.flatMap(authPathVariants),
   "/api-key",
@@ -196,16 +180,11 @@ const RAW_API_KEY_PATH_VARIANTS = [
   "/api-key%/create",
 ];
 
-/**
- * Every spelling of the device decision routes and the organization routes
- * closed until M3. The same variants as for the api-key routes.
- */
 const CLOSED_PATH_VARIANTS = [
   ...DEVICE_DECISION_PATHS_DISABLED,
   ...ORGANIZATION_PATHS_DISABLED_UNTIL_M3,
 ].flatMap(authPathVariants);
 
-/** Routes the auth route handler passes to better-auth. */
 const OPEN_PATHS = [
   "/ok",
   "/get-session",
@@ -240,7 +219,6 @@ describe("isClosedAuthPath", () => {
   });
 });
 
-/** The routes in ORGANIZATION_PATHS_DISABLED_UNTIL_M3 that are GET, not POST. */
 const GET_ROUTES = new Set([
   "/organization/get-invitation",
   "/organization/list-invitations",
@@ -249,11 +227,6 @@ const GET_ROUTES = new Set([
 
 const GITHUB_EMAIL = "round-trip@example.com";
 
-/**
- * Stubs the GitHub endpoints better-auth's GitHub provider calls after the
- * redirect: the token exchange, the user and the user's emails. Every other
- * request goes to the real `fetch`.
- */
 function mockGitHub() {
   const realFetch = globalThis.fetch;
   const calls: { url: string; body: string | undefined }[] = [];
@@ -282,7 +255,6 @@ function mockGitHub() {
   return { calls, restore: () => spy.mockRestore() };
 }
 
-/** The cookies a response sets, as a request `cookie` header. */
 function cookieHeader(response: Response): string {
   return response.headers
     .getSetCookie()
@@ -291,8 +263,6 @@ function cookieHeader(response: Response): string {
 }
 
 describeDb("createAuth", () => {
-  // `auth` is a preview deployment and `production` is production. Each has
-  // its own database, as previews have their own database branch.
   let testDb: TestDatabase;
   let auth: ReturnType<typeof createAuth>;
   let test: TestHelpers;
@@ -343,7 +313,6 @@ describeDb("createAuth", () => {
     });
   }
 
-  /** A request to the preview's auth API, signed in as `userId`. */
   async function apiRequest(userId: string, path: string, body?: unknown) {
     const headers = await test.getAuthHeaders({ userId });
     headers.set("origin", PREVIEW_ORIGIN);
@@ -357,7 +326,6 @@ describeDb("createAuth", () => {
     );
   }
 
-  /** The stored login session's active organization. */
   async function activeOrganizationIdOf(token: string) {
     const loginSession = await testDb.db.query.session.findFirst({
       where: (row, { eq }) => eq(row.token, token),
@@ -389,14 +357,12 @@ describeDb("createAuth", () => {
       EVIL_ORIGIN,
       PRODUCTION_URL,
     ])("rejects requests to %s, which is not an allowed host", async (origin) => {
-      // Thrown rather than answered, so Next.js responds with a 500.
       await expect(signInWithGitHub(origin)).rejects.toThrow(/not in the allowed hosts list/);
     });
 
     it("completes the round trip preview -> production -> preview without production trusting the preview", async () => {
       expect(production.options.baseURL).toEqual({ allowedHosts: ["hivemind.curiouslycory.com"] });
 
-      // 1. The preview starts the sign-in and sends GitHub to production's callback.
       const signIn = await signInWithGitHub(PREVIEW_ORIGIN);
       expect(signIn.status).toBe(200);
       const authorize = new URL(((await signIn.json()) as { url: string }).url);
@@ -405,8 +371,6 @@ describeDb("createAuth", () => {
       );
       const state = authorize.searchParams.get("state") ?? "";
 
-      // 2. GitHub calls production back. Production exchanges the code and
-      // returns the encrypted profile to the preview.
       const github = mockGitHub();
       let callback: Response;
       try {
@@ -435,8 +399,6 @@ describeDb("createAuth", () => {
       expect(proxyCallback.searchParams.get("callbackURL")).toBe("/");
       expect(proxyCallback.searchParams.get("profile")).toBeTruthy();
 
-      // 3. The preview decrypts the profile and signs the user in. It finds
-      // the OAuth state in its own database; the state cookie is not checked.
       const completion = await auth.handler(new Request(proxyCallback));
       expect(completion.status).toBe(302);
       expect(completion.headers.get("location")).toBe("/");
@@ -449,7 +411,6 @@ describeDb("createAuth", () => {
       const memberships = await organizationsOf(user?.id ?? "");
       expect(memberships).toMatchObject([{ role: "owner" }]);
 
-      // Production only relayed the profile: it stored no user and no login session.
       expect(await productionDb.db.query.user.findMany()).toEqual([]);
       expect(await productionDb.db.query.session.findMany()).toEqual([]);
     });
@@ -491,7 +452,6 @@ describeDb("createAuth", () => {
       const { token, headers } = await test.login({ userId: user.id });
       expect(await activeOrganizationIdOf(token)).toBe(memberships[0]?.organizationId);
 
-      // Next.js request headers always carry the host; the base URL comes from it.
       headers.set("host", PREVIEW_HOSTS[0] ?? "");
       const current = await auth.api.getSession({ headers });
       expect(current?.session.activeOrganizationId).toBe(memberships[0]?.organizationId);
@@ -509,7 +469,6 @@ describeDb("createAuth", () => {
     });
 
     it("falls back to the name when there is no GitHub login", async () => {
-      // Users created through oAuthProxy on a preview deployment have none.
       const user = await test.saveUser(test.createUser({ name: "Mona Lisa Octocat" }));
       const [membership] = await organizationsOf(user.id);
       expect(membership?.organization.slug).toBe("mona-lisa-octocat");
@@ -543,8 +502,6 @@ describeDb("createAuth", () => {
       const user = await test.saveUser(test.createUser({ githubLogin: "racer" }));
       await testDb.pool.query("delete from organization where slug = 'racer'");
       expect(await organizationsOf(user.id)).toEqual([]);
-      // Open the pool's connections first. Otherwise the first login takes
-      // the one idle connection and finishes before the others connect.
       await Promise.all(
         Array.from({ length: 10 }, () => testDb.pool.query("select pg_sleep(0.05)")),
       );
@@ -594,7 +551,6 @@ describeDb("createAuth", () => {
       const user = await test.saveUser(test.createUser());
       const [membership] = await organizationsOf(user.id);
 
-      // Use each route's own method: the router answers 404 for a wrong one.
       const response = GET_ROUTES.has(path)
         ? await apiRequest(user.id, `${path}?organizationId=${membership?.organizationId}`)
         : await apiRequest(user.id, path, {
@@ -606,8 +562,6 @@ describeDb("createAuth", () => {
       expect(response.status).toBe(404);
     });
 
-    // better-auth on its own, without the route handler's isClosedAuthPath:
-    // `disabledPaths` and the router must not match any spelling either.
     it.each(ORGANIZATION_PATHS_DISABLED_UNTIL_M3)(
       "answers 404 for every spelling of %s with a bearer token",
       async (path) => {
@@ -697,7 +651,6 @@ describeDb("createAuth", () => {
       const paths = Object.values(plugin?.endpoints ?? {})
         .map((endpoint) => endpoint.path)
         .filter((path): path is string => typeof path === "string");
-      // verifyApiKey and deleteAllExpiredApiKeys are server-only: no path.
       expect(paths.sort()).toEqual([...API_KEY_PATHS_DISABLED].sort());
       expect(auth.options.disabledPaths).toEqual(expect.arrayContaining(API_KEY_PATHS_DISABLED));
     });
@@ -708,7 +661,6 @@ describeDb("createAuth", () => {
         const owner = await test.saveUser(test.createUser());
         const [membership] = await organizationsOf(owner.id);
         const organizationId = membership?.organizationId;
-        // A real key, so get/update/delete would find it if they were served.
         const headers = await test.getAuthHeaders({ userId: owner.id });
         headers.set("host", PREVIEW_HOSTS[0] ?? "");
         const key = await auth.api.createApiKey({
@@ -732,7 +684,6 @@ describeDb("createAuth", () => {
       },
     );
 
-    /** POST /device/code on the preview, as the unauthenticated CLI. */
     function requestDeviceCode(body: string, contentType = "application/json") {
       return auth.handler(
         new Request(`${PREVIEW_ORIGIN}/api/auth/device/code`, {
@@ -792,9 +743,7 @@ describeDb("createAuth", () => {
       const user = await test.saveUser(test.createUser());
       const started = await requestDeviceCode(JSON.stringify({ client_id: CLI_CLIENT_ID }));
       const { device_code, user_code } = (await started.json()) as Record<string, string>;
-      // Opening the code in the browser binds it to the signed-in user.
       expect((await apiRequest(user.id, `/device?user_code=${user_code}`)).status).toBe(200);
-      // Approval is server-only (the /device page's action); its HTTP route is disabled.
       expect((await apiRequest(user.id, "/device/approve", { userCode: user_code })).status).toBe(
         404,
       );
@@ -836,7 +785,6 @@ describeDb("createAuth", () => {
       });
 
       expect(created.key.startsWith(PROJECT_KEY_PREFIX)).toBe(true);
-      // `generateId: "uuid"` covers plugin tables; the contract validates key IDs as uuids.
       expect(created.id).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
       );
@@ -851,7 +799,6 @@ describeDb("createAuth", () => {
       });
       expect(stored?.key).not.toContain(created.key.slice(PROJECT_KEY_PREFIX.length));
 
-      // Session mocking is off: the key is not a login session.
       const keyRequests: Record<string, string>[] = [
         { "x-api-key": created.key },
         { authorization: `Bearer ${created.key}` },

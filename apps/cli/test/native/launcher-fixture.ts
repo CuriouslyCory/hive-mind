@@ -1,12 +1,3 @@
-// Stand-in for the hivemind binary in the npm launcher tests
-// (test/npm-launcher.test.ts), compiled with scripts/build.ts like the real one.
-//
-//   fixture args ...        print argv as JSON
-//   fixture exit <code>     exit with <code>
-//   fixture trap            print "ready", then on SIGINT/SIGTERM/SIGHUP print
-//                           "got <signal>" and exit 7
-//   fixture wait            print "ready", then wait with default signal handling
-
 const [command, ...rest] = process.argv.slice(2);
 
 if (command === "args") {

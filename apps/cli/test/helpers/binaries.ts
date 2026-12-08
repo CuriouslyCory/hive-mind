@@ -3,13 +3,10 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CLI_ROOT } from "../../scripts/build.ts";
 
-/** The binary `pnpm build` produces for the host; Turborepo builds it before `test`. */
 export const SHIPPED_BINARY = join(CLI_ROOT, "dist", "hivemind");
 
-/** The test/native/probe.ts harness, compiled for the host by test/global-setup.ts. */
 export const PROBE_BINARY = join(CLI_ROOT, "dist", "test", "probe");
 
-/** src/cli.ts with test/fixtures/test-commands.ts, compiled by test/global-setup.ts. */
 export const SHELL_BINARY = join(CLI_ROOT, "dist", "test", "shell");
 
 export function shippedBinary(): string {
@@ -27,10 +24,6 @@ export interface RunResult {
   stderr: string;
 }
 
-/**
- * Runs a compiled binary with a minimal environment (no Node or Bun on PATH
- * is needed; /usr/bin and /bin stay for the fake secret-tool's shell).
- */
 export function run(
   binary: string,
   args: readonly string[],
@@ -48,10 +41,6 @@ export function run(
   return { status: result.status, stdout: String(result.stdout), stderr: String(result.stderr) };
 }
 
-/**
- * Async variant of `run`, for tests whose fixtures (an HTTP server) live in the
- * test process and would be starved by spawnSync blocking the event loop.
- */
 export function runAsync(
   binary: string,
   args: readonly string[],
@@ -77,7 +66,6 @@ export function runAsync(
   });
 }
 
-/** Parses the single JSON line a probe command prints. */
 export function json(result: RunResult): unknown {
   const lines = result.stdout.trim().split("\n");
   if (lines.length !== 1 || !lines[0]) {

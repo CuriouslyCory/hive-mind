@@ -19,20 +19,9 @@ import { describeDb } from "@hivemind/db/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ApiHarness, createApiHarness, type SignedInUser } from "./support/api";
 
-// One property across the ADR layers (#19, ADR-0017): every file the parser
-// accepts is one the upload route accepts, @hivemind/db stores, ADR sync
-// applies and the read routes return within the contract's output schemas;
-// every file it refuses, the upload route refuses with the parser's codes.
-// Three review bugs were files the parser accepted and a later layer refused:
-// a NUL (Postgres text), a title of only Unicode whitespace (storeAdrContents,
-// so the upload answered 500) and a supersedes list longer than the output
-// schema allows. The contents are ADR-0001's template with hostile edits from
-// a seeded generator; ADR_PROPERTY_SEED=<n> runs another seed.
-
 const SEED = Number(process.env.ADR_PROPERTY_SEED ?? 19);
 const CASES = 600;
 
-/** mulberry32: small, seedable, and the same sequence on every platform. */
 function createRng(seed: number) {
   let state = seed >>> 0;
   const next = () => {
@@ -70,7 +59,6 @@ const CLASSES = {
     "\u3000",
     "\ufeff",
   ],
-  // NUL on its own as well: Postgres text cannot store it.
   NUL: ["\u0000"],
   C0: characters(0x00, 0x1f),
   DEL: ["\u007f"],
@@ -91,7 +79,6 @@ type CharacterClass = keyof typeof CLASSES;
 const CLASS_NAMES = Object.keys(CLASSES) as CharacterClass[];
 const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-/** Letters with `count` characters of `name` spread among them. */
 function hostile(rng: Rng, name: CharacterClass, count: number): string {
   let text = "";
   for (let added = 0; added < count; ) {
@@ -105,7 +92,6 @@ function hostile(rng: Rng, name: CharacterClass, count: number): string {
   return text;
 }
 
-// ADR-0001's template, split into the lines a case edits.
 const TEMPLATE = (() => {
   const rendered = renderAdrTemplate({ title: "Placeholder", date: "2026-10-05" });
   if (!rendered.ok) throw new Error(JSON.stringify(rendered.errors));
@@ -133,7 +119,6 @@ interface Draft {
 
 interface Case {
   index: number;
-  /** What was done to the template, for failure messages. */
   mutations: string[];
   content: string;
 }
@@ -315,8 +300,6 @@ const MUTATIONS: Record<string, (rng: Rng, draft: Draft) => string> = {
   },
 };
 
-// Weights: titles and the supersedes list are where the parser and the later
-// layers have disagreed.
 const MUTATION_NAMES = [
   ...["title", "title", "title", "title", "supersedes", "supersedes"],
   ...["bodyLine", "bodyLine", "bodyLine"],
@@ -364,11 +347,6 @@ function generateCases(seed: number): Case[] {
   return Array.from({ length: CASES }, (_, index) => generateCase(rng, index));
 }
 
-/**
- * What the upload route must answer for `content`: the parser's verdict, plus
- * the route's own bound on supersedes (MAX_ADR_SUPERSEDES), which the parser
- * leaves to it (adr-api.ts).
- */
 function expectedUpload(content: string): {
   valid: boolean;
   codes: string[];
@@ -389,7 +367,6 @@ function expectedUpload(content: string): {
 
 function describeCase(entry: Case): string {
   const mutations = entry.mutations.length > 0 ? entry.mutations.join("; ") : "the template";
-  // Every character outside printable ASCII escaped, so none is invisible.
   const content = JSON.stringify(entry.content).replace(
     /[^\x20-\x7e]/g,
     (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
@@ -398,8 +375,6 @@ function describeCase(entry: Case): string {
 }
 
 describe("the ADR content generator", () => {
-  // Files the parser once accepted and a later layer refused: each must
-  // appear with no other error, or the property cannot catch its return.
   it("covers the three classes of file the parser once let through", () => {
     const cases = generateCases(SEED).map((entry) => {
       const parsed = parseAdrContent(entry.content);
@@ -443,7 +418,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
   });
 
   let commits = 0;
-  /** A distinct full commit hash per sync. */
   const nextCommit = () => (++commits).toString(16).padStart(40, "0");
 
   async function upload(files: { sha256: string; entry: Case }[]) {
@@ -471,7 +445,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
       failures.push(entry ? `${problem} — ${describeCase(entry)}` : `seed ${SEED}: ${problem}`);
     };
 
-    // Equal contents have one sha256, which one upload may list only once.
     const cases = new Map<string, Case>();
     for (const entry of generateCases(SEED)) {
       if (!cases.has(entry.content)) cases.set(entry.content, entry);
@@ -483,7 +456,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
       })),
     );
 
-    // 1. Upload: the parser's verdict, never a 500.
     const accepted: { entry: Case; sha256: string; parsed: ParsedAdrContent }[] = [];
     const check = (
       file: (typeof hashed)[number],
@@ -518,7 +490,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
         });
         continue;
       }
-      // One file can fail a whole upload: upload them one at a time to name it.
       for (const file of batch) {
         const single = await upload([file]);
         if (single.status !== 200) {
@@ -533,7 +504,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
       }
     }
 
-    // 2. ADR sync of every accepted file, each under its own number.
     const byNumber = new Map(accepted.map((file, position) => [position + 1, file]));
     const entries = [...byNumber].map(([number, file]) => ({
       fileName: `${String(number).padStart(4, "0")}-case-${file.entry.index}.md`,
@@ -546,7 +516,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
         fail(null, `the sync answer does not match its schema: ${parsed.error.message}`);
     } else {
       fail(null, `the sync of all ${entries.length} accepted files answered ${response.status}`);
-      // The sync is all or nothing: sync the files one at a time to name one.
       let base: string | null = null;
       for (const [position, entry] of entries.entries()) {
         const single = await sync([entry], base);
@@ -561,7 +530,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
       }
     }
 
-    // 3. The ADR list, every page within adrPageSchema.
     const listed = new Set<number>();
     let cursor: string | null = null;
     do {
@@ -580,7 +548,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
       };
       const parsed = adrPageSchema.safeParse(raw);
       if (!parsed.success) {
-        // Name the files whose items do not match.
         for (const item of raw.items ?? []) {
           const problem = adrSummarySchema.safeParse(item);
           const file = byNumber.get(item.number ?? 0);
@@ -599,7 +566,6 @@ describeDb("ADR files across the parser, the upload route, ADR sync and the read
       cursor = raw.nextCursor ?? null;
     } while (cursor);
 
-    // 4. Each ADR within getAdrOutputSchema, with what the parser read.
     for (const [number, file] of byNumber) {
       if (!listed.has(number)) fail(file.entry, `ADR ${number} is missing from GET /adrs`);
       const response = await api.request(`/projects/${projectId}/adrs/${number}`, {

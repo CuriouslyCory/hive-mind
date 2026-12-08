@@ -39,31 +39,7 @@ import { BUILD_VERSION } from "./build-info.ts";
 import type { CredentialSource, ResolvedCredential } from "./credentials/manager.ts";
 import { CLI_ERROR_CODES, CliError } from "./errors.ts";
 
-/**
- * Typed client for `/api/v1` (packages/contract), built on oRPC's OpenAPILink.
- *
- * Transport rules:
- * - The bearer token is attached by our own fetch wrapper, only to requests
- *   whose URL is on the resolved origin. Redirects are never followed
- *   (`redirect: "manual"`; any 3xx is an error), so the token cannot be
- *   forwarded to another origin, and an API request never lands on a sign-in
- *   page.
- * - Every request has a timeout and honors the caller's abort signal.
- * - Nothing is retried automatically. Creation is not idempotent (a key
- *   created twice is two keys), so after a timeout on a write the error says
- *   the server may have completed it.
- *
- * Responses are NOT validated with the contract's output schemas. Those are
- * strict (unknown fields are a server error, which is the server's
- * secret-free guarantee), so validating with them here would make every
- * additive server change break installed CLIs. Instead each method parses the
- * fields this CLI uses with a lenient schema that accepts extra fields.
- */
-
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-
-// ---------------------------------------------------------------------------
-// Lenient response shapes: the fields the CLI reads, extra fields allowed.
 
 const organization = z.looseObject({
   id: z.string(),
@@ -111,8 +87,6 @@ const revokedKey = z.looseObject({
   revoked: z.literal(true),
 });
 
-// Coordination (M2). Status values stay plain strings, so a status a later
-// server adds is shown rather than rejected.
 const nullableString = z.string().nullable();
 const planProgress = z.looseObject({
   total: z.number(),
@@ -246,8 +220,6 @@ const projectStatus = z.looseObject({
     overlaps: z.boolean(),
   }),
 });
-// ADRs (M4, issue #19). State, status and change kinds stay plain strings for
-// the same reason as Plan statuses.
 const adrReservation = z.looseObject({
   title: z.string(),
   slug: z.string(),
@@ -450,7 +422,6 @@ export interface HivemindApi {
   }): Promise<{ project: ApiProject; created: boolean }>;
   getProject(id: string): Promise<ApiProject>;
   listProjectKeys(projectId: string, input?: PageInput): Promise<ApiPage<ApiProjectKey>>;
-  /** Not idempotent and never retried: each successful call mints a new key. */
   createProjectKey(
     projectId: string,
     input: { name: string; expiresInDays?: number },
@@ -460,9 +431,6 @@ export interface HivemindApi {
     keyId: string,
   ): Promise<{ id: string; projectId: string; revoked: true }>;
 
-  // Coordination. Creation methods take a caller-generated UUID (`planId`,
-  // `taskId`, `sessionId`, `eventId`) so a lost answer can be checked and
-  // replayed with the same ID; none of them is ever retried here.
   listPlans(
     projectId: string,
     input?: PageInput & { status?: PlanStatus },
@@ -578,10 +546,6 @@ export interface HivemindApi {
   ): Promise<{ collection: ApiCollectionState; changed: boolean }>;
   getProjectStatus(projectId: string, sessionId?: string): Promise<ApiProjectStatus>;
 
-  // ADRs. `reserveAdr` takes a caller-generated `adrId`, like the creations
-  // above. The two upload calls are safe to repeat: content is addressed by
-  // its sha256, and a sync of the commit already synced with the same files
-  // changes nothing.
   listAdrs(projectId: string, input?: Omit<ListAdrsInput, "id">): Promise<ApiAdrPage>;
   reserveAdr(
     projectId: string,
@@ -596,23 +560,16 @@ export interface HivemindApi {
     files: UploadAdrContentsInput["files"],
   ): Promise<{ files: ApiAdrContentResult[] }>;
   syncAdrs(projectId: string, input: Omit<SyncAdrsInput, "id">): Promise<ApiAdrSyncResult>;
-  /** The raw typed oRPC client, for routes added after this file. Outputs are unvalidated. */
   readonly orpc: ContractRouterClient<ApiContract>;
 }
 
 export interface ApiClientOptions {
-  /** Normalized origin (see origin.ts). */
   origin: string;
-  /** null sends no Authorization header. */
   credential: ResolvedCredential | null;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
-  /** Aborts in-flight requests, e.g. on SIGINT. */
   signal?: AbortSignal;
 }
-
-// ---------------------------------------------------------------------------
-// Errors
 
 function unauthorizedHint(source: CredentialSource | null): string {
   if (source === "env") {
@@ -624,7 +581,6 @@ function unauthorizedHint(source: CredentialSource | null): string {
 
 const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-/** Maps an oRPC error (server JSON, or a non-oRPC error status) to a CliError with the contract's code. */
 function fromOrpcError(
   error: ORPCError<string, unknown>,
   context: { origin: string; source: CredentialSource | null },
@@ -632,8 +588,6 @@ function fromOrpcError(
   let code: string;
   if (isApiErrorCode(error.code)) code = error.code;
   else {
-    // A proxy or platform error page has no oRPC code; the status still says
-    // which exit category it is (401 is exit 3 whoever sent it).
     const byStatus = API_ERROR_CODES.find(
       (candidate) => API_ERRORS[candidate].status === error.status,
     );
@@ -661,19 +615,6 @@ function describeNetworkError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// ---------------------------------------------------------------------------
-
-/**
- * The guarded fetch every backend request goes through: same-origin only,
- * bearer attached here and nowhere else, `redirect: "manual"` with any 3xx
- * turned into UNEXPECTED_REDIRECT, a timeout, the caller's abort signal, and
- * transport failures mapped to TIMEOUT / CANCELLED / NETWORK_ERROR. The body
- * is read in full (size-capped) under the same timeout and mapping, and the
- * returned Response holds it in memory, so reading it cannot fail. Pass a
- * path (`/api/auth/device/code`) or a Request on the origin. Exported for
- * routes outside the oRPC contract, such as better-auth's device flow; it
- * never retries.
- */
 export type OriginFetch = (input: Request | string, init?: RequestInit) => Promise<Response>;
 
 export function createOriginFetch(options: ApiClientOptions): OriginFetch {
@@ -684,7 +625,6 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
     const request = typeof input === "string" ? new Request(new URL(input, origin), init) : input;
     const url = new URL(request.url);
     if (url.origin !== origin) {
-      // Only paths on the resolved origin are ever requested; anything else is a bug.
       throw new CliError(CLI_ERROR_CODES.internal, `Refusing to send a request outside ${origin}.`);
     }
     const headers = new Headers(request.headers);
@@ -699,9 +639,6 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
     const maybeDone = idempotent
       ? undefined
       : "The server may still have completed the request; check its state before trying again.";
-    // One mapping for both phases: the timeout and the abort signal cover the
-    // headers and the body alike, so a server that stalls mid-body fails the
-    // same way as one that never answers.
     const transportError = (error: unknown, phase: "send" | "read"): CliError => {
       if (timeout.aborted) {
         return new CliError(
@@ -722,7 +659,6 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
           ? `Cannot reach ${origin}: ${describeNetworkError(error)}.`
           : `The connection to ${origin} failed while reading its answer: ${describeNetworkError(error)}.`,
         {
-          // Once headers arrived, the server has seen the request.
           hint:
             (phase === "read" ? maybeDone : undefined) ??
             "Check your network connection and the server (--server or HIVEMIND_URL).",
@@ -735,9 +671,6 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
       response = await fetchImpl(url, {
         method: request.method,
         headers,
-        // Request bodies are small JSON (16 KiB, 256 KiB for ADR uploads), so
-        // buffering is fine and avoids streaming-body (duplex) differences
-        // between runtimes.
         body: idempotent ? undefined : await request.arrayBuffer(),
         redirect: "manual",
         signal: AbortSignal.any(signals),
@@ -750,11 +683,8 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
       const location = response.headers.get("location");
       let target = "";
       try {
-        // Only the origin is shown: a redirect URL can carry its own tokens.
         if (location) target = ` to ${new URL(location, url).origin}`;
-      } catch {
-        // Unparseable Location: say nothing about it.
-      }
+      } catch {}
       throw new CliError(
         CLI_ERROR_CODES.redirect,
         `${origin} answered with a redirect${target}. API requests are never redirected, so hivemind does not follow it.`,
@@ -763,9 +693,6 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
         },
       );
     }
-    // The body is read here, inside the guarded section, rather than by
-    // whoever parses it (oRPC, the device flow): their reads would see a raw
-    // TimeoutError/AbortError and report it as an unreadable response or a bug.
     let bytes: Uint8Array<ArrayBuffer> | null;
     try {
       bytes = await readCapped(response, MAX_RESPONSE_BYTES);
@@ -781,7 +708,6 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
         },
       );
     }
-    // fetch already decoded the body, so the encoding headers no longer apply.
     const bodyHeaders = new Headers(response.headers);
     bodyHeaders.delete("content-encoding");
     bodyHeaders.delete("content-length");
@@ -793,10 +719,8 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
   };
 }
 
-/** Management answers are small JSON; anything this large is not a hive-mind answer. */
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
-/** The whole body, or null (and the stream cancelled) once it exceeds `limit` bytes. */
 async function readCapped(
   response: Response,
   limit: number,
@@ -846,7 +770,6 @@ export function createApiClient(options: ApiClientOptions): HivemindApi {
     } catch (error) {
       if (error instanceof CliError) throw error;
       if (error instanceof ORPCError) throw fromOrpcError(error, { origin, source });
-      // Body that is not JSON, or not the OpenAPI shape oRPC expects.
       throw new CliError(
         CLI_ERROR_CODES.invalidResponse,
         `${origin} sent an unreadable response to ${operation}.`,

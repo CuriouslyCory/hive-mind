@@ -8,11 +8,6 @@ import {
 } from "../src/credentials/index.ts";
 import { json, PROBE_BINARY, run } from "./helpers/binaries.ts";
 
-// Spike (e): without an interactive terminal, the credential layer never
-// constructs a store that can make the OS show a prompt. On macOS that means
-// the Keychain addon is not even loaded, so a blocking native call cannot
-// happen; it is avoided, not timed out.
-
 function factory(id: CredentialStoreId, promptCapable: boolean) {
   return vi.fn(
     (): CredentialStore => ({
@@ -72,8 +67,6 @@ describe("TTY policy in the compiled binary", () => {
   });
 
   it("adds the OS store when run under a pseudo-terminal", () => {
-    // `script` gives the probe a PTY on stdin/stdout/stderr; BSD (macOS) and
-    // util-linux (Linux) spell the invocation differently.
     const args =
       process.platform === "darwin"
         ? ["-q", "/dev/null", PROBE_BINARY, "info"]

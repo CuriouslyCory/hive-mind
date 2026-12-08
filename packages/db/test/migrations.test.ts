@@ -14,7 +14,6 @@ const journal = JSON.parse(
   readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8"),
 ) as { entries: { tag: string }[] };
 
-/** The migrations M3 and the dev tracker shipped, before M4's ADR tables (issue #19). */
 const PRE_M4_MIGRATIONS = [
   "0000_auth",
   "0001_account_provider_unique",
@@ -25,7 +24,6 @@ const PRE_M4_MIGRATIONS = [
 ];
 
 describeDb("migrations", () => {
-  // createTestDatabase applies the migrations to a new, empty database.
   let testDb: TestDatabase;
 
   beforeAll(async () => {
@@ -43,7 +41,6 @@ describeDb("migrations", () => {
     return Number(result.rows[0]?.count);
   }
 
-  /** Schema columns (`schema.table.column`) that the database lacks. */
   async function missingColumns(database: TestDatabase): Promise<string[]> {
     const result = await database.pool.query<{ name: string }>(`
       select table_schema || '.' || table_name || '.' || column_name as name
@@ -65,8 +62,6 @@ describeDb("migrations", () => {
     expect(await missingColumns(testDb)).toEqual([]);
   });
 
-  // The drift check compares the schema with the migration snapshots, not the
-  // SQL, so a statement deleted from a migration's SQL would pass it.
   it("creates every primary key, unique constraint, foreign key and index declared in the schema", async () => {
     expect(await databaseKeys(testDb.pool)).toEqual(schemaKeys(schemaTables()));
   });
@@ -74,7 +69,6 @@ describeDb("migrations", () => {
   it("applies each migration once when runs race on an unmigrated database", async () => {
     const unmigrated = await createTestDatabase({ migrate: false });
     try {
-      // allSettled, so every run has ended before the database is dropped.
       const runs = await Promise.allSettled([
         runMigrations(unmigrated.url),
         runMigrations(unmigrated.url),
@@ -93,8 +87,6 @@ describeDb("migrations", () => {
     const folder = migrationsFolderWith(PRE_M4_MIGRATIONS);
     try {
       await migrateFrom(upgraded.url, folder);
-      // Written in SQL with the pre-M4 columns, as the running deployment
-      // writes while the new one migrates.
       const insertPreM4Project = async () => {
         const slug = `org-${randomUUID().slice(0, 8)}`;
         const result = await upgraded.pool.query<{ id: string; organization_id: string }>(

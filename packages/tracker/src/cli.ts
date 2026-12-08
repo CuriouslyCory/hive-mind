@@ -14,14 +14,6 @@ import {
   TrackerInputError,
 } from "./store.ts";
 
-// The agent-facing tracker CLI (docs/tracker.md). The root package.json runs
-// it as `pnpm tracker`; Node runs this file directly with type stripping, so it
-// and everything it imports use only erasable TypeScript syntax and import
-// @hivemind/db's schema entry, never its root.
-//
-// Success prints the result as JSON on stdout and exits 0. Failure prints
-// {"error": {"kind", "message"}} on stderr and exits 1, or 2 for a usage error.
-
 const USAGE = `Usage: pnpm tracker <command>
 
 Reads and writes the dev tracker in the database DATABASE_URL names. The
@@ -75,14 +67,8 @@ function writeError(kind: CliErrorKind, message: string): void {
   process.stderr.write(`${JSON.stringify({ error: { kind, message } })}\n`);
 }
 
-/** How many causes `describeFailure` follows: a batch wraps Drizzle's error, which wraps pg's. */
 const MAX_CAUSE_DEPTH = 3;
 
-/**
- * The message and code of an unexpected failure and of up to three levels of
- * its causes (a batch wraps Drizzle's error, which wraps pg's), never the
- * objects: pg errors can carry connection parameters, password included.
- */
 export function describeFailure(error: unknown): string {
   if (!(error instanceof Error)) return "Unknown failure.";
   const describe = (e: Error) => {
@@ -166,16 +152,12 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
-  // Connected only when a command needs it, after its arguments are checked.
   let pool: pg.Pool | undefined;
   const db = (): Db => {
     if (!pool) {
       pool = new pg.Pool({ connectionString, max: 1 });
-      // A connection the server closes while idle is reported by the next
-      // query; without a listener the pool's error event would crash the CLI.
       pool.on("error", () => {});
     }
-    // The same casing as createDb in @hivemind/db (ADR-0005).
     return drizzle({ client: pool, schema, casing: "snake_case" });
   };
   try {

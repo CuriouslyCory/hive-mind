@@ -6,8 +6,6 @@ import { SiteFooter } from "../src/site/site-footer";
 import { SiteHeader } from "../src/site/site-header";
 import { SitePage, type SitePageProps } from "../src/site/site-page";
 
-// createElement's types want children among the props when they are
-// required; JSX callers pass them as the element's content.
 const Page = SitePage as (
   props: Omit<SitePageProps, "children"> & { children?: ReactNode },
 ) => ReactElement;
@@ -16,7 +14,6 @@ function render(element: ReactElement): string {
   return renderToStaticMarkup(element);
 }
 
-/** The opening tags named `name`, as attribute maps. */
 function tags(html: string, name: string): Array<Record<string, string>> {
   const pattern = new RegExp(`<${name}\\b([^>]*)>`, "g");
   return [...html.matchAll(pattern)].map((match) => {
@@ -35,7 +32,6 @@ describe("SiteHeader", () => {
     const [home] = tags(html, "a");
     expect(home?.href).toBe("/");
     expect(home?.["aria-label"]).toBe("HiveMind home");
-    // The logo images inside the link add nothing to its name.
     expect(tags(html, "img").map((img) => img.alt)).toEqual(["", "HiveMind"]);
   });
 

@@ -11,12 +11,6 @@ import {
   testUsers,
 } from "./support";
 
-// The design system as every page's baseline and the signed-in pages' app
-// shell (ADR-0019, docs/design-system.md → App shell): one top bar and one
-// main on `/` and on the Project pages, a breadcrumb per page, the brand's
-// fonts and surfaces on pages with no stylesheet of their own, and one theme
-// for the whole document.
-
 let pool: pg.Pool;
 let users: TestHelpers;
 
@@ -29,7 +23,6 @@ test.afterAll(async () => {
   await pool?.end();
 });
 
-/** The shell's top bar: the logo, the Primary navigation, the theme switch and the viewer. */
 async function expectShell(page: Page, userName: string) {
   const banner = page.getByRole("banner");
   await expect(banner).toHaveCount(1);
@@ -72,11 +65,9 @@ test("every signed-in page has the same shell, its own breadcrumb and the brand'
   await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(plan.key);
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toHaveText(`${plan.key}: Shell plan`);
-  // The design system's faces, from the baseline rather than a page rule.
   await expect(heading).toHaveCSS("font-family", /Sora|hm-font-sora/i);
   await expect(page.locator("body")).toHaveCSS("font-family", /Nunito|hm-font-nunito/i);
 
-  // Following the breadcrumb is a client navigation inside the same shell.
   await breadcrumb.getByRole("link", { name: project.name }).click();
   await expect(page).toHaveURL(`/projects/${project.id}`);
   await expect(page.getByRole("heading", { level: 1, name: project.name })).toBeVisible();
@@ -110,7 +101,6 @@ test("the shell's theme switch themes the whole document, and the choice holds a
   await expectLive(page);
   const root = page.locator("html");
   await expect(root).toHaveAttribute("data-theme", "system");
-  // Light surface-sunken behind the page.
   const ground = page.locator(".app-shell");
   await expect(ground).toHaveCSS("background-color", "rgb(244, 246, 250)");
 
@@ -148,8 +138,6 @@ test("a Project page fits a 375px screen: wide tables scroll inside their cards"
   await page.goto(`/projects/${project.id}/plans/${plan.key}`);
   await expectLive(page);
   await expect(page.getByTestId("task-row")).toContainText("A task");
-  // Visually hidden status words sit in the scrolled-off columns; they must
-  // not widen the document.
   const widths = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
     client: document.documentElement.clientWidth,

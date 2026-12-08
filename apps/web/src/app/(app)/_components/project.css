@@ -1,15 +1,3 @@
-/* The Project pages (projects/[projectId]: the overview, Plans, Sessions and
-   ADRs), inside the app shell. The design system's baseline styles their
-   type, links, tables, code and focus (ADR-0019); this file lays out what is
-   theirs: the heading, the live-update line, the cards, the facts, the Event
-   lists and the pagers. Every rule is scoped under .hm-project, the Project
-   layout's root: Next keeps global stylesheets loaded after client
-   navigation, and Cache Components keeps a visited page mounted but hidden,
-   so an unscoped rule would reach the other pages. Status is spelled out in
-   words everywhere; colour only repeats it. */
-
-/* The live-update line (LiveStatus). Its words carry the state; the dot
-   only repeats it, and the line keeps its height while empty. */
 .hm-project .live-status {
   min-height: 18px;
   margin-bottom: var(--space-2);
@@ -49,7 +37,6 @@
   background: var(--danger);
 }
 
-/* Heading: breadcrumb, title and context. */
 .hm-project .project-heading {
   margin-bottom: var(--space-6);
 }
@@ -74,8 +61,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Cards: each section of a page, and its facts. Wide tables scroll inside
-   the card rather than widen the page. */
 .hm-project :is(.project-card, .project-facts) {
   margin: 0 0 var(--space-6);
   padding: var(--space-5);
@@ -84,8 +69,6 @@
   background: var(--surface-raised);
   box-shadow: var(--shadow-cell);
 }
-/* Positioned, so the visually hidden text in a table that scrolls (absolute,
-   as hm-sr-only is) is clipped with it rather than widening the page. */
 .hm-project .project-card {
   position: relative;
   min-width: 0;
@@ -120,7 +103,6 @@
   margin-bottom: var(--space-6);
 }
 
-/* Facts: label and value pairs on one grid. */
 .hm-project .project-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -137,7 +119,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Text helpers */
 .hm-project :is(.muted, .meta) {
   color: var(--ink-muted);
 }
@@ -156,7 +137,6 @@
   margin-bottom: 0;
 }
 
-/* Progress: the bar only repeats the words beside it. */
 .hm-project .progress {
   display: inline-flex;
   flex-wrap: wrap;
@@ -182,7 +162,6 @@
   background: var(--honey);
 }
 
-/* Event lists: newest first, one hairline between Events. */
 .hm-project .events {
   margin: 0;
   padding: 0;
@@ -204,8 +183,6 @@
   margin: 0;
 }
 
-/* The ADR status filter: the current choice is text, marked by more than
-   colour. */
 .hm-project .project-filter p {
   color: var(--ink-muted);
 }
@@ -217,7 +194,6 @@
   text-underline-offset: 4px;
 }
 
-/* Pagers: small outline buttons under their list. */
 .hm-project .pager {
   display: flex;
   flex-wrap: wrap;
@@ -241,7 +217,6 @@
   }
 }
 
-/* Touch targets: at least 44px tall on small screens and on any touch screen. */
 @media (max-width: 720px), (pointer: coarse) {
   .hm-project .pager .hm-btn {
     height: 44px;

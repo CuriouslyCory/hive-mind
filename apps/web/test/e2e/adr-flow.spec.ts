@@ -22,18 +22,8 @@ import {
   watchDialogs,
 } from "./support";
 
-// ADR reservations and ADR sync with the compiled CLI (issue #19, step 10): a
-// repository whose origin holds three ADRs is synced; two linked worktrees
-// reserve numbers at once; one supersedes an ADR, both merge, and a sync
-// copies the result. The open dashboard pages follow every step without a
-// reload. Agent A uses a login session token; agent B uses a Project key
-// through a proxy that adds unknown fields to every JSON answer (ADR-0009).
-// The device flow is covered by cli-flow and coordination-flow.
-
-/** Built by `pnpm --filter @hivemind/cli build` (turbo runs it before test:e2e). */
 const CLI_BINARY = fileURLToPath(new URL("../../../cli/dist/hivemind", import.meta.url));
 
-/** The first `next dev` compile of a route can take tens of seconds. */
 const ADR_LIVE = { timeout: 30_000 };
 
 interface AdrNewData {
@@ -97,10 +87,6 @@ test.afterAll(async () => {
   if (sandbox) rmSync(sandbox, { recursive: true, force: true });
 });
 
-/**
- * Runs git with only the sandbox's environment: no developer config (signing,
- * hooks), no inherited GIT_DIR, and a fixed author and committer.
- */
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
     cwd,
@@ -118,7 +104,6 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
-/** An ADR file in ADR-0001's format, with every section. */
 function adrFile(status: string, title: string): string {
   return [
     "---",
@@ -147,11 +132,6 @@ function adrFile(status: string, title: string): string {
   ].join("\n");
 }
 
-/**
- * The element with `testId` on the page the browser shows. Next keeps a page
- * left by a client navigation in a hidden React Activity, so the DOM can hold
- * a second, hidden ADR page.
- */
 function shown(page: Page, testId: string) {
   return page.getByTestId(testId).filter({ visible: true });
 }
@@ -166,8 +146,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
   test.setTimeout(300_000);
   const { run } = runner;
 
-  // --- Setup: a User, a Project, a login session token for A and a Project
-  // key for B; an origin with three ADRs, a clone and two linked worktrees.
   const { user, context, page } = await signedInPage(browser, users);
   const api = await coordinationApi(users, user.id);
   const organizationId = await personalOrganizationId(pool, user.id);
@@ -179,7 +157,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     { name: "adr-b" },
   );
 
-  // Each run gets its own directory, so a repeated run starts from scratch.
   const root = mkdtempSync(join(sandbox, "run-"));
   const origin = join(root, "origin.git");
   const seed = join(root, "seed");
@@ -218,7 +195,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
   const reservations = shown(page, "adr-reservations");
   const banner = shown(page, "adr-sync-banner");
 
-  // --- 1. The first sync copies origin's default branch, attributed to the User.
   const firstSha = git(repo, "rev-parse", "origin/HEAD");
   await test.step("sync the default branch", async () => {
     const synced = okData<AdrSyncData>(await run(["adr", "sync", "--json"], inRepo(a)));
@@ -256,8 +232,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     await expect(reservations).toContainText("No reserved numbers are waiting.");
   });
 
-  // --- 2. Both worktrees reserve a number at once: distinct numbers, each
-  // file written only in its own worktree, and the open list shows both.
   let numberA = 0;
   let numberB = 0;
   let fileA = "";
@@ -270,7 +244,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     const reservedB = okData<AdrNewData>(newB);
     numberA = reservedA.adr.number;
     numberB = reservedB.adr.number;
-    // The floor is the three existing files, so the counter starts at 4.
     expect([numberA, numberB].sort()).toEqual([4, 5]);
     for (const [reserved, number, slug] of [
       [reservedA, numberA, "use-queues"],
@@ -294,12 +267,10 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     ] as const) {
       const text = readFileSync(path, "utf8");
       expect(text).toContain("status: proposed");
-      // The binary uses the system date, which this test does not pin.
       expect(text).toMatch(/^date: \d{4}-\d{2}-\d{2}$/m);
       expect(text).toContain(`# ${title}\n`);
     }
 
-    // The CLI lists both reservations, through the field-adding proxy.
     const reserved = okData<{
       items: { number: number; state: string }[];
       lastSync: { commitSha: string } | null;
@@ -307,7 +278,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     expect(reserved.items.map((item) => item.number)).toEqual([5, 4]);
     expect(reserved.lastSync?.commitSha).toBe(firstSha);
 
-    // The open list shows both under "Reserved", with who reserved them.
     const rowA = reservations.locator(
       `[data-testid="adr-reservation"][data-adr-number="${numberA}"]`,
     );
@@ -324,8 +294,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     await expectNotReloaded(page);
   });
 
-  // --- 3. A supersedes ADR-0003 with its new ADR; both branches merge to
-  // origin's main; B syncs the merged commit.
   const nameA = formatAdrNumber(numberA);
   const nameB = formatAdrNumber(numberB);
   const detailPage = await context.newPage();
@@ -368,7 +336,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     git(worktreeB, "rebase", "-q", "origin/main");
     git(worktreeB, "push", "-q", "origin", "adr-b:main");
 
-    // Open before the sync, so they must change live.
     await openLive(detailPage, `${listPath}/3`);
     await openLive(overviewPage, `/projects/${project.id}`);
     await expect(shown(detailPage, "adr-detail")).toContainText(
@@ -404,7 +371,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     expect(synced.changes).toHaveLength(3);
   });
 
-  // --- 4. Every open page shows the sync without a reload.
   await test.step("the open pages follow the sync", async () => {
     await expect(rowOf(page, 3)).toHaveAttribute("data-adr-status", "superseded", ADR_LIVE);
     for (const number of [numberA, numberB]) {
@@ -450,7 +416,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     await expect(detail.getByRole("heading", { level: 1 })).toHaveText(`${nameA}: Use queues`);
     await expect(detail).toContainText("Supersedes ADR-0003");
     await expect(detail.getByRole("link", { name: "ADR-0003", exact: true })).toBeVisible();
-    // Markdown renders; a relative link is text, not a link.
     await expect(detail.locator("strong", { hasText: "safe bold" })).toBeVisible();
     await expect(detail.getByRole("link", { name: "safe link" })).toHaveAttribute(
       "href",
@@ -463,9 +428,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     await expectNotReloaded(detailPage);
   });
 
-  // --- 5. A list page hidden by a client navigation shows a sync that
-  // happened meanwhile when Back reveals it (AGENTS.md: restored data must be
-  // refreshed).
   await test.step("Back shows the list refreshed after a sync while it was hidden", async () => {
     await page.getByRole("link", { name: "All", exact: true }).click();
     await expect(page).toHaveURL(listPath);
@@ -499,7 +461,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
         statusTo: "deprecated",
       }),
     ]);
-    // The shown page follows the sync first, so its Event has arrived.
     await expect(detail).toContainText("Deprecated", ADR_LIVE);
 
     await page.goBack();
@@ -509,7 +470,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     await expectNotReloaded(page);
   });
 
-  // --- 6. A Project with no sync says so, on the overview and the list.
   await test.step("a Project that was never synced", async () => {
     const unsynced = await api.createProject(organizationId, "ADR e2e unsynced");
     await overviewPage.goto(`/projects/${unsynced.id}`);
@@ -526,8 +486,6 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     );
   });
 
-  // --- B's commands all went through the field-adding proxy, and no
-  // credential was printed or passed as an argument.
   expect(proxy.changedAnswers()).toBeGreaterThan(0);
   for (const entry of runner.transcript) {
     const text = `${entry.argv.join(" ")}\n${entry.stdout}\n${entry.stderr}`;

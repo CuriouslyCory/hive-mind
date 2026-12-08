@@ -6,11 +6,8 @@ import {
 } from "../src/server/dashboard/home-params";
 import { type HomeParams, MAX_HOME_QUERY_LENGTH } from "../src/server/dashboard/home-types";
 
-// The home page's state in its search params (apps/web/src/server/dashboard/home-params.ts).
-
 const PROJECT = "0a0a0a0a-0000-4000-8000-00000000000a";
 
-/** The search params of `href` as `parseHomeParams` receives them. */
 function searchOf(href: string): Record<string, string | string[]> {
   const url = new URL(href, "http://localhost");
   const result: Record<string, string | string[]> = {};

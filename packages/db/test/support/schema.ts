@@ -4,17 +4,14 @@ import { getTableConfig, IndexedColumn, type PgColumn, PgTable } from "drizzle-o
 import type pg from "pg";
 import * as schema from "../../src/schema/index.ts";
 
-// Must match the `casing` passed to Drizzle in src/index.ts and drizzle.config.ts.
 const casing = new CasingCache("snake_case");
 
-/** Every table exported from the Drizzle schema, so these checks grow as tables are added. */
 export function schemaTables(): PgTable[] {
   return Object.values(schema as Record<string, unknown>).filter((value): value is PgTable =>
     is(value, PgTable),
   );
 }
 
-/** A table's `schema.table` name and its columns' database names. */
 export function describeTable(table: PgTable): { name: string; columns: string[] } {
   const config = getTableConfig(table);
   return {
@@ -23,17 +20,11 @@ export function describeTable(table: PgTable): { name: string; columns: string[]
   };
 }
 
-/**
- * Checks Drizzle table definitions against the database conventions
- * (ADR-0005): every primary key column is `uuid` and every timestamp column is
- * `timestamp with time zone`. Returns one message per violation, sorted.
- */
 export function schemaConventionViolations(tables: PgTable[]): string[] {
   const violations: string[] = [];
   for (const table of tables) {
     const config = getTableConfig(table);
     const tableName = `${config.schema ?? "public"}.${config.name}`;
-    // Composite keys reference separate column instances, so match by name.
     const primaryKeyColumns = new Set([
       ...config.columns.filter((column) => column.primary).map((column) => column.name),
       ...config.primaryKeys.flatMap((key) => key.columns.map((column) => column.name)),
@@ -56,15 +47,8 @@ function isTimestampWithoutTimeZone(sqlType: string): boolean {
   return sqlType.startsWith("timestamp") && !sqlType.endsWith("with time zone");
 }
 
-// Drizzle's migration bookkeeping lives in the `drizzle` schema and uses a
-// serial id, so it is exempt.
 const EXCLUDED_SCHEMAS = "('pg_catalog', 'information_schema', 'drizzle')";
 
-/**
- * The same checks as `schemaConventionViolations`, run against the live
- * database through `information_schema`. This catches migrations that
- * disagree with the Drizzle schema, such as hand-edited SQL.
- */
 export async function databaseConventionViolations(client: pg.Pool | pg.Client): Promise<string[]> {
   const primaryKeys = await client.query<{ name: string; data_type: string }>(`
     select c.table_schema || '.' || c.table_name || '.' || c.column_name as name, c.data_type
@@ -101,13 +85,6 @@ const REFERENTIAL_ACTIONS: Record<string, string> = {
   d: "set default",
 };
 
-/**
- * The primary keys, unique constraints, foreign keys and indexes the Drizzle
- * schema declares, one line each, sorted. Lines describe structure (tables,
- * columns, uniqueness, referential actions), not names: drizzle-kit derives
- * default names with the casing applied, which Drizzle's own `getName()` does
- * not. Compare with `databaseKeys`.
- */
 export function schemaKeys(tables: PgTable[]): string[] {
   const lines: string[] = [];
   for (const table of tables) {
@@ -154,11 +131,6 @@ export function schemaKeys(tables: PgTable[]): string[] {
   return lines.sort();
 }
 
-/**
- * The same lines as `schemaKeys`, read from the live database's catalog. An
- * index that only backs a primary key or unique constraint is listed as that
- * constraint, not as an index.
- */
 export async function databaseKeys(client: pg.Pool | pg.Client): Promise<string[]> {
   const constraints = await client.query<{
     type: "p" | "u" | "f";

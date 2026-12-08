@@ -44,10 +44,6 @@ function setup(
   };
 }
 
-/**
- * The real file store, but index writes made through `transact` fail while
- * `failWrites` is set: the "config dir became unwritable mid-login" case.
- */
 function withFailingWrites(file: FileCredentialStore): FileCredentialStore & {
   failWrites: boolean;
 } {
@@ -87,7 +83,6 @@ describe("credential resolution", () => {
       source: "env",
     });
     expect(os.calls).toEqual([]);
-    // Empty counts as unset.
     expect(await make({ HIVEMIND_TOKEN: "" }).resolve(ORIGIN)).toMatchObject({
       token: "hm_stored_token",
       source: "libsecret",
@@ -154,7 +149,6 @@ describe("saving and provider availability", () => {
     os.failWith = null;
     await manager.save(ORIGIN, "hm_new_os_token");
     expect(JSON.stringify(raw())).not.toContain("hm_old_file_token");
-    // The OS store vanishes again: the old file token must not come back.
     os.failWith = "unavailable";
     const error = await rejection(manager.resolve(ORIGIN));
     expect(error.code).toBe("CREDENTIAL_STORE_ERROR");
@@ -194,7 +188,6 @@ describe("saving and provider availability", () => {
     file.failWrites = true;
     await rejection(manager.save(ORIGIN, "hm_new_os_token"));
     file.failWrites = false;
-    // The new token is not referenced by the index, so it must not linger in the OS store.
     expect(os.items.has(ORIGIN)).toBe(false);
     expect(await manager.resolve(ORIGIN)).toMatchObject({ token: "hm_old_file_token" });
   });
@@ -210,7 +203,6 @@ describe("saving and provider availability", () => {
     }
     expect(os.items.get(ORIGIN)).toBe("hm_os_token");
     expect(raw().credentials[ORIGIN]).toEqual({ store: "libsecret" });
-    // A file login, or none, can be replaced without a terminal.
     await expect(
       make({}, false).checkReplaceable("https://other.example"),
     ).resolves.toBeUndefined();
@@ -282,7 +274,6 @@ describe("logout", () => {
     expect(error.message).toContain("Secret Service");
     expect(error.hint).toContain("hivemind logout");
     expect(os.calls).toEqual([]);
-    // The pointer survives, so a later logout in a terminal can still read and revoke it.
     expect(raw().credentials[ORIGIN]).toEqual({ store: "libsecret" });
     expect(await manager.remove(ORIGIN)).toMatchObject({ removed: true, token: "hm_os_token" });
   });

@@ -9,22 +9,8 @@ import {
   type SetResult,
 } from "./types.ts";
 
-/**
- * macOS Keychain store backed by the embedded @napi-rs/keyring addon. Each
- * token is a generic password item with service `hivemind` and the origin as
- * its account.
- *
- * Keychain calls are synchronous native calls. macOS can block one on an
- * access dialog (for example after the binary is replaced by an update and its
- * signature no longer matches the item's access list), and nothing in this
- * process can cancel it. So the store is `promptCapable` and `selectStores`
- * never returns it without an interactive terminal: the call is avoided, not
- * timed out.
- */
-
 export interface KeychainStoreOptions {
   service?: string;
-  /** Loads the addon. Injected by tests; defaults to the embedded binding. */
   loadBinding?: () => KeyringBinding | null;
 }
 
@@ -32,8 +18,6 @@ export function createKeychainStore(options: KeychainStoreOptions = {}): Credent
   const service = options.service ?? DEFAULT_SERVICE;
   let binding: KeyringBinding | null | undefined;
 
-  // The addon is loaded on first use, never at startup, so commands that do
-  // not touch credentials (and non-interactive runs) never dlopen it.
   const entry = async (origin: string) => {
     if (binding === undefined) {
       const load =

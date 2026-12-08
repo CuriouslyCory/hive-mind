@@ -14,15 +14,10 @@ import {
 } from "../../../server/dashboard/home-types";
 import type { Attribution, SessionLabel } from "../../../server/dashboard/queries";
 
-// Text the home page composes from its read model (docs/dashboard.md). Pure
-// functions, so the page's wording is tested without rendering.
-
-/** `homeHref` as a typed route, for `Link` and `Button`. */
 export function homeRoute(params: HomeParams, patch: Partial<HomeParams> = {}): Route {
   return homeHref(params, patch) as Route;
 }
 
-/** "1 Task", "3 Tasks". `plural` is the irregular plural, when there is one. */
 export function plural(count: number, word: string, pluralWord = `${word}s`): string {
   return `${count} ${count === 1 ? word : pluralWord}`;
 }
@@ -41,11 +36,6 @@ const PLAN_TAB_WORDS: Record<PlanTab, string> = {
   done: "finished ",
 };
 
-/**
- * How many rows a list view's selected tab has, named by the tab so that it
- * agrees with the tab's count rather than the card's total: "3 active
- * Sessions", "4 Sessions" (All), "2 paused Plans".
- */
 export function listCount(
   list: { kind: "sessions"; tab: SessionTab } | { kind: "plans"; tab: PlanTab },
   count: number,
@@ -55,10 +45,6 @@ export function listCount(
   return `${count} ${word}${count === 1 ? noun : `${noun}s`}`;
 }
 
-/**
- * Who did something, as plain text: a User's name, a Project key as
- * "Project key · name" (never its secret), or the system.
- */
 export function attributionLabel(value: Attribution): string {
   switch (value.kind) {
     case "user":
@@ -71,12 +57,10 @@ export function attributionLabel(value: Attribution): string {
   }
 }
 
-/** A Session in a sentence: its agent, or a stand-in when it is gone. */
 export function sessionName(session: SessionLabel | null): string {
   return session?.agent ?? "A Session";
 }
 
-/** The length of `seconds` in short units: "12 s", "40 min", "2 h", "6 d". */
 export function shortDuration(seconds: number): string {
   const magnitude = Math.max(0, Math.round(seconds));
   if (magnitude < 60) return `${magnitude} s`;
@@ -85,7 +69,6 @@ export function shortDuration(seconds: number): string {
   return `${Math.floor(magnitude / 86_400)} d`;
 }
 
-/** The length of `seconds` in words: "45 seconds", "9 minutes", "1 day". */
 export function longDuration(seconds: number): string {
   const magnitude = Math.max(0, Math.round(seconds));
   if (magnitude < 60) return plural(magnitude, "second");
@@ -94,19 +77,15 @@ export function longDuration(seconds: number): string {
   return plural(Math.floor(magnitude / 86_400), "day");
 }
 
-/** Seconds from `from` to `to`. */
 export function secondsBetween(from: Date, to: Date): number {
   return (to.getTime() - from.getTime()) / 1000;
 }
 
-/** Minutes as "45 min" or "21 h 05 min". */
 export function formatMinutes(minutes: number): string {
   const whole = Math.max(0, Math.round(minutes));
   if (whole < 60) return `${whole} min`;
   return `${Math.floor(whole / 60)} h ${String(whole % 60).padStart(2, "0")} min`;
 }
-
-// --- Plans ----------------------------------------------------------------------
 
 const PLAN_STATUS: Record<PlanStatus, { label: string; tone: BadgeTone }> = {
   active: { label: "Active", tone: "honey" },
@@ -119,8 +98,6 @@ const PLAN_STATUS: Record<PlanStatus, { label: string; tone: BadgeTone }> = {
 export function planStatusBadge(status: PlanStatus): { label: string; tone: BadgeTone } {
   return PLAN_STATUS[status];
 }
-
-// --- Needs attention ------------------------------------------------------------
 
 export type AttentionColor = "danger" | "honey" | "info" | "muted";
 
@@ -135,7 +112,6 @@ export const ATTENTION_KINDS: Record<
   paused_plan: { label: ATTENTION_LABELS.paused_plan, icon: "info", color: "muted" },
 };
 
-/** What the item is about: its Task's title, or its Plan's. */
 export function attentionSubject(item: AttentionItem): string {
   switch (item.kind) {
     case "blocked_task":
@@ -148,7 +124,6 @@ export function attentionSubject(item: AttentionItem): string {
   }
 }
 
-/** One or two sentences on what is going on, from the item's fields. */
 export function attentionDetail(item: AttentionItem, asOf: Date): string {
   switch (item.kind) {
     case "blocked_task":
@@ -173,11 +148,6 @@ export function attentionDetail(item: AttentionItem, asOf: Date): string {
   }
 }
 
-/**
- * The time the item's right-hand column shows: a moment (`relative`, such
- * as "in 1 min" or "4 min ago") or a length (`since`, "40 min"). Null when
- * the item has no time.
- */
 export function attentionWhen(
   item: AttentionItem,
 ): { at: Date; kind: "relative" | "since"; label: string } | null {
@@ -195,14 +165,6 @@ export function attentionWhen(
   }
 }
 
-// --- Activity ---------------------------------------------------------------------
-
-/**
- * An Event's description after its actor: "Claimed the Task" reads
- * "claude-code claimed the Task". Descriptions that do not start with a verb
- * in the past tense ("Heartbeat", "The Session became idle") keep their case
- * and are set apart with a colon.
- */
 export function eventPredicate(text: string): { joiner: " " | ": "; text: string } {
   if (/^[A-Z][a-z]+ed /.test(text)) {
     return { joiner: " ", text: text.charAt(0).toLowerCase() + text.slice(1) };
@@ -233,7 +195,6 @@ export function eventIcon(
   return EVENT_ICONS[type] ?? "hex";
 }
 
-/** The first line of a log entry's markdown, as a short plain excerpt. */
 export function logExcerpt(markdown: string, max = 120): string {
   const line =
     markdown
@@ -243,8 +204,6 @@ export function logExcerpt(markdown: string, max = 120): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-// --- Throughput ---------------------------------------------------------------------
-
 export const RANGE_TEXT: Record<HomeRange, { label: string; previous: string; tab: string }> = {
   "24h": { label: "Last 24 hours", previous: "previous 24 h", tab: "24 h" },
   "7d": { label: "Last 7 days", previous: "previous 7 days", tab: "7 days" },
@@ -253,11 +212,6 @@ export const RANGE_TEXT: Record<HomeRange, { label: string; previous: string; ta
 
 export type DeltaTone = "good" | "bad" | "flat";
 
-/**
- * The change of `stat` against the previous range, as "+12% vs previous 7
- * days", and whether it is good. `lowerIsBetter` for times. Null when there
- * is no previous value to compare with (none, or zero).
- */
 export function statDelta(
   stat: HomeStat,
   range: HomeRange,
@@ -277,13 +231,11 @@ const DAY_FORMAT = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-/** A bucket's start: "14:00" for an hour, "Oct 5" for a day, both in UTC. */
 export function bucketLabel(bucket: HomeThroughputBucket, unit: "hour" | "day"): string {
   if (unit === "hour") return `${String(bucket.start.getUTCHours()).padStart(2, "0")}:00`;
   return DAY_FORMAT.format(bucket.start);
 }
 
-/** The chart's text alternative: the total, the range and the busiest bucket. */
 export function throughputSummary(
   buckets: HomeThroughputBucket[],
   unit: "hour" | "day",

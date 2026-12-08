@@ -10,14 +10,6 @@ import pg from "pg";
 import { E2E_BASE_URL, e2eDatabaseUrl } from "./e2e-env";
 import { signedInPage, testUsers } from "./support";
 
-// The M1 vertical slice with the real compiled CLI against the real app:
-// device login approved in a browser, init from a nested directory of a git
-// repository, discovery from a linked worktree, a Project key's lifecycle,
-// and logout. The CLI runs without a TTY (pipes), with its own HOME and XDG
-// directories, so it never touches the developer's login or keyring and only
-// uses the private credentials file.
-
-/** Built by `pnpm --filter @hivemind/cli build` (turbo runs it before test:e2e). */
 const CLI_BINARY = fileURLToPath(new URL("../../../cli/dist/hivemind", import.meta.url));
 
 interface CliResult {
@@ -30,7 +22,6 @@ let pool: pg.Pool;
 let users: TestHelpers;
 let sandbox: string;
 let baseEnv: NodeJS.ProcessEnv;
-/** Everything the CLI printed, checked for secrets at the end. */
 const transcript: { argv: string[]; stdout: string; stderr: string }[] = [];
 
 test.beforeAll(async () => {
@@ -44,7 +35,6 @@ test.beforeAll(async () => {
   mkdirSync(home);
   baseEnv = {
     NODE_ENV: "test",
-    // git is needed by `init` (repo URL) and by this spec; nothing else leaks in.
     PATH: process.env.PATH,
     HOME: home,
     XDG_CONFIG_HOME: join(home, ".config"),
@@ -58,7 +48,6 @@ test.afterAll(async () => {
   if (sandbox) rmSync(sandbox, { recursive: true, force: true });
 });
 
-/** Starts the CLI with pipes on all three streams (non-TTY). */
 function startCli(argv: string[], options: { cwd: string; env?: { HIVEMIND_TOKEN?: string } }) {
   const fullArgv = [...argv, "--server", E2E_BASE_URL];
   const child = spawn(CLI_BINARY, fullArgv, {
@@ -89,7 +78,6 @@ function cli(argv: string[], options: { cwd: string; env?: { HIVEMIND_TOKEN?: st
   return done;
 }
 
-/** The single JSON envelope on stdout. */
 function envelope(result: CliResult): {
   ok: boolean;
   data: Record<string, unknown>;
@@ -114,7 +102,6 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
   const { user, page } = await signedInPage(browser, users);
   const suffix = randomUUID().slice(0, 8);
 
-  // --- login: instructions on stderr, approval in the browser, no stdin read.
   const login = startCli(["login", "--json"], { cwd: sandbox });
   await expect
     .poll(() => /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(login.result.stderr)?.[1], {
@@ -126,7 +113,7 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
   await page.goto(`/device?user_code=${userCode}`);
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByRole("main").getByRole("status")).toHaveText(/Approved/);
-  const loggedIn = await login.done; // stdin was never closed: login must not wait for it
+  const loggedIn = await login.done;
   expect(loggedIn.status, loggedIn.stderr).toBe(0);
   expect(envelope(loggedIn)).toMatchObject({
     ok: true,
@@ -141,7 +128,6 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
   ).credentials[E2E_BASE_URL]?.token as string;
   expect(loginToken).toBeTruthy();
 
-  // --- init from a nested directory of a git repository.
   const repo = join(sandbox, "repo");
   const nested = join(repo, "src", "deep");
   mkdirSync(nested, { recursive: true });
@@ -163,7 +149,6 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
   });
   const projectId = initData.project.id;
 
-  // --- whoami from the nested directory and from a linked worktree.
   const whoami = await cli(["whoami", "--json"], { cwd: nested });
   expect(envelope(whoami)).toMatchObject({
     ok: true,
@@ -184,7 +169,6 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
     `Bound Project: ${projectId} (${join(worktree, ".hivemind.json")})`,
   );
 
-  // --- key create (the one secret on stdout), then whoami as that key.
   const created = await cli(["key", "create", "--name", "e2e", "--json"], { cwd: nested });
   expect(created.status, created.stderr).toBe(0);
   const { projectKey, secret } = envelope(created).data as {
@@ -199,7 +183,6 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
     data: { kind: "projectKey", keyId: projectKey.id, projectId },
   });
 
-  // --- the key cannot reach a second Project: hidden as not found (exit 4).
   const otherRepo = join(sandbox, "other");
   mkdirSync(otherRepo);
   git(sandbox, "init", "-q", otherRepo);
@@ -213,14 +196,12 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
   });
   expect(keyElsewhere.status).toBe(4);
   expect(envelope(keyElsewhere)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-  // ... and cannot manage keys (exit 3).
   const keyManages = await cli(["key", "list", "--json"], {
     cwd: nested,
     env: { HIVEMIND_TOKEN: secret },
   });
   expect(keyManages.status).toBe(3);
 
-  // --- revoke the key; it stops working at once.
   const listed = await cli(["key", "list", "--json"], { cwd: nested });
   expect(envelope(listed).data).toMatchObject({ items: [{ id: projectKey.id, name: "e2e" }] });
   const revoke = await cli(["key", "revoke", projectKey.id, "--json"], { cwd: nested });
@@ -229,7 +210,6 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
   expect(revoked.status).toBe(3);
   expect(envelope(revoked)).toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
 
-  // --- logout revokes the login on the server and removes it locally.
   const logout = await cli(["logout", "--json"], { cwd: nested });
   expect(envelope(logout)).toMatchObject({ ok: true, data: { removed: true, revoked: true } });
   const afterLogout = await cli(["whoami", "--json"], { cwd: nested });
@@ -239,8 +219,6 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
   });
   expect(me.status).toBe(401);
 
-  // --- no secret was ever printed or passed as an argument (except the one
-  // intentional `key create` output on stdout).
   for (const entry of transcript) {
     const printed = `${entry.stdout}\n${entry.stderr}\n${entry.argv.join(" ")}`;
     expect(printed).not.toContain(loginToken);

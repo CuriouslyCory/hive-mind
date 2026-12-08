@@ -11,15 +11,6 @@ import { type FakeBackend, ORG_A, startFakeBackend, USER_TOKEN } from "./helpers
 import { adrText, gitFixture } from "./helpers/git-fixture.ts";
 import { expectGolden as expectFixtureShape } from "./helpers/golden.ts";
 
-/**
- * The shipped binary as scripts see it: no TTY, `--json`, a private HOME and
- * XDG config dir per test. Every case checks the output contract: exactly one
- * JSON object on stdout that matches the v1 envelope schema, an exit code
- * that agrees with the envelope, and no login token or Project key anywhere
- * in stdout, stderr or the argv we passed (credentials only travel through
- * the credentials file and HIVEMIND_TOKEN).
- */
-
 const base = mkdtempSync(join(tmpdir(), "hivemind-json-"));
 let api: FakeBackend;
 beforeAll(async () => {
@@ -58,7 +49,6 @@ async function storeLogin(box: Sandbox, token = USER_TOKEN): Promise<void> {
   await createCredentialManager({ env: {}, interactive: false, file }).save(api.origin, token);
 }
 
-/** Secrets that must never be printed (except a new key's own secret by `key create`). */
 function secrets(): string[] {
   return [USER_TOKEN, ...api.issuedTokens, ...[...api.keys.values()].map((key) => key.secret)];
 }
@@ -87,17 +77,11 @@ async function hivemind(box: Sandbox, argv: string[], env: NodeJS.ProcessEnv = {
   return { result, argv: fullArgv };
 }
 
-/** A golden v1 envelope from packages/contract (what released CLIs promise scripts). */
 function golden(name: string): unknown {
   const dir = new URL("../../../packages/contract/test/fixtures/v1/", import.meta.url);
   return JSON.parse(readFileSync(new URL(name, dir), "utf8"));
 }
 
-/**
- * The structure of a JSON value without its data: object keys, array lengths
- * and leaf types (null is its own type). Ids, times, paths and origins differ
- * from run to run, so only the structure is compared.
- */
 function shape(value: unknown): unknown {
   if (value === null) return "null";
   if (Array.isArray(value)) return value.map(shape);
@@ -107,11 +91,6 @@ function shape(value: unknown): unknown {
   return typeof value;
 }
 
-/**
- * Every field of the fixture is in the output, with the same type. Extra
- * output fields pass: adding a field is compatible (AGENTS.md); renaming,
- * dropping or retyping one is not.
- */
 function expectGolden(envelope: unknown, name: string): void {
   const fixture = golden(name) as { command: string };
   expect(shape(envelope), name).toMatchObject(shape(fixture) as object);
@@ -121,7 +100,6 @@ function expectGolden(envelope: unknown, name: string): void {
 describe("compiled binary --json contract", () => {
   it("login without a TTY prints instructions on stderr, polls, and never reads stdin", async () => {
     const box = sandbox();
-    // stdin stays open: a CLI that waited for input would hang until the timeout.
     const child = spawn(shippedBinary(), ["login", "--json"], {
       cwd: box.cwd,
       env: { PATH: "/usr/bin:/bin", ...box.env },
@@ -173,14 +151,12 @@ describe("compiled binary --json contract", () => {
     const box = sandbox();
     await storeLogin(box);
 
-    // 1: usage errors are JSON too.
     const usage = await hivemind(box, ["key", "create"]);
     expect(usage.result.status).toBe(1);
     expect(envelopeOf(usage.result, usage.argv)).toMatchObject({ error: { code: "USAGE_ERROR" } });
     const unknown = await hivemind(box, ["frobnicate"]);
     expect(envelopeOf(unknown.result, unknown.argv)).toMatchObject({ command: "hivemind" });
 
-    // 0: init creates and binds; key create prints its own secret, once, in data.secret.
     const init = await hivemind(box, [
       "init",
       "--name",
@@ -200,13 +176,11 @@ describe("compiled binary --json contract", () => {
     expect(created.result.stdout.split(key?.secret ?? "?")).toHaveLength(2);
     expect(created.result.stderr).not.toContain(key?.secret ?? "?");
 
-    // 0: the key identifies itself through HIVEMIND_TOKEN.
     const asKey = await hivemind(box, ["whoami"], { HIVEMIND_TOKEN: key?.secret });
     expect(envelopeOf(asKey.result, asKey.argv)).toMatchObject({
       data: { kind: "projectKey", projectId },
     });
 
-    // 2: a different binding is a conflict.
     const other = api.addProject(ORG_A.id, "other");
     const conflict = await hivemind(box, ["init", "--project", other.id]);
     expect(conflict.result.status).toBe(2);
@@ -214,7 +188,6 @@ describe("compiled binary --json contract", () => {
       error: { code: "CONFLICT" },
     });
 
-    // 4: the key cannot see another Project; an unknown key id is not found.
     const foreign = await hivemind(box, ["init", "--project", other.id, "--replace"], {
       HIVEMIND_TOKEN: key?.secret,
     });
@@ -226,7 +199,6 @@ describe("compiled binary --json contract", () => {
       error: { code: "NOT_FOUND" },
     });
 
-    // 3: a key cannot manage keys; a revoked key is rejected.
     const keyManages = await hivemind(box, ["key", "list"], { HIVEMIND_TOKEN: key?.secret });
     expect(keyManages.result.status).toBe(3);
     envelopeOf(keyManages.result, keyManages.argv);
@@ -259,7 +231,6 @@ describe("compiled binary --json contract", () => {
 
   it("matches the golden v1 fixtures for login, init, key create/list/revoke and logout", async () => {
     const box = sandbox();
-    // `key create` prints its own new secret; nothing else prints any.
     const run = async (argv: string[], printsNewKey = false) => {
       const { result, argv: full } = await hivemind(box, argv);
       expect(result.status, result.stderr).toBe(0);
@@ -285,9 +256,6 @@ describe("compiled binary --json contract", () => {
     expectGolden(init, "cli.init.json");
     expect(init).toMatchObject({ data: { created: true, config: { status: "created" } } });
 
-    // The fixtures have a created key without expiry (expiresAt null) and a
-    // listed key with one (a string), so: create one without, revoke it, then
-    // create one with an expiry and list that.
     const created = await run(["key", "create", "--name", "ci"], true);
     expectGolden(created, "cli.key-create.json");
     const keyId = (created.data.projectKey as { id: string }).id;
@@ -301,7 +269,6 @@ describe("compiled binary --json contract", () => {
   });
 
   it("matches the golden v1 fixtures for adr new/list/show/status/supersede/sync", async () => {
-    // A real repository with a bare origin: adr sync reads a commit with git.
     const box = sandbox();
     await storeLogin(box);
     const project = api.addProject(ORG_A.id, "adr-json");
@@ -320,7 +287,6 @@ describe("compiled binary --json contract", () => {
       return envelopeOf(result, full);
     };
 
-    // CI syncs with a Project key, as the fixture shows.
     const created = await hivemind(inRepo, ["key", "create", "--name", "ci"]);
     const secret = [...api.keys.values()].at(-1)?.secret ?? "";
     envelopeOf(created.result, created.argv, [secret]);
@@ -337,7 +303,6 @@ describe("compiled binary --json contract", () => {
     expectFixtureShape(await run(["adr", "status", "3", "accepted"]), "cli.adr-status.json");
     expectFixtureShape(await run(["adr", "supersede", "1", "--by", "3"]), "cli.adr-supersede.json");
 
-    // 4: not in the copy. 2: the server refuses the reservation. 3: no login.
     expect(await run(["adr", "show", "99"], 4)).toMatchObject({ error: { code: "NOT_FOUND" } });
     api.coordination.adrs.reserveConflict = "The floor is too high. Run `hivemind adr sync` first.";
     expect(await run(["adr", "new", "--title", "Refused"], 2)).toMatchObject({

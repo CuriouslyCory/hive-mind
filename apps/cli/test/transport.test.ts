@@ -7,9 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { build } from "../scripts/build.ts";
 import { json, PROBE_BINARY, runAsync } from "./helpers/binaries.ts";
 
-// Spike (a): a compiled binary reaches an HTTP API with a bearer token and
-// parses JSON, and @orpc/client 1.x bundles into a binary and makes a call.
-
 const TOKEN = "hm_test_token";
 const requests: { url?: string; method?: string; authorization?: string; body: string }[] = [];
 let redirected = 0;
@@ -56,7 +53,6 @@ const api = createServer(async (request, response) => {
     return;
   }
   if (request.url === "/rpc/me" && request.method === "POST") {
-    // oRPC's RPC protocol wraps the output as { json }.
     response.end(JSON.stringify({ json: { principal: { type: "user", userId: "u_1" } } }));
     return;
   }

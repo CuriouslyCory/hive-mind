@@ -1,7 +1,3 @@
-// The HiveMind design system (docs/design-system.md). The root layout loads
-// ./styles.css and puts the fonts' class (./fonts.ts) on <html> (ADR-0019),
-// so pages only import components.
-
 export { Alert, type AlertProps, type AlertTone } from "./alert";
 export { Badge, type BadgeProps, type BadgeTone } from "./badge";
 export {

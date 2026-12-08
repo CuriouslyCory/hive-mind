@@ -2,36 +2,19 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/**
- * Real git repositories for the `adr` command tests: a bare origin whose
- * `main` holds the given files, a seed clone that pushes to it, and a work
- * clone (where commands run) whose `refs/remotes/origin/HEAD` the clone set.
- *
- * HOME is the scratch directory, so the developer's ~/.gitconfig (signing,
- * hooks, init.defaultBranch) never applies; author and committer are fixed.
- */
 export interface GitFixture {
-  /** Runs git in `cwd` and returns its trimmed stdout. */
   git(cwd: string, ...args: string[]): string;
-  /** A bare origin holding `files` on `main`, bound to `projectId`, and clones of it. */
   origin(files: Record<string, string>, binding: { projectId: string; dir?: string }): GitRepos;
-  /** Writes files (null deletes) relative to `cwd` and commits them; returns the new commit. */
   commit(cwd: string, files: Record<string, string | null>, message?: string): string;
-  /** Writes files (null deletes) without committing. */
   write(cwd: string, files: Record<string, string | null>): void;
 }
 
 export interface GitRepos {
   origin: string;
-  /** A clone used to push new commits to origin. */
   seed: string;
-  /** The clone the commands run in. */
   work: string;
-  /** The binding's directory inside `work` (`work` itself unless `dir` was given). */
   bound: string;
-  /** `binding.dir` or "" (repository-relative). */
   prefix: string;
-  /** `git rev-parse <rev>` in `cwd`. */
   head(cwd: string, rev?: string): string;
 }
 
@@ -101,7 +84,6 @@ export function gitFixture(scratch: string): GitFixture {
   };
 }
 
-/** A valid ADR file, following ADR-0001's template. */
 export function adrText(
   title: string,
   options: { status?: string; date?: string; supersedes?: number[]; body?: string } = {},

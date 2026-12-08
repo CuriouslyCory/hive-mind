@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# GitHub release and npm publishing steps for .github/workflows/release.yml.
-# Every step can be rerun after a partial failure: what already exists is
-# compared, never replaced, and a mismatch stops the release.
-#
-#   release.sh draft <tag> <target-sha> <title> <notes-file> <prerelease:true|false> <file>...
-#       Creates the draft release if it is missing, then uploads each file
-#       that is not attached yet. A file already attached must have the same
-#       SHA-256; an attached file not in the list is an error.
-#   release.sh download <tag> <dir>
-#       Downloads every asset of the release (draft or published) into <dir>.
-#   release.sh publish <tag> <prerelease:true|false>
-#       Publishes the draft; a release already published is left alone.
-#   release.sh npm-publish <dir>
-#       Publishes the tarballs listed in <dir>/npm-packages.json in order
-#       (platform packages first, the launcher last). A version already on the
-#       registry is skipped if its integrity matches and is an error if not.
-#       NPM_PROVENANCE=true adds --provenance.
-#
-# Needs gh (GH_TOKEN), jq and GITHUB_REPOSITORY; npm-publish needs npm.
 
 set -euo pipefail
 
@@ -28,12 +9,8 @@ die() {
   exit 1
 }
 
-# The fields of a release that these steps use.
 RELEASE_FIELDS='{id, draft, target_commitish, html_url, assets: [.assets[] | {id, name}]}'
 
-# The release with this tag, drafts included (the tags endpoint skips drafts).
-# The list can lag a just-created release by seconds, so callers that have
-# just created one use the creation response instead.
 release_json() {
   local tag="$1" found
   found="$(gh api --paginate "repos/$repo/releases?per_page=100" \
@@ -58,7 +35,6 @@ cmd_draft() {
   local release
   release="$(release_json "$tag")"
   if [ -z "$release" ]; then
-    # A draft gets no git tag until it is published.
     release="$(gh api -X POST "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="$sha_target" \
       -f name="$title" -F body=@"$notes" -F draft=true -F prerelease="$prerelease" --jq "$RELEASE_FIELDS")"
     [ -n "$release" ] || die "could not create the draft release $tag"
@@ -86,8 +62,6 @@ cmd_draft() {
         die "$name on $tag differs from this build; it is never overwritten. Delete the draft (or bump the version) to rebuild."
       echo "$name: already attached, identical"
     elif [ "$draft" = true ]; then
-      # By release id: `gh release upload <tag>` finds a draft through the
-      # same lagging list.
       gh api -X POST -H "Content-Type: application/octet-stream" \
         "https://uploads.github.com/repos/$repo/releases/$release_id/assets?name=$name" \
         --input "$file" --jq .name >/dev/null
@@ -130,11 +104,6 @@ cmd_publish() {
 cmd_npm_publish() {
   local dir work
   dir="$(cd "$1" && pwd)"
-  # npm takes the nearest directory above its working directory that has a
-  # package.json as the project. <dir> has none, and in CI it is dist/npm in
-  # the checkout, so npm would find the root package.json, whose devEngines
-  # (pnpm) fails every npm command. Run npm from an empty temp directory and
-  # give it absolute paths.
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' RETURN
   cd "$work"

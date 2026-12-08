@@ -5,12 +5,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLI_ROOT } from "../scripts/build.ts";
 
-// `release.sh npm-publish` against a fake npm on PATH. Like the real one, the
-// fake takes the nearest directory above its working directory that has a
-// package.json as the project and fails if that manifest has devEngines, as
-// the repository root's does (EBADDEVENGINES). The tarballs sit in dist/npm
-// under such a root, where the release workflow downloads them.
-
 const RELEASE_SH = join(CLI_ROOT, "scripts", "release.sh");
 
 const FAKE_NPM = `#!/usr/bin/env bash
@@ -85,7 +79,6 @@ function npmPublish(cwd: string) {
 
 describe("release.sh npm-publish", () => {
   it("runs npm outside the repository and publishes by absolute path, launcher last", () => {
-    // Started inside the repository, as from a step without working-directory.
     const result = npmPublish(distNpm);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);

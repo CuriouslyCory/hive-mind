@@ -7,10 +7,6 @@ import { buttonClassName } from "../../../../design-system/button";
 import { useTracker } from "./runner";
 import { Field, formText, TimeText } from "./shared";
 
-// A scan card (docs/tracker.md → Scan cards): when an agent last ran the
-// skill, how far it read, the command to copy, and a form to record a run by
-// hand.
-
 const SCAN_TITLES: Record<ScanKind, string> = {
   git_history: "Git history scan",
   backlog: "Backlog review",

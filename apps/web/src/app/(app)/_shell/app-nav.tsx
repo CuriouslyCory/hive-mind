@@ -6,27 +6,16 @@ import { usePathname } from "next/navigation";
 
 export type AppNavItem = { href: Route; label: string };
 
-/**
- * How a navigation item relates to `pathname`: `page` on the item's own page,
- * `true` inside its section (the Dashboard's section is the Project pages),
- * otherwise nothing.
- */
 export function navItemCurrent(href: string, pathname: string): "page" | "true" | undefined {
   if (pathname === href) return "page";
   const section = href === "/" ? "/projects/" : `${href}/`;
   return pathname.startsWith(section) ? "true" : undefined;
 }
 
-/**
- * The app shell's primary navigation, marking the current page or section.
- * The pathname is request data on a dynamic route, so the shell renders this
- * inside Suspense, with `AppNavView` and no pathname as the fallback.
- */
 export function AppNav({ items }: { items: readonly AppNavItem[] }) {
   return <AppNavView items={items} pathname={usePathname()} />;
 }
 
-/** The navigation's links; with no `pathname`, none is marked current. */
 export function AppNavView({
   items,
   pathname,

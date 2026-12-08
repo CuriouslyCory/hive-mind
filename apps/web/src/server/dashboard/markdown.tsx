@@ -3,29 +3,8 @@ import Markdown, { type Components } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 
-// The dashboard's one markdown renderer (issue #11, "Shared content"), used
-// for Plan bodies, Plan log entries and Session end summaries. These are
-// written by agents and Users, so they are untrusted:
-//
-// - Raw HTML is dropped (`skipHtml`), never parsed or rendered.
-// - The HTML tree is sanitized with rehype-sanitize (GitHub's schema, minus
-//   images) after every other step, so no plugin can reintroduce a script,
-//   event handler or style.
-// - Links keep only http, https and mailto URLs; anything else (javascript:,
-//   data:, vbscript:, relative paths) renders as plain text. Every link gets
-//   rel="noopener noreferrer nofollow".
-// - Images are never loaded (a remote image reports the viewer to its host);
-//   one renders as its alt text.
-// - Headings are shifted down so a document's `#` never competes with the
-//   page's own headings.
-//
-// It renders synchronously, so it works in Server Components. Labels, intent
-// and Event text are not markdown: render them as plain React text.
-
-/** URL schemes a rendered link may use. */
 export const ALLOWED_LINK_PROTOCOLS = ["http:", "https:", "mailto:"] as const;
 
-/** The URL if it is absolute with an allowed scheme, else "" (no link). */
 export function safeLinkUrl(value: string): string {
   let url: URL;
   try {
@@ -50,7 +29,6 @@ interface HastNode {
   value?: string;
 }
 
-/** Replaces every image with a text node of its alt text, before sanitizing. */
 function imagesAsText() {
   const visit = (node: HastNode) => {
     if (!node.children) return;
@@ -83,8 +61,6 @@ function headingComponents(offset: number): Components {
 }
 
 const baseComponents: Components = {
-  // Only href and children are passed on: no attribute from the document
-  // reaches the element except the sanitized, scheme-checked URL.
   a: ({ href, children }) =>
     href ? (
       <a href={href} rel="noopener noreferrer nofollow">
@@ -96,13 +72,10 @@ const baseComponents: Components = {
 };
 
 export interface SafeMarkdownProps {
-  /** Untrusted markdown. */
   source: string;
-  /** Levels to shift headings down by: with 2, `#` renders as `<h3>`. */
   headingOffset?: number;
 }
 
-/** Renders untrusted markdown as inert, sanitized HTML. */
 export function SafeMarkdown({ source, headingOffset = 2 }: SafeMarkdownProps): ReactNode {
   return (
     <div className="markdown">

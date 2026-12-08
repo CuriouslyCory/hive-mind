@@ -9,39 +9,17 @@ import {
   type SetResult,
 } from "./types.ts";
 
-/**
- * Linux Secret Service store, driven through libsecret's `secret-tool`.
- *
- * A subprocess rather than a native binding (ADR-0012), because a child can
- * be killed: the spike showed an in-process Secret Service call blocks forever
- * when the bus accepts the connection but never answers, and neither a
- * JavaScript timeout nor an AbortSignal cancels it. Here every call has a hard
- * deadline after which the child is SIGKILLed and the call returns `timeout`.
- *
- * The secret only ever travels on the child's stdin. argv holds the attribute
- * names, the service and the origin, which are not secret but are visible to
- * other local users through `ps`.
- */
-
 export interface LibsecretStoreOptions {
-  /** Value of the `service` attribute. Tests use a unique name. */
   service?: string;
-  /** Executable to run, resolved through PATH. */
   command?: string;
-  /** Hard deadline per `secret-tool` invocation. */
   timeoutMs?: number;
-  /** Environment for the child. Defaults to this process's, minus HIVEMIND_* variables. */
   env?: NodeJS.ProcessEnv;
 }
 
 export const DEFAULT_LIBSECRET_TIMEOUT_MS = 5_000;
 
-// A token is far smaller; anything bigger is not ours and is not read further.
 const MAX_OUTPUT_BYTES = 64 * 1024;
 
-// stderr from secret-tool/libsecret when there is no usable Secret Service:
-// no session bus, no daemon providing org.freedesktop.secrets, or autolaunch
-// impossible (headless/SSH sessions). These mean "fall back", not "fail".
 const NO_SERVICE_PATTERNS = [
   /org\.freedesktop\.secrets/i,
   /cannot autolaunch d-?bus/i,
@@ -49,9 +27,7 @@ const NO_SERVICE_PATTERNS = [
   /could not connect/i,
   /failed to connect/i,
   /not provided by any \.service files/i,
-  // A bus without a `login` collection (Ubuntu 24.04 wording, with curly quotes).
   /Object does not exist at path/i,
-  // A locked keyring that could not be unlocked without a prompt.
   /locked collection/i,
 ];
 
@@ -62,7 +38,6 @@ type RunOutcome =
   | { kind: "spawn-error"; message: string }
   | { kind: "overflow" };
 
-/** Runs `command args...` with an optional stdin payload and a hard deadline. */
 export function runBounded(
   command: string,
   args: readonly string[],
@@ -77,13 +52,8 @@ export function runBounded(
       resolve(outcome);
     };
 
-    // argv array, no shell: nothing in args is ever interpreted.
     const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], env: options.env });
 
-    // SIGKILL rather than SIGTERM: a wedged client may ignore SIGTERM, and
-    // secret-tool holds nothing that needs a clean shutdown. Resolve at once
-    // instead of waiting for "close", which a grandchild holding the pipes
-    // open could delay indefinitely.
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       child.stdout.destroy();
@@ -122,15 +92,12 @@ export function runBounded(
       });
     });
 
-    // A child that exits before reading stdin makes the write fail with EPIPE;
-    // the exit code reports the real problem, so the stream error is ignored.
     child.stdin.on("error", () => {});
     child.stdin.end(options.stdin ?? "");
   });
 }
 
 function childEnv(): NodeJS.ProcessEnv {
-  // secret-tool needs the session bus variables, but never our credentials.
   return Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith("HIVEMIND_")),
   );
@@ -146,7 +113,6 @@ export function createLibsecretStore(options: LibsecretStoreOptions = {}): Crede
   const run = (args: string[], stdin?: string) =>
     runBounded(command, args, { stdin, timeoutMs, env });
 
-  // Maps everything except a clean exit 0 to a typed failure.
   const toFailure = (outcome: RunOutcome, action: string): CredentialFailure | null => {
     switch (outcome.kind) {
       case "missing":
@@ -173,14 +139,12 @@ export function createLibsecretStore(options: LibsecretStoreOptions = {}): Crede
 
   const get = async (origin: string): Promise<GetResult | CredentialFailure> => {
     const outcome = await run(["lookup", ...attributes(origin)]);
-    // secret-tool exits 1 with nothing on stderr when no item matches.
     if (outcome.kind === "exit" && outcome.code === 1 && outcome.stderr.trim() === "") {
       return { ok: true, found: false };
     }
     const failed = toFailure(outcome, "lookup");
     if (failed) return failed;
     if (outcome.kind !== "exit") return failure("error", "unexpected secret-tool outcome");
-    // secret-tool prints the secret verbatim, adding a newline only on a TTY.
     const secret = outcome.stdout.replace(/\n$/, "");
     return secret === "" ? { ok: true, found: false } : { ok: true, found: true, secret };
   };
@@ -192,13 +156,10 @@ export function createLibsecretStore(options: LibsecretStoreOptions = {}): Crede
   };
 
   const remove = async (origin: string): Promise<DeleteResult | CredentialFailure> => {
-    // `secret-tool clear` does not say whether anything matched, so look first.
     const existing = await get(origin);
     if (!existing.ok) return existing;
     if (!existing.found) return { ok: true, deleted: false };
     const outcome = await run(["clear", ...attributes(origin)]);
-    // Real secret-tool exits 1 with nothing on stderr when no item matched,
-    // e.g. another process cleared it between the lookup and this call.
     if (outcome.kind === "exit" && outcome.code === 1 && outcome.stderr.trim() === "") {
       return { ok: true, deleted: false };
     }

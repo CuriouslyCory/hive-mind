@@ -2,19 +2,13 @@ import { type InputHTMLAttributes, type ReactNode, useId } from "react";
 import { cx } from "./cx";
 
 export type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "className"> & {
-  /** The visible label, tied to the input with `htmlFor`. */
   label?: ReactNode;
-  /** Help text under the input, tied with `aria-describedby`. When `invalid`, it is the error message. */
   help?: ReactNode;
-  /** Marks the field invalid: red edge and tint, `aria-invalid`, and `help` set in the danger colour. */
   invalid?: boolean;
-  /** Sets the value in JetBrains Mono, for IDs, keys and commands. */
   mono?: boolean;
-  /** Applied to the wrapping field, not the input. */
   className?: string;
 };
 
-/** A labelled text field. Usable from a server component: it needs no state. */
 export function Input({
   label,
   help,

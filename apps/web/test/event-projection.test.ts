@@ -18,11 +18,6 @@ import {
   projectEvent,
 } from "../src/server/event-projection";
 
-// The shared Event projection (ADR-0015, issue #15). A reader that keeps
-// this projection can read Events a newer deployment wrote: known Events come
-// back unchanged, unreadable details become `event.unavailable`, and corrupt
-// rows fail with an error that names no stored value.
-
 const CANARY = "hm-canary-4f1b2c";
 
 function row(overrides: Partial<EventRow> = {}): EventRow {
@@ -48,7 +43,6 @@ function row(overrides: Partial<EventRow> = {}): EventRow {
   };
 }
 
-/** The metadata of `stored` as an unavailable Event must carry it. */
 function unavailableOf(stored: EventRow): Event {
   return {
     id: stored.id,
@@ -75,12 +69,6 @@ function expectNoStoredDetails(projected: Event) {
   expect(encoded).not.toContain("a".repeat(64));
 }
 
-/**
- * A reader built before #14 added the `stolen` release reason, pinned here
- * rather than derived from today's contract, so later changes to the current
- * vocabulary cannot quietly change what this older build knew. Never update
- * it when reasons or types are added.
- */
 const OLDER_RELEASE_REASONS = [
   "released",
   "lease_expired",
@@ -110,8 +98,6 @@ describe("an older reader that keeps the projection", () => {
   const stolen = row({ payload: { reason: "stolen" } });
 
   it("pins a vocabulary that predates the stolen reason", () => {
-    // If today's reasons drop one of these, the older reader no longer
-    // stands for a real build and this test must be revisited.
     for (const reason of OLDER_RELEASE_REASONS) expect(CLAIM_RELEASE_REASONS).toContain(reason);
     expect(CLAIM_RELEASE_REASONS).toContain("stolen");
     expect(OLDER_RELEASE_REASONS).not.toContain("stolen" as never);
@@ -296,7 +282,6 @@ describe("projectEvent", () => {
       expect(error.message).not.toContain(CANARY);
       expect(error.message).not.toContain(String(stored.type));
       expect(error.cause).toBeUndefined();
-      // The UUID helps an operator find the row; an invalid one is omitted.
       if (stored.id === CANARY) expect(error.message).toContain("with an invalid id");
       else expect(error.message).toContain(stored.id);
     });

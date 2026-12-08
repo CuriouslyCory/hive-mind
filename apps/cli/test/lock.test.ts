@@ -13,7 +13,6 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { LockTimeoutError, withLock } from "../src/fs-safe.ts";
 
-// Lock writes fail (ENOSPC) while this is set; everything else is the real fs.
 const failLockWrites = vi.hoisted(() => ({ on: false }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -40,7 +39,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 const root = mkdtempSync(join(tmpdir(), "hivemind-lock-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let counter = 0;
-/** A fresh directory and the lock path inside it. */
 function lockIn(): { dir: string; lockPath: string } {
   const dir = join(root, String(counter++));
   mkdirSync(dir);
@@ -80,7 +78,6 @@ describe("withLock and empty lock files", () => {
     }
     expect(fn).not.toHaveBeenCalled();
     expect(existsSync(lockPath)).toBe(false);
-    // The next command is not blocked.
     await expect(withLock(lockPath, async () => "ran", { timeoutMs: 200 })).resolves.toBe("ran");
   });
 });

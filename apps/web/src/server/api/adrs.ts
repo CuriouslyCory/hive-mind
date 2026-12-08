@@ -35,21 +35,8 @@ import { api } from "./implementer";
 import { decodeKeysetCursor, encodeKeysetCursor, INT4_POSITION } from "./keyset";
 import { pageLimit } from "./pagination";
 
-// ADR reservations and ADR sync (issue #19, ADR-0017). The repository's
-// `docs/adr/` files are the source of truth; hive-mind hands out the numbers
-// and keeps a read-only copy of the files as of the last ADR sync. Each
-// handler authorizes the Project first (`coordination-auth.ts`; Members, or
-// keys with `adr:read`/`adr:write`), then calls `@hivemind/db`.
-//
-// The server never trusts what a client says about a file: the upload route
-// parses every file with the contract's parser and recomputes its hash, and
-// sync names only files the upload route accepted. Content is never in a list
-// or an Event.
-
-/** How many items an error message lists before "and N more." */
 const LISTED_PROBLEMS = 20;
 
-/** `GET /projects/{id}/adrs`: highest number first, without content. */
 export const listAdrs = api.projects.adrs.list.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["adr:read"]);
@@ -74,7 +61,6 @@ export const listAdrs = api.projects.adrs.list.handler(
   },
 );
 
-/** `POST /projects/{id}/adrs`: reserve the next number under the client's UUID, replay-safe. */
 export const reserveAdr = api.projects.adrs.reserve.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["adr:write"]);
@@ -91,7 +77,6 @@ export const reserveAdr = api.projects.adrs.reserve.handler(
     switch (outcome.status) {
       case "created":
       case "replay": {
-        // A replay returns the ADR as it is now, which may be published since.
         const found = await getAdrRecord(db, { projectId: input.id, number: outcome.adr.number });
         if (!found) throw new Error(`ADR ${outcome.adr.id} was not found after its reservation.`);
         return { adr: toAdrDto(found), created: outcome.status === "created" };
@@ -107,7 +92,6 @@ export const reserveAdr = api.projects.adrs.reserve.handler(
   },
 );
 
-/** `GET /projects/{id}/adrs/{number}`: any state, with content and the last sync. */
 export const getAdr = api.projects.adrs.get.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["adr:read"]);
@@ -117,11 +101,6 @@ export const getAdr = api.projects.adrs.get.handler(
   },
 );
 
-/**
- * `POST /projects/{id}/adrs/contents`: parses each file and stores the valid
- * ones by sha256. A problem with one file is reported in its result, never as
- * an error of the request. Writes no Event.
- */
 export const uploadAdrContents = api.projects.adrs.contents.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["adr:write"]);
@@ -134,8 +113,6 @@ export const uploadAdrContents = api.projects.adrs.contents.handler(
         principal: access.principal,
         items,
       });
-      // checkAdrFile (the parser and the supersedes bound) checks everything
-      // storeAdrContents does, so this is a bug.
       if (outcome.status !== "ok") {
         throw new Error(`storeAdrContents refused parsed files: ${JSON.stringify(outcome)}`);
       }
@@ -154,15 +131,12 @@ export const uploadAdrContents = api.projects.adrs.contents.handler(
 );
 
 interface CheckedAdrFile {
-  /** The sha256 the client sent, which its result is reported under. */
   sha256: string;
-  /** What to store; null when the file has an error. */
   item: AdrContentInput | null;
   errors: AdrProblem[];
   warnings: AdrProblem[];
 }
 
-/** Parses one uploaded file and checks its claimed sha256 against the content. */
 async function checkAdrFile(file: { sha256: string; content: string }): Promise<CheckedAdrFile> {
   const parsed = parseAdrContent(file.content);
   const errors: AdrProblem[] = parsed.ok ? [] : [...parsed.errors];
@@ -173,8 +147,6 @@ async function checkAdrFile(file: { sha256: string; content: string }): Promise<
       message: `supersedes lists ${parsed.adr.supersedes.length} ADRs; an ADR may supersede at most ${MAX_ADR_SUPERSEDES}.`,
     });
   }
-  // Content is addressed by its hash, so a wrong one would let a client
-  // store a file under another file's address.
   if ((await adrContentSha256(file.content)) !== file.sha256) {
     errors.push({ code: "ADR_SHA256_MISMATCH", message: "The sha256 does not match the content." });
   }
@@ -196,16 +168,11 @@ async function checkAdrFile(file: { sha256: string; content: string }): Promise<
   };
 }
 
-/**
- * `POST /projects/{id}/adrs/sync`: make the copy match one commit's ADR
- * files, all or nothing, compare-and-set on the last synced commit.
- */
 export const syncAdrs = api.projects.adrs.sync.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["adr:write"]);
     const entries: AdrSyncEntry[] = input.entries.map((entry) => {
       const name = parseAdrFileName(entry.fileName);
-      // The input schema accepts only names the parser accepts.
       if (!name.ok) throw apiError("BAD_REQUEST", name.error.message);
       return {
         path: `${input.directory}/${entry.fileName}`,
@@ -290,20 +257,12 @@ function commitName(sha: string | null): string {
   return sha ? `commit ${sha}` : "no commit (never synced)";
 }
 
-/** The first `LISTED_PROBLEMS` items joined with "; ", then how many more. */
 function listed(items: string[]): string {
   const shown = items.slice(0, LISTED_PROBLEMS).join("; ");
   const more = items.length - LISTED_PROBLEMS;
   return more > 0 ? `${shown}; and ${more} more.` : `${shown}.`;
 }
 
-/**
- * The notices of an applied sync, in number order: the reservation notices
- * `syncAdrs` found, and the supersedes-graph warnings of the synced set
- * (`validateAdrSet`). Both come from the sync's own transaction, so no read
- * here can fail after the sync committed. The first sync of a repository
- * reports no unreserved numbers, since every existing file would be one.
- */
 function syncWarnings(summary: AdrSyncSummary): AdrSyncWarning[] {
   const warnings: AdrSyncWarning[] = summary.notices
     .filter(
@@ -343,11 +302,9 @@ function noticeMessage(notice: AdrSyncNotice): string {
   }
 }
 
-/** A parser or db message, at most `MAX_ADR_PROBLEM_MESSAGE_LENGTH` code units. */
 export function truncated(message: string): string {
   if (message.length <= MAX_ADR_PROBLEM_MESSAGE_LENGTH) return message;
   let end = MAX_ADR_PROBLEM_MESSAGE_LENGTH - 1;
-  // Never end on half of a surrogate pair.
   const last = message.charCodeAt(end - 1);
   if (last >= 0xd800 && last <= 0xdbff) end -= 1;
   return `${message.slice(0, end)}…`;
@@ -357,15 +314,10 @@ function toProblem({ code, message }: { code: string; message: string }): AdrPro
   return { code, message: truncated(message) };
 }
 
-// ADR records as the contract's JSON (issue #19). Database views never reach
-// a response directly: these pick the public fields and turn Dates into ISO
-// strings. `warningCount` is the length of the detail's `warnings`.
-
 function warningsOf(view: AdrView): AdrProblem[] {
   return view.warnings.slice(0, MAX_ADR_WARNINGS).map(toProblem);
 }
 
-/** An ADR without its content, as the ADR list shows it. */
 export function toAdrSummaryDto(view: AdrView): AdrSummary {
   return {
     id: view.id,
@@ -396,7 +348,6 @@ export function toAdrSummaryDto(view: AdrView): AdrSummary {
   };
 }
 
-/** An ADR with its content, the published ADRs that supersede it, and its warnings. */
 export function toAdrDto({ adr: view, supersededBy }: AdrWithChain): Adr {
   return {
     ...toAdrSummaryDto(view),
@@ -414,7 +365,6 @@ function toSyncStateDto(state: AdrSyncStateRecord): AdrSyncState {
   };
 }
 
-/** The Project's last ADR sync, or null before the first one. */
 export function toAdrSyncStateDto(state: AdrSyncStateRecord | null): AdrSyncState | null {
   return state && toSyncStateDto(state);
 }

@@ -7,12 +7,6 @@ import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { createAuth } from "../src/server/auth";
 
-// Checks packages/db/src/schema/auth.ts against the tables better-auth writes
-// for the plugins configured in createAuth (organization, device
-// authorization, api-key). Adding a plugin without its tables, or dropping a
-// field, fails here instead of at runtime.
-
-// The pool never connects: the auth instance is built only to read its options.
 const auth = createAuth({
   db: createDb(new pg.Pool({ connectionString: "postgres://unused@127.0.0.1:1/unused" })),
   secret: "x".repeat(32),
@@ -21,8 +15,6 @@ const auth = createAuth({
   allowedHosts: ["localhost:3000"],
 });
 
-// better-auth field types and the SQL types that can hold them. Strings are
-// text, or uuid for ids and foreign keys (`generateId: "uuid"`).
 const SQL_TYPES: Record<string, string[]> = {
   string: ["text", "uuid"],
   boolean: ["boolean"],
@@ -30,17 +22,14 @@ const SQL_TYPES: Record<string, string[]> = {
   number: ["integer", "bigint", "double precision"],
 };
 
-/** `deviceCode` -> `device_code`: the SQL name for a better-auth model name. */
 function snakeCase(name: string): string {
   return name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 }
 
-/** One message per mismatch between better-auth's tables and the Drizzle schema. */
 function schemaDrift(expected: BetterAuthDBSchema): string[] {
   const tables = schema as Record<string, unknown>;
   const problems: string[] = [];
   for (const { modelName, fields } of Object.values(expected)) {
-    // The Drizzle adapter looks each table up by its export name.
     const table = tables[modelName];
     if (!is(table, PgTable)) {
       problems.push(`${modelName}: no table exported under this name`);

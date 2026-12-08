@@ -18,14 +18,6 @@ import {
   stringOption,
 } from "./coordination.ts";
 
-/**
- * Scopes: what a Session says it works on (declared globs, `scope add`) and
- * what git shows it changed (touched paths, uploaded by `session heartbeat`).
- * `scope check` compares a Session's Scopes with the other live Sessions'.
- * Overlaps are warnings; they never block a claim.
- */
-
-/** Pages `scope check` follows before it stops and reports `nextCursor`. */
 const MAX_CHECK_PAGES = 20;
 
 const SESSION_OPTIONS = { session: SESSION_OPTION, project: PROJECT_OPTION } as const;

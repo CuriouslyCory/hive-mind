@@ -5,18 +5,8 @@ import { apiError, requireKeyManager } from "./authorize";
 import { api } from "./implementer";
 import { after, decodeCursor, pageLimit, positionOf, toPage } from "./pagination";
 
-// Project key management. Only organization owners reach these handlers'
-// data (`requireKeyManager`). The api-key plugin's HTTP routes are disabled,
-// so this is the only way to create, list or revoke a key, and every key it
-// creates is bound to exactly one Project before its secret is returned.
-
 const SECONDS_PER_DAY = 24 * 60 * 60;
 
-/**
- * `GET /projects/{id}/keys`: the Project's usable keys (enabled, not
- * expired), metadata only. The stored hash and the key's first characters are
- * never selected.
- */
 export const listProjectKeys = api.projects.keys.list.handler(
   async ({ input, context: { principal, db } }) => {
     const { project } = await requireKeyManager(db, principal, input.id);
@@ -56,23 +46,10 @@ export const listProjectKeys = api.projects.keys.list.handler(
   },
 );
 
-/**
- * `POST /projects/{id}/keys`. Authorizes first, then has the plugin create an
- * organization-owned key (it hashes and stores it), then binds it to the
- * Project. The plugin writes through its own adapter, so the two writes
- * cannot share a transaction: if binding fails, the key is deleted and no
- * secret is returned. A key left behind by a failed delete has no binding,
- * so it authenticates nothing (`resolvePrincipal` requires one).
- */
 export const createProjectKey = api.projects.keys.create.handler(
   async ({ input, context: { principal, db, auth, serverHeaders } }) => {
     const { user, project } = await requireKeyManager(db, principal, input.id);
 
-    // Called with the already-authorized user's id and headers that carry no
-    // credential, so nothing is re-resolved from the request. The plugin
-    // still checks the user's organization role itself. With headers present
-    // it treats the call as a client request and accepts `remaining` only
-    // as null (no usage limit), which is what Project keys need.
     const created = await auth.api.createApiKey({
       headers: serverHeaders,
       body: {
@@ -115,12 +92,6 @@ export const createProjectKey = api.projects.keys.create.handler(
   },
 );
 
-/**
- * `DELETE /projects/{id}/keys/{keyId}`: deletes the key (its binding
- * cascades), like the plugin's own delete. Only a key bound to this Project
- * matches, so a key ID from another Project is 404, as is a key already
- * revoked.
- */
 export const revokeProjectKey = api.projects.keys.revoke.handler(
   async ({ input, context: { principal, db } }) => {
     const { project } = await requireKeyManager(db, principal, input.id);
@@ -155,8 +126,6 @@ function toProjectKeyDto(row: {
     id: row.id,
     organizationId: row.organizationId,
     projectId: row.projectId,
-    // Keys are only created here, always with a name, but the plugin's column
-    // is nullable, and an empty name would fail the contract's output check.
     name: row.name || "unnamed",
     createdAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt?.toISOString() ?? null,

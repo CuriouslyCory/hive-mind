@@ -86,19 +86,8 @@ import {
   stringOption,
 } from "./coordination.ts";
 
-/**
- * ADRs (issue #19, ADR-0001, ADR-0017). The repository's `docs/adr/` files
- * are the source of truth. hive-mind hands out ADR numbers (`adr new`) and
- * keeps a read-only copy of the files as of one commit (`adr sync`, read by
- * `adr list` and `adr show`). `adr status` and `adr supersede` edit local
- * files only and make no server call: the copy learns about a change when it
- * is merged and synced.
- */
-
-/** What `adr sync` reads unless `--ref` says otherwise: the remote's default branch, as last fetched. */
 export const DEFAULT_ADR_REF = "refs/remotes/origin/HEAD";
 
-/** Statuses `adr status` sets; `superseded` is `adr supersede`'s. */
 const SETTABLE_STATUSES = ["proposed", "accepted", "deprecated"] as const;
 
 const ADR_ARG = {
@@ -115,7 +104,6 @@ const ATTRIBUTION_OPTION = {
 const TITLE_RULE =
   "--title must be 1 to 200 characters on one line, without leading or trailing spaces or a closing #.";
 
-/** `ADR-0015`; a number outside 1-9999 from a newer server is shown as it is. */
 function adrName(number: number): string {
   return Number.isInteger(number) && number >= MIN_ADR_NUMBER && number <= MAX_ADR_NUMBER
     ? formatAdrNumber(number)
@@ -146,7 +134,6 @@ function adrLine(adr: ApiAdrSummary): string {
   return `${adrName(adr.number)}  ${adr.state}  ${adr.status ?? "-"}  ${adr.title}${taken}`;
 }
 
-/** The working tree's ADR directory for the local-only commands; USAGE_ERROR when none applies. */
 async function localAdrs(context: CommandContext): Promise<AdrLocation> {
   const location = await locateAdrs(context, { binding: false });
   if (location === null) {
@@ -158,14 +145,12 @@ async function localAdrs(context: CommandContext): Promise<AdrLocation> {
   return location;
 }
 
-/** `localAdrs` for the commands that write: refuses an ADR directory that a symlink leads outside its base. */
 async function writableAdrs(context: CommandContext): Promise<AdrLocation> {
   const location = await localAdrs(context);
   await assertAdrDirectoryInside(location);
   return location;
 }
 
-/** The one local file with `number`: NOT_FOUND without one, CONFLICT with several. */
 async function oneLocalFile(
   location: AdrLocation,
   number: number,
@@ -210,14 +195,6 @@ function parseOrFail(
   return parsed.adr;
 }
 
-// ---------------------------------------------------------------------------
-// adr new
-
-/**
- * The highest ADR number in the working tree's ADR directory and in the
- * default branch's tree (when this clone has `origin/HEAD`), from file names
- * only; 0 for none. The server starts numbering above it.
- */
 async function adrFloor(context: CommandContext, location: AdrLocation): Promise<number> {
   let floor = 0;
   for (const file of await listLocalAdrFiles(location)) {
@@ -285,8 +262,6 @@ export const adrNew: CommandDefinition = {
     const sessionId = optionalSessionOf(context);
     const location = (await locateAdrs(context, { binding: true })) as AdrLocation;
     const projectId = location.projectId as string;
-    // Checked before reserving, so a directory the file could not be written
-    // to does not use up a number.
     await assertAdrDirectoryInside(location);
     const floor = await adrFloor(context, location);
     const { branch } = await gitMetadata(context.cwd, context.env);
@@ -310,8 +285,6 @@ export const adrNew: CommandDefinition = {
       `${result.created ? "Reserved" : "Found existing reservation"} ${name} (${adrId}).`,
     );
 
-    // The file is written from the reservation, which a replay returns as it
-    // was first made.
     const reservedTitle = adr.reservation?.title ?? title;
     const reservedSlug = adr.reservation?.slug ?? slug;
     let fileName: string;
@@ -358,8 +331,6 @@ export const adrNew: CommandDefinition = {
       const existing = await readFileNoFollow(source.absolute, {
         maxBytes: MAX_ADR_FILE_BYTES,
       }).catch(() => null);
-      // A rerun on a later day renders today's date, so the template written
-      // by an earlier run differs only in `date`. That file is still ours.
       const redated =
         existing === null ? null : rewriteAdrFrontmatter(existing, { date: context.clock.today() });
       if (redated === null || !redated.ok || redated.contents !== template.contents) {
@@ -376,9 +347,6 @@ export const adrNew: CommandDefinition = {
     };
   },
 };
-
-// ---------------------------------------------------------------------------
-// adr list / adr show
 
 export const adrList: CommandDefinition = {
   name: "adr list",
@@ -425,13 +393,11 @@ type LocalMatch =
   | { match: "same" | "differs"; path: string; absolute: string }
   | { match: "missing" | "ambiguous"; path: null; absolute: null };
 
-/** How the working tree's file for `adr` compares with the copy; null when no ADR directory applies. */
 async function localMatch(context: CommandContext, adr: ApiAdr): Promise<LocalMatch | null> {
   let location: AdrLocation | null;
   try {
     location = await locateAdrs(context, { binding: false });
   } catch {
-    // An unusable .hivemind.json does not stop reading the copy (--project).
     return null;
   }
   if (location === null) return null;
@@ -521,9 +487,6 @@ export const adrShow: CommandDefinition = {
     };
   },
 };
-
-// ---------------------------------------------------------------------------
-// adr status / adr supersede (local files only)
 
 export const adrStatus: CommandDefinition = {
   name: "adr status",
@@ -619,7 +582,6 @@ export const adrSupersede: CommandDefinition = {
     const location = await writableAdrs(context);
     const display = await pathDisplay(context.cwd);
 
-    // The graph check needs every ADR, so every file must parse.
     const inputs: AdrInput[] = [];
     for (const source of await listLocalAdrFiles(location)) {
       inputs.push({ source, bytes: await readLocalAdr(source) });
@@ -685,8 +647,6 @@ export const adrSupersede: CommandDefinition = {
       }
     }
 
-    // <new> first: a run that stops between the renames leaves <new> listing
-    // <old>, which a rerun recognizes and completes by writing <old>.
     const writes: FileReplacement[] = [];
     if (!listed) {
       const rewritten = rewriteAdrFrontmatter(newer.bytes, { supersedes });
@@ -753,9 +713,6 @@ export const adrSupersede: CommandDefinition = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// adr sync
-
 type SyncOutcome = "synced" | "up_to_date" | "already_synced_past" | "dry_run" | "checked";
 
 interface SyncData {
@@ -789,9 +746,7 @@ function noChanges(): Omit<
   };
 }
 
-/** Blobs read from git at once. */
 const READ_CONCURRENCY = 8;
-/** Pages of 100 needed for 10,000 ADRs, with room; more is a server that never ends a list. */
 const MAX_COPY_PAGES = 200;
 
 async function mapLimit<T, R>(
@@ -811,11 +766,6 @@ async function mapLimit<T, R>(
   return results;
 }
 
-/**
- * The `.md` entries directly in the ADR directory of `commit`'s tree, read
- * with git (never the working tree). A blob over the size limit is reported
- * as ADR_TOO_LARGE without being read; a symlink or submodule is not a file.
- */
 async function readCommitAdrs(
   context: CommandContext,
   location: AdrLocation,
@@ -869,7 +819,6 @@ async function readCommitAdrs(
   });
 }
 
-/** Every page of the copy: the base commit from the first page, and every item. */
 async function readCopy(
   api: HivemindApi,
   projectId: string,
@@ -893,7 +842,6 @@ async function readCopy(
   );
 }
 
-/** What `syncAdrs` would report, computed from the copy's list (`--dry-run`). */
 export function plannedChanges(
   adrs: readonly ParsedAdrSource[],
   items: readonly ApiAdrSummary[],
@@ -939,16 +887,8 @@ export function plannedChanges(
 }
 
 const utf8 = new TextEncoder();
-// The upload is the file's exact text: a BOM stays, so the server hashes the
-// same bytes the CLI did.
 const exactUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-/**
- * Splits files into `uploadAdrContents` batches of at most 50 files whose
- * JSON body (`{"files":[...]}`) fits `MAX_ADR_UPLOAD_BODY_BYTES`. The parser
- * refuses the control characters JSON escapes with six bytes, so any valid
- * file fits a batch of its own.
- */
 export function planAdrUploads<T extends { sha256: string; content: string }>(
   files: readonly T[],
   maxBytes: number = MAX_ADR_UPLOAD_BODY_BYTES,
@@ -1009,7 +949,6 @@ function commitText(data: SyncData): string {
   return `${short(data.commitSha ?? "")} ${was}${data.forced ? " (forced)" : ""}`;
 }
 
-/** `adr sync --check`: the working tree's ADR files, parsed locally; no server call, no credential. */
 async function checkWorkingTree(context: CommandContext) {
   const location = await localAdrs(context);
   const display = await pathDisplay(context.cwd);
@@ -1042,11 +981,6 @@ async function checkWorkingTree(context: CommandContext) {
   };
 }
 
-/**
- * Where the copy's commit `base` stands relative to `commit` (issue #19
- * "Sync", ADR-0017): "sync" to go ahead, or an outcome that sends nothing.
- * `--force` skips every check except equality.
- */
 async function compareWithCopy(
   context: CommandContext,
   root: string,
@@ -1158,8 +1092,6 @@ export const adrSync: CommandDefinition = {
         "Fix them on the default branch, then sync again.",
       );
     }
-    // The manifest is one request with a bounded entry list; refuse here,
-    // before anything is uploaded, rather than after every upload.
     if (check.adrs.length > MAX_ADR_SYNC_ENTRIES) {
       throw new CliError(
         "BAD_REQUEST",
@@ -1210,7 +1142,6 @@ export const adrSync: CommandDefinition = {
       };
     }
 
-    // Phase 1: content the copy does not have, each hash once.
     const known = new Set(items.map((item) => item.contentSha256));
     const missing = new Map<string, ParsedAdrSource>();
     for (const item of check.adrs) {
@@ -1238,7 +1169,6 @@ export const adrSync: CommandDefinition = {
       throw adrInvalidError(context, "The server refused ADR files", refused, display);
     }
 
-    // Phase 2: replace the copy, compare-and-set on the base this run read.
     let synced: Awaited<ReturnType<HivemindApi["syncAdrs"]>>;
     try {
       synced = await api.syncAdrs(projectId, {
@@ -1255,11 +1185,6 @@ export const adrSync: CommandDefinition = {
     } catch (error) {
       if (!isCliError(error)) throw error;
       if (error.code === "CONFLICT") {
-        // Another sync may have finished after this run read the copy (two CI
-        // jobs finishing out of order). Read the copy once more: at this
-        // commit with these files, or at a descendant of it, there is nothing
-        // to do. Otherwise the CONFLICT stands, with a hint for what the copy
-        // is now; nothing is retried here.
         const now = await readCopy(api, projectId).catch(() => null);
         let hint: string | undefined;
         if (now === null) {
@@ -1268,8 +1193,6 @@ export const adrSync: CommandDefinition = {
           if (plannedChanges(check.adrs, now.items).changes.length === 0) {
             return upToDate(now.base);
           }
-          // The server refuses a second, different manifest for one commit
-          // (--force included); only a later commit replaces it.
           hint = `hive-mind's copy of commit ${short(commitSha)} has different files than this run read from ${location.directory}/. Sync a later commit of the default branch to replace it; --force does not.`;
         } else if (now.base !== base) {
           if (

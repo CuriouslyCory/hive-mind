@@ -1,18 +1,7 @@
-/* The landing page (page.tsx), ported from its design (ADR-0016). The page
-   root, skip link, content width (site-wrap), top bar and footer are the
-   site frame's, in apps/web/src/site/site.css. Every rule is scoped under
-   .hm-landing: Next keeps global stylesheets loaded after client navigation,
-   and Cache Components keeps a visited page mounted but hidden, so an
-   unscoped rule would reach /sign-in and the dashboard. Nothing here styles
-   html or body, and nothing depends on their styles.
-   Breakpoints are 1024px and 720px. */
-
-/* No specificity, so component margins (Card eyebrow and title) still apply. */
 :where(.hm-landing) :where(h1, h2, h3, p, ol) {
   margin: 0;
 }
 
-/* Visually hidden, still read. */
 .hm-landing .lp-sr-only {
   position: absolute;
   width: 1px;
@@ -25,7 +14,6 @@
   border: 0;
 }
 
-/* Layout helpers */
 .hm-landing .lp-section {
   padding-top: 96px;
   padding-bottom: 96px;
@@ -75,7 +63,6 @@
   align-items: center;
 }
 
-/* Type */
 .hm-landing .lp-eyebrow {
   font: 700 12px / 16px var(--font-sans);
   letter-spacing: 0.06em;
@@ -125,7 +112,6 @@
   white-space: nowrap;
 }
 
-/* Hero */
 .hm-landing .lp-hero {
   overflow: hidden;
 }
@@ -175,10 +161,6 @@
   transform-origin: center;
   animation: lp-buzz 1.2s ease-in-out infinite;
 }
-/* The pulses here are illustration, not live status, so they stop within 5
-   seconds (WCAG 2.2.2; docs/design-system.md → Rules → Motion). The last node
-   starts 1s late, so the honeycomb gets three pulses (1s + 3 × 1.2s) and the
-   Badges, which start together, four (4 × 1.2s). */
 .hm-landing .lp-honeycomb-pulses circle {
   animation-iteration-count: 3;
 }
@@ -212,8 +194,6 @@
   gap: 10px;
   margin-top: var(--space-3);
 }
-/* A row wraps rather than truncating the agent's name on a narrow card or
-   under larger text spacing. */
 .hm-landing .lp-sess-row {
   display: flex;
   flex-wrap: wrap;
@@ -232,7 +212,6 @@
   white-space: nowrap;
 }
 
-/* How it works: steps and terminal */
 .hm-landing .lp-steps {
   list-style: none;
   padding: 0;
@@ -291,8 +270,6 @@
   text-transform: uppercase;
   color: var(--honey);
 }
-/* Long lines wrap, so the block never scrolls. Wrapped rows hang 2ch in,
-   under the text after "$ " or "# "; a continuation's under its own text. */
 .hm-landing .lp-term {
   margin: 0;
   white-space: pre-wrap;
@@ -308,7 +285,6 @@
   padding-left: 6ch;
   text-indent: -6ch;
 }
-/* A trailing comment wraps as a whole, never between "#" and its words. */
 .hm-landing .lp-term-note {
   white-space: nowrap;
 }
@@ -319,7 +295,6 @@
   opacity: 0.7;
 }
 
-/* Dashboard mock */
 .hm-landing .lp-dash {
   padding: 0;
   overflow: hidden;
@@ -354,15 +329,9 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-4);
 }
-/* The grid sizes the Cells; their 184px minimum would overflow the card
-   between 720px and about 900px, and on phones. */
 .hm-landing .lp-cells .hm-cell {
   min-width: 0;
 }
-/* The mock's tables. A fixed layout sizes the columns from the header
-   cells, with the main column taking the rest; cells after the first are
-   padded var(--space-3) on the left, as a column gap, which the header
-   widths include. */
 .hm-landing .lp-table {
   width: 100%;
   border-collapse: collapse;
@@ -406,14 +375,11 @@
 .hm-landing .lp-cell-main {
   overflow-wrap: anywhere;
 }
-/* The secondary line that carries a hidden column's value on small screens
-   (see the 720px breakpoint). */
 .hm-landing .lp-show-sm,
 .hm-landing .lp-show-xs {
   display: none;
 }
 
-/* CLI */
 .hm-landing .lp-feature {
   display: flex;
   flex-direction: column;
@@ -436,7 +402,6 @@
   font: 700 13px / 18px var(--font-sans);
   color: var(--ink-muted);
 }
-/* Wraps anywhere rather than scrolling, so it needs no keyboard scroll stop. */
 .hm-landing .lp-install-command {
   flex: 1 1 420px;
   min-width: 0;
@@ -445,7 +410,6 @@
   color: var(--ink);
 }
 
-/* Roadmap */
 .hm-landing .lp-roadmap-intro {
   gap: var(--space-4);
   max-width: 480px;
@@ -480,11 +444,9 @@
   font-size: 13px;
 }
 
-/* Get started band */
 .hm-landing .lp-band {
   background: var(--surface-hive);
   color: var(--on-surface-hive);
-  /* The light theme's focus colour is dark gold, too dark on navy. */
   --focus: var(--honey);
 }
 .hm-landing .lp-band-copy {
@@ -567,17 +529,12 @@
     font-size: 28px;
     line-height: 34px;
   }
-  /* Only what a small screen can do without: the "Early access" badge and
-     the " with GitHub" of the header's Sign in (its aria-label keeps the
-     full name). Content moves rather than disappears; see .lp-show-sm. */
   .hm-landing .lp-hide-sm {
     display: none;
   }
   .hm-landing .lp-show-sm {
     display: block;
   }
-  /* A moved branch or Event type, in the code-sm style for identifiers in
-     tables (docs/design-system.md → Type scale). */
   .hm-landing .lp-show-sm.lp-mono {
     font: 500 11px / 16px var(--font-mono);
     margin-top: var(--space-0_5);
@@ -586,7 +543,6 @@
     flex-wrap: wrap;
     row-gap: var(--space-1);
   }
-  /* The note drops to its own line under the name, after the status. */
   .hm-landing .lp-ms-note {
     order: 1;
     flex-basis: 100%;
@@ -596,10 +552,6 @@
     height: 140px;
   }
 
-  /* Not in the design, which is 560px wide at a 390px viewport: the top bar
-     drops "Early access" and " with GitHub" (and site.css shrinks the logo),
-     the honeycomb stays inside the column, and the tables keep two or three
-     columns, the others moving into the main cell. */
   .hm-landing .lp-honeycomb {
     width: 100%;
     margin-right: 0;
@@ -612,7 +564,6 @@
   .hm-landing .lp-live {
     margin-left: 0;
   }
-  /* The main column takes the room; the others fit their content. */
   .hm-landing .lp-table {
     table-layout: auto;
   }
@@ -626,7 +577,6 @@
   }
 }
 
-/* Touch targets: at least 44px tall on small screens and on any touch screen. */
 @media (max-width: 720px), (pointer: coarse) {
   .hm-landing .lp-copy,
   .hm-landing .lp-touch {
@@ -637,14 +587,10 @@
   }
 }
 
-/* Two Cells per row would be narrower than a Cell's 184px minimum, and
-   the labels would run under the corner hexagon. */
 @media (max-width: 480px) {
   .hm-landing .lp-cells {
     grid-template-columns: repeat(1, minmax(0, 1fr));
   }
-  /* The heartbeat column would leave the intent too narrow; its value moves
-     under the status Badge. */
   .hm-landing .lp-hide-xs {
     display: none;
   }

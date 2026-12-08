@@ -30,16 +30,6 @@ import {
 } from "./schema/coordination.ts";
 import type { Event } from "./schema/event.ts";
 
-// Plans, Tasks added to them and Plan log entries (issue #12 step 5;
-// ADR-0014). Every mutation runs under the Project's coordination lock and
-// writes its Event in the same transaction; reads use one database time.
-// Results are plain outcome unions: apps/web maps them to API errors.
-//
-// The caller has already authorized the principal for the Project. These
-// functions still check that the optional actor Session belongs to that
-// principal in that Project, since the Session is a nested resource.
-
-/** A Plan's Project-local key: `PLAN-` and its number. */
 export function planKey(number: number): string {
   return `PLAN-${number}`;
 }
@@ -47,7 +37,6 @@ export function planKey(number: number): string {
 const PLAN_KEY = /^PLAN-([1-9][0-9]{0,8})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Allowed Plan transitions. `done` and `abandoned` are terminal. */
 export const PLAN_TRANSITIONS: { readonly [S in PlanStatus]: readonly PlanStatus[] } = {
   draft: ["active", "abandoned"],
   active: ["paused", "done", "abandoned"],
@@ -56,21 +45,14 @@ export const PLAN_TRANSITIONS: { readonly [S in PlanStatus]: readonly PlanStatus
   abandoned: [],
 };
 
-/** Statuses a Plan can be created in. */
 export type InitialPlanStatus = Extract<PlanStatus, "draft" | "active">;
 
-/** Statuses `setPlanStatus` can move a Plan to; a Plan never returns to `draft`. */
 export type TargetPlanStatus = Exclude<PlanStatus, "draft">;
 
 export function isTerminalPlanStatus(status: PlanStatus): boolean {
   return status === "done" || status === "abandoned";
 }
 
-/**
- * Text Postgres cannot store: `text` and `jsonb` reject NUL. The API's input
- * schemas already refuse control characters; this keeps any other caller
- * from reaching the database with one.
- */
 export class UnstorableTextError extends Error {
   constructor(field: string) {
     super(`${field} contains a NUL character, which cannot be stored.`);
@@ -92,55 +74,37 @@ export interface PlanProgress {
   done: number;
 }
 
-/** A Plan row with its Task counts by status, read in the same transaction. */
 export interface PlanView {
   plan: Plan;
   progress: PlanProgress;
 }
 
-/** A claim as readers see it: only a usable one (see `isClaimUsable`). */
 export interface UsableClaim {
   sessionId: string;
   claimedAt: Date;
   leaseExpiresAt: Date;
 }
 
-/** A Task row with its Plan's number and its claim if usable at the read's time. */
 export interface TaskView {
   task: Task;
   planNumber: number;
   claim: UsableClaim | null;
 }
 
-/** Who writes a Plan change: the authorized principal and, optionally, its Session. */
 export interface PlanWriter {
   projectId: string;
   principal: Principal;
-  /** The actor Session; must be the principal's own in this Project and not ended or abandoned. */
   sessionId?: string | null;
 }
 
-/** The optional actor Session is not the principal's own Session in this Project. */
 export type SessionNotFound = { status: "session_not_found" };
-/** The optional actor Session is in this Project but owned by another principal. */
 export type SessionForbidden = { status: "session_forbidden" };
-/** The optional actor Session is ended or effectively abandoned. */
 export type SessionEnded = { status: "session_ended" };
-/** The Plan reference matches no Plan in the Project. */
 export type PlanNotFound = { status: "plan_not_found" };
-/** The Plan is done or abandoned, so it accepts no edits or new Tasks. */
 export type PlanClosed = { status: "plan_closed"; planStatus: PlanStatus };
 
-/**
- * Creation outcomes (see `createOnce`): `conflict` is the UUID reused with
- * other input or by another principal; `id_not_found` is the UUID taken in
- * another Project, answered like an absent resource.
- */
 export type CreationFailure = { status: "conflict" } | { status: "id_not_found" };
 
-// An outcome that ends a coordination transaction early. Throwing it rolls
-// the transaction back (and, inside `createOnce`, its savepoint), so nothing
-// written so far is kept; `returningOutcome` turns it back into a value.
 class Outcome<T> extends Error {
   constructor(readonly outcome: T) {
     super("coordination outcome");
@@ -156,7 +120,6 @@ async function returningOutcome<T, O>(run: () => Promise<T>): Promise<T | O> {
   }
 }
 
-/** The Plan named by `ref` (PLAN-N or UUID) in the Project, if any. */
 export async function resolvePlan(
   tx: Db | Transaction,
   projectId: string,
@@ -184,7 +147,6 @@ const PROGRESS_FIELD: { readonly [S in TaskStatus]: keyof PlanProgress } = {
   done: "done",
 };
 
-/** Each Plan's Task counts by status (`PlanProgress`), by Plan id; zeros for a Plan with no Tasks. */
 export async function progressOf(
   tx: Db | Transaction,
   planIds: string[],
@@ -211,13 +173,6 @@ async function viewOf(tx: Db | Transaction, row: Plan): Promise<PlanView> {
   return { plan: row, progress: progress.get(row.id) ?? { ...EMPTY_PROGRESS } };
 }
 
-/**
- * Checks the actor Session: it must exist in the Project (else
- * `session_not_found`, like any foreign nested id) and be owned by the
- * principal (else `session_forbidden`: a visible Session the caller may not
- * act through, ADR-0014), and, when `open` is set, not be ended or
- * effectively abandoned at `now`.
- */
 async function checkActorSession(
   tx: Transaction,
   writer: PlanWriter,
@@ -251,12 +206,6 @@ export type CreatePlanOutcome =
   | SessionForbidden
   | SessionEnded;
 
-/**
- * Creates a Plan under the caller's UUID with the next PLAN-N key, or
- * recognizes a retry of the same creation (`replay`, the Plan as it is now,
- * no Event). The number is allocated only after the replay check, so a retry
- * never consumes one.
- */
 export async function createPlan(
   db: Db,
   input: PlanWriter & {
@@ -327,7 +276,6 @@ export async function createPlan(
   );
 }
 
-/** The Plan with its progress, or undefined if `ref` names no Plan of the Project. */
 export async function getPlan(
   db: Db,
   projectId: string,
@@ -336,7 +284,6 @@ export async function getPlan(
   return withCoordinationRead(db, ({ tx }) => readPlan(tx, projectId, ref));
 }
 
-/** `getPlan` inside the caller's read transaction. */
 export async function readPlan(
   tx: Db | Transaction,
   projectId: string,
@@ -353,10 +300,6 @@ export interface ListPlansInput {
   beforeNumber?: number;
 }
 
-/**
- * A page of the Project's Plans, newest (highest number) first. `beforeNumber`
- * continues after the last Plan of the previous page.
- */
 export async function listPlans(
   db: Db,
   input: ListPlansInput,
@@ -364,7 +307,6 @@ export async function listPlans(
   return withCoordinationRead(db, ({ tx }) => readPlans(tx, input));
 }
 
-/** `listPlans` inside the caller's read transaction. */
 export async function readPlans(
   tx: Db | Transaction,
   input: ListPlansInput,
@@ -399,11 +341,6 @@ export type UpdatePlanOutcome =
   | SessionForbidden
   | SessionEnded;
 
-/**
- * Edits a Plan's title and/or body (`body: null` clears it). Values equal to
- * the current ones are a no-op without an Event; done and abandoned Plans are
- * `plan_closed`.
- */
 export async function updatePlan(
   db: Db,
   input: PlanWriter & { ref: string; title?: string; body?: string | null },
@@ -446,19 +383,12 @@ export async function updatePlan(
 export type SetPlanStatusOutcome =
   | { status: "ok"; plan: PlanView; changed: boolean; releasedClaimCount: number }
   | { status: "invalid_transition"; from: PlanStatus; to: TargetPlanStatus }
-  /** `done` while Tasks are not done or still hold a claim. */
   | { status: "unfinished_tasks"; count: number }
   | PlanNotFound
   | SessionNotFound
   | SessionForbidden
   | SessionEnded;
 
-/**
- * Moves a Plan along `PLAN_TRANSITIONS`. The current status is a no-op
- * without an Event. `done` requires every Task done and none claimed;
- * `abandoned` releases every remaining claim on its Tasks, usable or not,
- * with a `task.released` Event each.
- */
 export async function setPlanStatus(
   db: Db,
   input: PlanWriter & { ref: string; status: TargetPlanStatus },
@@ -476,8 +406,6 @@ export async function setPlanStatus(
     }
 
     if (input.status === "done") {
-      // A done Task cannot hold a claim (task_done_unclaimed_check), so the
-      // claim condition is a safeguard rather than a separate case.
       const [unfinished] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(task)
@@ -512,8 +440,6 @@ export async function setPlanStatus(
 
     let releasedClaimCount = 0;
     if (input.status === "abandoned") {
-      // Already-expired claims are recorded as lease expiries by the system,
-      // like every other release path; live ones as released by the abandon.
       const released = await releaseClaims(tx, {
         projectId: input.projectId,
         now,
@@ -536,12 +462,6 @@ export type AppendPlanLogOutcome =
   | SessionForbidden
   | SessionEnded;
 
-/**
- * Appends a Plan log entry: a `plan.log_appended` Event whose UUID is the
- * caller's entry ID. Allowed in every Plan status, terminal ones included.
- * A retry with the same ID, Plan, message, Session and principal returns the
- * stored Event without writing another.
- */
 export async function appendPlanLog(
   db: Db,
   input: PlanWriter & { ref: string; eventId: string; message: string },
@@ -556,15 +476,6 @@ export async function appendPlanLog(
 
 export type RecordPlanDecisionOutcome = AppendPlanLogOutcome;
 
-/**
- * Records a decision against a Plan: a `plan.decision_recorded` Event whose
- * UUID is the caller's decision ID. `text` is one trimmed line of plain text,
- * already validated by the caller (`decisionTextSchema` in the contract).
- * Allowed in every Plan status, terminal ones included, like a Plan log entry.
- * A retry with the same ID, Plan, text, Session and principal returns the
- * stored Event without writing another; the same ID with any other input, or
- * already used by a Plan log entry, is a conflict.
- */
 export async function recordPlanDecision(
   db: Db,
   input: PlanWriter & { ref: string; eventId: string; text: string },
@@ -577,12 +488,6 @@ export async function recordPlanDecision(
   });
 }
 
-/**
- * Writes a Plan Event under the caller's UUID, once: the shared body of
- * `appendPlanLog` and `recordPlanDecision`. The creation fingerprint is the
- * Plan, the payload's fields and the actor Session, so a Plan log entry's
- * fingerprint is `{ planId, message, sessionId }` as it always was.
- */
 async function writePlanEventOnce<T extends "plan.log_appended" | "plan.decision_recorded">(
   db: Db,
   input: PlanWriter & { ref: string; eventId: string },
@@ -630,7 +535,6 @@ async function writePlanEventOnce<T extends "plan.log_appended" | "plan.decision
   );
 }
 
-/** The claim on `row` if usable at `now`; `holder` is the claiming Session's row. */
 export function usableClaim(
   row: Pick<Task, "claimedBySessionId" | "claimedAt" | "leaseExpiresAt">,
   holder: SessionLiveness | null,
@@ -645,7 +549,6 @@ export function usableClaim(
   };
 }
 
-/** Tasks with their claim holder's liveness columns, for `usableClaim`. */
 export function selectTaskViews(tx: Db | Transaction) {
   return tx
     .select({
@@ -669,7 +572,6 @@ export function toTaskView(row: TaskViewRow, now: Date): TaskView {
   return { task: row.task, planNumber: row.planNumber, claim: usableClaim(row.task, holder, now) };
 }
 
-/** One Task as a `TaskView` at `now`, read in the caller's transaction. */
 export async function loadTaskView(
   tx: Db | Transaction,
   taskId: string,
@@ -680,10 +582,6 @@ export async function loadTaskView(
   return toTaskView(row, now);
 }
 
-/**
- * The PLAN-N numbers of the given Plans of a Project, by Plan UUID (for the
- * `attachedPlanKey` of Session DTOs). A Plan's number never changes.
- */
 export async function planNumbers(
   tx: Db | Transaction,
   projectId: string,
@@ -708,11 +606,6 @@ export type AddTaskOutcome =
   | SessionForbidden
   | SessionEnded;
 
-/**
- * Adds a `todo` Task at the end of a Plan that is not done or abandoned, under
- * the caller's UUID. A retry of the same addition returns the Task as it is
- * now (`replay`), even if the Plan has closed since, and writes no Event.
- */
 export async function addTask(
   db: Db,
   input: PlanWriter & { ref: string; taskId: string; title: string },
@@ -785,11 +678,6 @@ export async function addTask(
   );
 }
 
-/**
- * A page of a Plan's Tasks by position, then UUID, with claims judged at one
- * database time. `after` continues after the previous page's last Task.
- * Undefined when `ref` names no Plan of the Project.
- */
 export async function listPlanTasks(
   db: Db,
   input: ListPlanTasksInput,
@@ -805,7 +693,6 @@ export interface ListPlanTasksInput {
   after?: { position: number; id: string };
 }
 
-/** `listPlanTasks` inside the caller's read transaction, judging claims at its `now`. */
 export async function readPlanTasks(
   { tx, now }: CoordinationContext,
   input: ListPlanTasksInput,

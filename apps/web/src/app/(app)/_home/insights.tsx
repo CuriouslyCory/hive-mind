@@ -16,11 +16,6 @@ import {
 } from "./format";
 import { HomeCard, When } from "./sections";
 
-// The home view's history and context: Throughput, Agents, Activity,
-// Decisions and Hot paths. The list views do not render them.
-
-// --- Throughput -----------------------------------------------------------------
-
 function Stat({
   label,
   stat,
@@ -43,7 +38,6 @@ function Stat({
         {delta ? (
           <>
             {delta.text}
-            {/* The colour says which way is good; so does this, in words. */}
             {delta.tone === "flat" ? null : (
               <span className="home-sr-only">
                 {delta.tone === "good" ? " (better)" : " (worse)"}
@@ -149,8 +143,6 @@ export function Throughput({ dashboard }: { dashboard: HomeDashboard }) {
   );
 }
 
-// --- Agents -----------------------------------------------------------------------
-
 export function Agents({ dashboard }: { dashboard: HomeDashboard }) {
   const { agents } = dashboard.analytics;
   const { range } = dashboard.params;
@@ -218,8 +210,6 @@ export function Agents({ dashboard }: { dashboard: HomeDashboard }) {
   );
 }
 
-// --- Activity ------------------------------------------------------------------------
-
 export function Activity({ dashboard }: { dashboard: HomeDashboard }) {
   const { events, selected, asOf } = dashboard;
   return (
@@ -276,8 +266,6 @@ export function Activity({ dashboard }: { dashboard: HomeDashboard }) {
   );
 }
 
-// --- Decisions -----------------------------------------------------------------------
-
 export function Decisions({ dashboard }: { dashboard: HomeDashboard }) {
   const { decisions, selected, asOf } = dashboard;
   return (
@@ -310,8 +298,6 @@ export function Decisions({ dashboard }: { dashboard: HomeDashboard }) {
     </HomeCard>
   );
 }
-
-// --- Hot paths ----------------------------------------------------------------------
 
 export function HotPaths({ dashboard }: { dashboard: HomeDashboard }) {
   const { hotPaths } = dashboard.analytics;

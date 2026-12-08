@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { findComments, isDirective, isScanned } from "../src/scan.ts";
+
+const texts = (path: string, source: string) =>
+  findComments(path, source).map((c) => c.text.trim());
+
+describe("findComments", () => {
+  it("finds line and block comments in TypeScript but not comment-like strings", () => {
+    const source = [
+      "// first",
+      'const url = "http://example.com"; // trailing',
+      "const re = /\\/\\/ not a comment/;",
+      "const t = `/* not a comment */`;",
+      "/** doc */",
+      "export const x = 1;",
+    ].join("\n");
+    expect(texts("a.ts", source)).toEqual(["first", "trailing", "* doc"]);
+  });
+
+  it("reports one-indexed start and end lines", () => {
+    const [comment] = findComments("a.ts", "\n/*\n a\n*/\nconst x = 1;\n");
+    expect(comment).toMatchObject({ line: 2, endLine: 4, kind: "block" });
+  });
+
+  it("finds JSX comments in tsx", () => {
+    const source = "export const A = () => (\n  <div>\n    {/* hidden */}\n  </div>\n);\n";
+    expect(texts("a.tsx", source)).toEqual(["hidden"]);
+  });
+
+  it("finds CSS comments outside strings", () => {
+    const source = '/* a */\n.x { content: "/* b */"; }\n.y { color: red; /* c */ }\n';
+    expect(texts("a.css", source)).toEqual(["a", "c"]);
+  });
+
+  it("finds YAML comments but not hashes inside values", () => {
+    const source = '# top\nkey: "value # not"\nother: it\'s # yes\nurl: a#b\n';
+    expect(texts("a.yml", source)).toEqual(["top", "yes"]);
+  });
+
+  it("skips the shebang, parameter expansions and heredoc bodies in shell", () => {
+    const source = [
+      "#!/bin/sh",
+      "# real",
+      `echo "$\{#list} $#" # trailing`,
+      "cat <<'EOF'",
+      "#!/bin/sh",
+      "# inside heredoc",
+      "EOF",
+      "echo done",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "trailing"]);
+  });
+
+  it("marks directives", () => {
+    const comments = findComments(
+      "a.ts",
+      "// biome-ignore lint/x: y\n// @ts-expect-error z\n// plain\n",
+    );
+    expect(comments.map((c) => c.directive)).toEqual([true, true, false]);
+  });
+
+  it("treats the version tag after a pinned GitHub Action as a directive", () => {
+    const source = "- uses: actions/checkout@3d3c42e # v7.0.1\n# v7.0.1 is pinned\n";
+    expect(findComments("a.yml", source).map((c) => c.directive)).toEqual([true, false]);
+  });
+});
+
+describe("isDirective", () => {
+  it("accepts tool directives and rejects prose", () => {
+    expect(isDirective('/ <reference types="vite/client" />')).toBe(true);
+    expect(isDirective("* @jsxImportSource react ")).toBe(true);
+    expect(isDirective(" webpackIgnore: true ")).toBe(true);
+    expect(isDirective(" uses @ts-expect-error below")).toBe(false);
+  });
+});
+
+describe("isScanned", () => {
+  it("covers source, styles, YAML and shell, not docs or data", () => {
+    expect(["a.ts", "b.tsx", "c.mjs", "d.css", "e.yml", "f.yaml", "g.sh"].every(isScanned)).toBe(
+      true,
+    );
+    expect(["a.md", "b.json", "c.sql", ".gitignore"].some(isScanned)).toBe(false);
+  });
+});

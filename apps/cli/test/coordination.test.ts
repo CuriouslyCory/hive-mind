@@ -44,7 +44,6 @@ function git(cwd: string, ...args: string[]): void {
 
 let api: FakeBackend;
 let project: FakeProject;
-/** A committed git repository bound to `project`, with a nested directory. */
 let work: string;
 let nested: string;
 let counter = 0;
@@ -82,14 +81,12 @@ function run(argv: string[], options: RunOptions = {}) {
   });
 }
 
-/** A value inside parsed JSON, by dotted path (`session.id`, `items.0.id`). */
 function at<T = string>(value: unknown, path: string): T {
   let current = value;
   for (const key of path.split(".")) current = (current as Record<string, unknown>)[key];
   return current as T;
 }
 
-/** Runs with --json; checks one envelope line whose exit code agrees, and returns it. */
 async function json(argv: string[], options: RunOptions = {}) {
   const result = await run([...argv, "--json"], options);
   const lines = result.stdout.split("\n");
@@ -173,7 +170,6 @@ describe("plan", () => {
     const id = [...api.coordination.plans.keys()][0] as string;
     expect(human.stderr).toContain(`hivemind plan show ${id}`);
     expect(human.stderr).toContain(`--id ${id}`);
-    // Exactly one create was sent: nothing is retried.
     expect(coordinationRequests().filter((request) => request.method === "POST")).toHaveLength(1);
 
     const machine = await json(["plan", "create", "--title", "Lost again"], { fetch: lost });
@@ -186,13 +182,11 @@ describe("plan", () => {
   });
 
   it("treats a 5xx after the commit as uncertain for every create, and a 4xx as definitive", async () => {
-    /** The request reaches the server and commits; the answer is replaced. */
     const committedThen =
       (answer: () => Response) => async (input: URL | Request | string, init?: RequestInit) => {
         await globalThis.fetch(input, init);
         return answer();
       };
-    // A Vercel function timeout (text body) and a failed output check (oRPC JSON).
     const gatewayTimeout = committedThen(
       () => new Response("FUNCTION_INVOCATION_TIMEOUT", { status: 504 }),
     );
@@ -217,7 +211,6 @@ describe("plan", () => {
         const id = /created anyway with id ([0-9a-f-]{36})\./.exec(failed.stderr)?.[1];
         expect(id, `${argv.join(" ")}: ${failed.stderr}`).toBeDefined();
         expect(failed.stderr).toContain(`--id ${id}`);
-        // The record was committed: the named id replays it.
         const retried = await json([...argv, "--id", id as string]);
         expect(retried.data, argv.join(" ")).toMatchObject({ created: false });
       }
@@ -229,7 +222,6 @@ describe("plan", () => {
     expect(human.code).toBe(1);
     expect(human.stderr).toMatch(/Check with 'hivemind plan show [0-9a-f-]{36}' before retrying/);
 
-    // A documented 4xx means nothing was created: no recovery hint.
     const planId = [...api.coordination.plans.keys()][0] as string;
     const conflict = await json(["plan", "create", "--title", "Other", "--id", planId]);
     expect(conflict.code).toBe(2);
@@ -274,7 +266,6 @@ describe("plan", () => {
 describe("plan decide", () => {
   it("matches the golden envelope, sends the trimmed text and shows it in plan log", async () => {
     const { planKey } = await activePlanWithTask();
-    // The golden decision was recorded with a Project key.
     const key = await json(["key", "create", "--name", "agent"]);
     const asKey = {
       env: { PATH: process.env.PATH, HOME: scratch, HIVEMIND_TOKEN: at(key.data, "secret") },
@@ -366,7 +357,6 @@ describe("plan decide", () => {
     );
     expect(coordinationRequests()).toHaveLength(before);
 
-    // 500 characters after trimming is the limit, not over it.
     const longest = await json(["plan", "decide", planKey, ` ${"x".repeat(500)} `]);
     expect(longest.data).toMatchObject({ created: true });
     expect((await json(["plan", "decide", "PLAN-99", "Retry"])).code).toBe(4);
@@ -650,7 +640,6 @@ describe("session", () => {
   it("pages older Session Events with session log, which session show points to", async () => {
     const id = await startSession();
     const as = withSession(id);
-    // Attributed writes are Session Events too.
     for (const title of ["One", "Two"]) await json(["plan", "create", "--title", title], as);
     const all = await json(["session", "log", id, "--limit", "100"]);
     const total = at<unknown[]>(all.data, "items").length;
@@ -663,7 +652,6 @@ describe("session", () => {
       `More: hivemind session log --session ${id} --cursor ${cursor}`,
     );
 
-    // The Session comes from HIVEMIND_SESSION here, and pages follow nextCursor to the end.
     const first = await json(["session", "log", "--limit", "1"], as);
     expect(first.data).toMatchObject({ nextCursor: cursor });
     const seen = [at<number>(first.data, "items.0.seq")];
@@ -677,7 +665,6 @@ describe("session", () => {
     expect(new Set(seen).size).toBe(total);
     expect(seen).toEqual([...seen].sort((a, b) => b - a));
 
-    // Human Event lines name the actor as a Session (CONTEXT.md naming).
     expect((await run(["session", "log", id])).stdout).toContain(`  Session ${id}`);
     expect((await json(["session", "log", id, "--cursor", "not a cursor!"])).code).toBe(1);
     expect((await json(["session", "log", id, "--session", id])).code).toBe(1);
@@ -687,8 +674,6 @@ describe("session", () => {
     const id = await startSession();
     const as = withSession(id);
     for (const title of ["One", "Two"]) await json(["plan", "create", "--title", title], as);
-    // The middle Event as a server after a rollback returns one a newer
-    // deployment wrote: its type and payload withheld (ADR-0015, issue #15).
     const stored = api.coordination.events.find((event) => event.type === "plan.created");
     if (!stored) throw new Error("Expected the first plan.created Event.");
     Object.assign(stored, { projectId: project.id, type: UNAVAILABLE_EVENT_TYPE, payload: {} });
@@ -731,7 +716,6 @@ describe("scope", () => {
     const added = await json(["scope", "add", "packages/db/**"], withSession(mine));
     expect(added.data).toMatchObject({ created: true, scope: { value: "packages/db/**" } });
     await json(["scope", "add", "packages/db/**"], withSession(other));
-    // A leading dash is a pattern after `--`, not an option.
     const dashed = await harness.run(
       ["scope", "add", "--server", api.origin, "--json", "--", "-weird/*.ts"],
       { cwd: nested, ...withSession(mine) },
@@ -765,7 +749,6 @@ describe("scope", () => {
   it("continues scope check from --cursor", async () => {
     const mine = await startSession("mine");
     await json(["scope", "add", "src/**"], withSession(mine));
-    // Stand-in for a check that stopped after 20 pages: the server's cursor resumes it.
     const resumed = await json(["scope", "check", "--cursor", "o0"], withSession(mine));
     expect(resumed.data).toMatchObject({ sessionId: mine, nextCursor: null, complete: true });
     expect(coordinationRequests().at(-1)?.url).toContain("cursor=o0");
@@ -913,7 +896,6 @@ describe("session heartbeat", () => {
   it("counts paths it cannot send and names the 1,024-path cap", async () => {
     const { as } = await heartbeatSetup();
     writeFileSync(join(work, "ok.txt"), "x");
-    // Over 256 bytes as a repository path, though each name fits the filesystem.
     mkdirSync(join(work, "d".repeat(200)));
     writeFileSync(join(work, "d".repeat(200), "f".repeat(100)), "x");
     const result = await json(["session", "heartbeat"], as);
@@ -970,7 +952,6 @@ describe("session heartbeat", () => {
     });
     expect(failed.stderr).toContain(`--collection-id ${collectionId}`);
     expect(failed.stderr).toContain("leases renewed");
-    // The next heartbeat would make the lost coverage permanent: resume first.
     expect(failed.stderr).toContain("before the next heartbeat");
     expect(failed.stderr).toContain("incomplete until it ends");
     expect(failed.stderr).not.toContain("wait for the next heartbeat");
@@ -996,7 +977,6 @@ describe("session heartbeat", () => {
     );
     expect(statusClash.code).toBe(1);
 
-    // A newer heartbeat replaced it: resuming the old one is CONFLICT.
     await json(["session", "heartbeat"], as);
     const stale = await json(["session", "heartbeat", "--collection-id", collectionId], as);
     expect(stale.code).toBe(2);

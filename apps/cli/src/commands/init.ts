@@ -20,26 +20,8 @@ import {
 } from "../errors.ts";
 import { bindingDirFor } from "../project-resolution.ts";
 
-/**
- * `init`: bind the current repository to a Project by writing
- * `{ "version": 1, "projectId": "<uuid>" }` to `.hivemind.json`.
- *
- * Where: the top of the current git worktree (the nearest directory with a
- * `.git` entry, so a linked worktree gets its own file), or the current
- * directory outside git. Discovery (`findProjectConfig`) stops at the same
- * boundary, so whatever `init` writes is what later commands find from any
- * nested directory.
- *
- * Order matters for partial failure: the existing binding is read before any
- * remote call, so a conflict is reported without creating anything; the
- * remote Project is created (or reused) before the local write; if that write
- * fails, the error names the Project id so `init --project <id>` finishes the
- * job. The remote Project is never deleted.
- */
-
 export interface InitData {
   project: ApiProject;
-  /** True only when this run created the Project on the server. */
   created: boolean;
   config: { path: string; status: ConfigWriteResult["status"] };
 }
@@ -47,11 +29,6 @@ export interface InitData {
 const GIT_TIMEOUT_MS = 5_000;
 const LIST_LIMIT = 100;
 
-/**
- * `git remote get-url origin` in `dir`, used as data only: it is sent as the
- * Project's repo URL when it passes the contract's check (no credentials,
- * supported scheme). Never printed, since a remote URL can embed a token.
- */
 export function gitOriginUrl(dir: string, env: CommandContext["env"]): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
@@ -192,7 +169,6 @@ async function resolveProject(
         hint: `It can only link its own Project: hivemind init --project ${principal.projectId}`,
       });
     }
-    // The key's own Project is the only valid choice; another id is 404 (exit 4) from the server.
     return {
       project: await api.getProject(options.project ?? principal.projectId),
       created: false,
@@ -207,8 +183,6 @@ async function resolveProject(
 
   const organizationId = options.org ?? (await chooseOrganization(context, api));
   if (existing !== null && !options.replace) {
-    // Refuse before creating anything if the result could not be the bound
-    // Project. Creating with the same org and slug reuses it, so that is fine.
     let bound: ApiProject | null = null;
     try {
       bound = await api.getProject(existing);
@@ -233,8 +207,6 @@ async function resolveProject(
       );
     }
   }
-  // Create-or-reuse is idempotent on the server (same org, slug and data), so
-  // a rerun after a failure here is safe. It is still not retried automatically.
   let result: Awaited<ReturnType<HivemindApi["createProject"]>>;
   try {
     result = await api.createProject({
@@ -307,8 +279,6 @@ export const init: CommandDefinition = {
     const options = readOptions(context);
     const dir = await bindingDirFor({ cwd: context.cwd });
 
-    // Read the current binding first: an unreadable file stops the command
-    // before anything is created (unless it is being replaced).
     let existing: string | null = null;
     try {
       const current = await readConfigFile(join(dir, CONFIG_FILENAME));

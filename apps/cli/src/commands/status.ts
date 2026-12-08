@@ -13,13 +13,6 @@ import {
   taskLine,
 } from "./coordination.ts";
 
-/**
- * `status`: one bounded overview of the Project from the server, computed at
- * one database time. A Session is selected only by `--session` or
- * HIVEMIND_SESSION; without one `myClaims` is empty and no live Session is
- * picked on the caller's behalf. `--brief` changes the human format only.
- */
-
 function more(complete: boolean, where: string): string[] {
   return complete ? [] : [`  (more: ${where})`];
 }

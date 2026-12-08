@@ -4,11 +4,8 @@ import { hivemindTokenSet, revokeLoginToken } from "./shared.ts";
 
 export interface LogoutData {
   origin: string;
-  /** A stored login existed for this server and every local copy was removed. */
   removed: boolean;
-  /** The server revoked the token (or already considered it invalid). Null when there was nothing to revoke. */
   revoked: boolean | null;
-  /** HIVEMIND_TOKEN is set; logout never touches it, so commands keep using it. */
   hivemindTokenSet: boolean;
 }
 
@@ -35,7 +32,6 @@ export const logout: CommandDefinition = {
   async run(context) {
     const { origin } = context.origin();
     const tokenSet = hivemindTokenSet(context.env);
-    // Local first: whatever happens on the network, this machine stops using the login.
     const removal = await context.credentials().remove(origin);
     for (const warning of removal.warnings) context.report.warn(warning);
 
@@ -59,8 +55,6 @@ export const logout: CommandDefinition = {
       revoked = true;
       human.push(`Logged out of ${origin}: the login was revoked and deleted.`);
     } else if (removal.removed) {
-      // The index pointed at an OS-store copy that was missing or unreadable.
-      // (Without a terminal, `remove` refuses instead of getting here.)
       throw new CliError(
         CLI_ERROR_CODES.revocationFailed,
         `Deleted the reference to the stored login for ${origin}, but could not read it to revoke it.`,

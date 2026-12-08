@@ -14,12 +14,6 @@ import { HomeView } from "../src/app/(app)/_home/home-view";
 import type { HomeDashboard, HomeParams } from "../src/server/dashboard/home-types";
 import { AS_OF, homeDashboard, PROJECT_A, PROJECT_B } from "./support/home-dashboard";
 
-// The signed-in home page's server components, rendered from a hand-written
-// `HomeDashboard` (./support/home-dashboard.ts): links built with
-// `homeHref`, empty states, attribution, the list views and the analytics.
-
-// The filter, the tabs and the freshness line use the App Router, which is
-// not mounted here.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
 }));
@@ -32,7 +26,6 @@ function page(params: Partial<HomeParams> = {}, overrides: Partial<HomeDashboard
   return render(homeDashboard(params, overrides));
 }
 
-/** The visible text of `html`, with tags dropped and entities decoded. */
 function text(html: string): string {
   return html
     .replace(/<[^>]+>/g, "")
@@ -43,7 +36,6 @@ function text(html: string): string {
     .replaceAll("&gt;", ">");
 }
 
-/** The opening `<a>` tags of `html`, as attribute maps. */
 function links(html: string): Array<Record<string, string>> {
   return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((match) => {
     const attributes: Record<string, string> = { text: text(match[2] ?? "") };
@@ -155,10 +147,8 @@ describe("the home view", () => {
   it("shows Throughput deltas, colored by whether they are good, and a dash for a null median", () => {
     expect(html).toMatch(/home-delta-good[^"]*">\+15% vs previous 7 days/);
     expect(html).toMatch(/home-delta-bad[^"]*">-25% vs previous 7 days/);
-    // Not by colour alone.
     expect(text(html)).toContain("+15% vs previous 7 days (better)");
     expect(text(html)).toContain("-25% vs previous 7 days (worse)");
-    // Plans finished had no previous value to compare with.
     expect(text(html)).toContain("No comparison with the previous 7 days");
     expect(html).toMatch(/<dd class="home-stat-value">—<\/dd>/);
     expect(html).toContain('role="img" aria-label="23 Tasks done, last 7 days.');
@@ -169,7 +159,6 @@ describe("the home view", () => {
       const opening = new RegExp(`<div role="tabpanel" id="${panel}" aria-labelledby="([^"]+)">`);
       const labelledBy = opening.exec(html)?.[1];
       expect(labelledBy, panel).toBeDefined();
-      // Labelled by the selected tab, and controlled by every tab of its list.
       expect(html).toMatch(
         new RegExp(`id="${labelledBy}" aria-selected="true" aria-controls="${panel}"`),
       );
@@ -245,7 +234,6 @@ describe("the list views", () => {
     expect(html).toMatch(/<h1[^>]*>Sessions<\/h1>/);
     expect(html).toContain('data-testid="home-sessions"');
     expect(html).not.toContain('data-testid="home-plans"');
-    // The count is the Active tab's, so the line names the tab.
     expect(text(html)).toContain("3 active Sessions in all Projects.");
     expect(html).not.toContain("Active Plans: 3");
   });
@@ -295,7 +283,6 @@ describe("empty states", () => {
     expect(shown).toContain("No decisions recorded here yet.");
     expect(html).not.toContain("home-sessions-table");
     expect(html).not.toContain("home-plans-table");
-    // With no overlapping Sessions, the Overlaps cell opens the active ones.
     expect(hrefOf(html, /^Overlaps: /)).toBe("/?view=sessions");
     expect(shown).not.toContain("Overlapping");
   });

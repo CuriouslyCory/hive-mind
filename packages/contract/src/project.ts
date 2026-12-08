@@ -13,10 +13,6 @@ export const MAX_REPO_URL_LENGTH = 2048;
 
 export const projectNameSchema = nameSchema(MAX_PROJECT_NAME_LENGTH);
 
-/**
- * Lowercase letters, digits and hyphens, without a leading or trailing hyphen:
- * a DNS label, so a slug fits in a hostname or a path segment unescaped.
- */
 export const projectSlugSchema = z
   .string()
   .min(1)
@@ -28,18 +24,8 @@ export const projectSlugSchema = z
 
 const URL_SCHEMES = new Set(["https:", "http:", "ssh:", "git:"]);
 
-// scp-like syntax that git accepts for SSH remotes: `git@github.com:owner/repo.git`.
-// The user is required, which keeps it distinct from a Windows path or `host:port`.
 const SCP_LIKE = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:(?!\/\/)\S+$/;
 
-/**
- * A git remote as the user would pass it to `git clone`: an `https://`,
- * `http://`, `ssh://` or `git://` URL with a host, or scp-like
- * `user@host:path`. A password is always rejected, and http(s)/git URLs may not
- * carry a username either, so a token pasted into a clone URL is not stored
- * and later displayed. `ssh://` keeps its username (`ssh://git@host/...`).
- * The value is stored and shown as data; nothing in hive-mind clones it.
- */
 export function isRepoUrl(value: string): boolean {
   if (/[\s\p{Cc}]/u.test(value)) return false;
   if (SCP_LIKE.test(value)) return true;
@@ -73,11 +59,6 @@ export const projectSchema = z.strictObject({
 
 export type Project = z.infer<typeof projectSchema>;
 
-/**
- * `POST /projects`. Create-or-reuse by (organizationId, slug): equivalent data
- * returns the existing Project with `created: false`; a different name or repo
- * URL for an existing slug is CONFLICT.
- */
 export const createProjectInputSchema = z.strictObject({
   organizationId: idSchema,
   name: projectNameSchema,
@@ -94,7 +75,6 @@ export const createProjectOutputSchema = z.strictObject({
 
 export type CreateProjectOutput = z.infer<typeof createProjectOutputSchema>;
 
-/** `GET /projects`: Projects the caller can access, optionally in one Organization. */
 export const listProjectsInputSchema = z.strictObject({
   organizationId: idSchema.optional(),
   ...paginationInputShape,
@@ -106,7 +86,6 @@ export const projectPageSchema = pageSchema(projectSchema);
 
 export type ProjectPage = z.infer<typeof projectPageSchema>;
 
-/** `GET /projects/{id}`. */
 export const getProjectInputSchema = z.strictObject({
   id: idSchema,
 });

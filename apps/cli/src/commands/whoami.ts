@@ -4,13 +4,6 @@ import { isCliError } from "../errors.ts";
 import { findProjectConfig } from "../project-resolution.ts";
 import { STORE_DESCRIPTIONS } from "./shared.ts";
 
-/**
- * `whoami --json` data is the `/me` principal exactly as the server sends it,
- * pinned by the contract fixtures `cli.whoami.*.json` and the native smoke
- * test. A script tells the two identities apart by `kind` ("user" or
- * "projectKey"). The server, credential source and bound Project are shown in
- * human output only, so the JSON stays the versioned principal shape.
- */
 export type WhoamiData = ApiPrincipal;
 
 export const whoami: CommandDefinition = {
@@ -34,7 +27,6 @@ export const whoami: CommandDefinition = {
       const found = await findProjectConfig({ cwd: context.cwd });
       if (found) binding = { projectId: found.config.projectId, path: found.path };
     } catch (error) {
-      // An unreadable binding does not change who you are; say so and go on.
       if (!isCliError(error)) throw error;
       context.report.warn(`Ignoring the Project binding: ${error.message}`);
     }

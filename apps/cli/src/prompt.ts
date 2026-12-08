@@ -2,19 +2,12 @@ import { createInterface } from "node:readline/promises";
 import { CLI_ERROR_CODES, CliError, usageError } from "./errors.ts";
 import { escapeTerminal, type OutputStream } from "./output.ts";
 
-/**
- * Interactive questions, on stderr so stdout stays clean for `--json`.
- * Without an interactive terminal every method throws a USAGE_ERROR naming
- * the flag to pass instead: a non-TTY run never waits for input.
- */
-
 export interface Choice<T> {
   label: string;
   value: T;
 }
 
 export interface PromptOptions {
-  /** Shown when there is no terminal, e.g. "Pass --org <id>." */
   nonInteractiveHint: string;
 }
 

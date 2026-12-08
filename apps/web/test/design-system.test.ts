@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-// Component modules are imported directly: the index also re-exports
-// fonts.ts, whose next/font calls only work inside a Next build.
 import { Alert } from "../src/design-system/alert";
 import { Badge } from "../src/design-system/badge";
 import { type ButtonProps, Button as OverloadedButton } from "../src/design-system/button";
@@ -15,14 +13,12 @@ import { Logo, LogoLockup } from "../src/design-system/logo";
 import { Switch, switchToggle } from "../src/design-system/switch";
 import { Tabs, tabElementId, tabIndexForKey, tabKeyAction } from "../src/design-system/tabs";
 
-// createElement only sees the last overload of Button; JSX callers get both.
 const Button = OverloadedButton as (props: ButtonProps) => ReactElement;
 
 function render(element: ReactElement): string {
   return renderToStaticMarkup(element);
 }
 
-/** Parses the markup into a DOM-less list of opening tags with their attributes. */
 function tags(html: string, name: string): Array<Record<string, string>> {
   const pattern = new RegExp(`<${name}\\b([^>]*)>`, "g");
   return [...html.matchAll(pattern)].map((match) => {
@@ -261,7 +257,6 @@ describe("Tabs", () => {
     expect(html).toContain(
       'Sessions<span class="hm-sr-only">, </span><span class="hm-tab-count">4</span>',
     );
-    // No separator without a count.
     expect(html).toContain("Activity</button>");
   });
 
@@ -270,7 +265,6 @@ describe("Tabs", () => {
     expect(tabKeyAction("End", 0, 3, "automatic")).toEqual({ focus: 2, select: true });
     expect(tabKeyAction("ArrowRight", 0, 3, "manual")).toEqual({ focus: 1, select: false });
     expect(tabKeyAction("Home", 2, 3, "manual")).toEqual({ focus: 0, select: false });
-    // Enter and Space are the buttons' own click, which selects.
     expect(tabKeyAction("Enter", 1, 3, "manual")).toBeNull();
     expect(tabKeyAction(" ", 1, 3, "manual")).toBeNull();
   });
@@ -440,7 +434,6 @@ describe("Icon and Hexagon", () => {
       [...render(createElement(Icon, { name })).matchAll(/points="([^"]+)"/g)].map(
         (match) => match[1],
       );
-    // HEX_OUTLINE (hex, hive, settings), HEX_FRAME (info, alert) and hive's filled centre.
     expect(pointsOf("hex")).toEqual([hexagonPoints(12, 12, 9)]);
     expect(pointsOf("info")).toEqual([hexagonPoints(12, 12, 9.5)]);
     expect(pointsOf("hive")).toEqual([hexagonPoints(12, 12, 9), hexagonPoints(12, 12, 3.5)]);
@@ -496,7 +489,6 @@ describe("theme tokens", () => {
     readFileSync(new URL(`../src/design-system/${file}`, import.meta.url), "utf8");
   const tokens = read("tokens.css");
 
-  /** The custom properties declared in the first block whose selector list starts with `selector`. */
   function block(selector: string): Map<string, string> {
     const start = tokens.indexOf(`${selector}`);
     const open = tokens.indexOf("{", start);
@@ -536,7 +528,6 @@ describe("theme tokens", () => {
     const hive = block(".hm-card-hive {");
     const themes = { light, dark };
 
-    /** A token's value inside a hive card on `theme`, with var() references resolved. */
     function resolve(name: string, theme: Map<string, string>): string {
       const value = hive.get(name) ?? theme.get(name);
       if (value === undefined) throw new Error(`${name} is not declared`);
@@ -591,29 +582,28 @@ describe("theme tokens", () => {
       expect(hive.get("--focus")).toBe(hive.get("--hive"));
     });
 
-    // [foreground, background, minimum]: text 4.5:1, borders and the focus ring 3:1.
     const pairs: Array<[string, string, number]> = [
-      ["--ink", "--surface-hive", 4.5], // card text, outline and quiet buttons, inputs
-      ["--ink-muted", "--surface-hive", 4.5], // muted text, unselected tabs, help text
-      ["--ink-faint", "--surface-hive", 4.5], // placeholders
-      ["--honey", "--surface-hive", 4.5], // the hive card eyebrow
-      ["--danger", "--surface-hive", 4.5], // danger button text, error help
-      ["--on-hive", "--hive", 4.5], // primary button
+      ["--ink", "--surface-hive", 4.5],
+      ["--ink-muted", "--surface-hive", 4.5],
+      ["--ink-faint", "--surface-hive", 4.5],
+      ["--honey", "--surface-hive", 4.5],
+      ["--danger", "--surface-hive", 4.5],
+      ["--on-hive", "--hive", 4.5],
       ["--on-hive", "--hm-btn-primary-hover", 4.5],
-      ["--on-honey", "--honey", 4.5], // honey button
+      ["--on-honey", "--honey", 4.5],
       ["--on-honey", "--honey-deep", 4.5],
-      ["--ink", "--hive-tint", 4.5], // hovered buttons and tabs, neutral badge, info alert
-      ["--info", "--hive-tint", 4.5], // info badge
-      ["--honey-ink", "--honey-tint", 4.5], // honey badge, tab count
-      ["--ink", "--honey-tint", 4.5], // warning alert
+      ["--ink", "--hive-tint", 4.5],
+      ["--info", "--hive-tint", 4.5],
+      ["--honey-ink", "--honey-tint", 4.5],
+      ["--ink", "--honey-tint", 4.5],
       ["--ink", "--success-tint", 4.5],
       ["--ink", "--danger-tint", 4.5],
-      ["--danger", "--danger-tint", 4.5], // hovered danger button
-      ["--ink", "--surface-sunken", 4.5], // hm-code
-      ["--line-strong", "--surface-hive", 3], // outline button, input, switch track and thumb
-      ["--focus", "--surface-hive", 3], // the focus ring
-      ["--honey-ink", "--surface-hive", 3], // a focused input's border
-      ["--hive", "--surface-hive", 3], // a checked switch's track
+      ["--danger", "--danger-tint", 4.5],
+      ["--ink", "--surface-sunken", 4.5],
+      ["--line-strong", "--surface-hive", 3],
+      ["--focus", "--surface-hive", 3],
+      ["--honey-ink", "--surface-hive", 3],
+      ["--hive", "--surface-hive", 3],
     ];
 
     for (const [themeName, theme] of Object.entries(themes)) {

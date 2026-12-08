@@ -1,23 +1,3 @@
-// Native smoke test for one release archive. Each runner in
-// .github/workflows/cli-native.yml builds its own target, packs it with
-// release-assets.ts, then runs this against that archive, so what is tested is
-// exactly what ships.
-//
-//   node scripts/smoke.ts --archive <hivemind-<version>-<os>-<arch>.tar.gz>
-//                         --probe <compiled test/native/probe.ts>
-//                         [--commit <sha>] [--secret-service]
-//
-// --commit          Commit the binary must report (default: "unknown").
-// --secret-service  A Secret Service is running on DBUS_SESSION_BUS_ADDRESS
-//                   (Linux CI starts gnome-keyring under dbus-run-session), so
-//                   the libsecret roundtrip must pass.
-//
-// The script itself runs on Node, but the binaries run with no Node or Bun
-// reachable: PATH is a fresh directory holding only `secret-tool` (Linux),
-// HOME and the config dir are empty temp directories, the working directory is
-// outside the repository and holds a hostile .env and bunfig.toml, and nothing
-// else from this process's environment is passed on.
-
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
@@ -84,7 +64,6 @@ function describe(result: Result): string {
   return `${exit}; stdout=${JSON.stringify(result.stdout.slice(0, 2000))} stderr=${JSON.stringify(result.stderr.slice(0, 2000))}`;
 }
 
-/** The single JSON object a `--json` command printed, or an error if stdout is anything else. */
 function oneJsonObject(stdout: string): Record<string, unknown> {
   const lines = stdout.split("\n").filter((line) => line.trim() !== "");
   if (lines.length !== 1) throw new Error(`expected one JSON line on stdout, got ${lines.length}`);
@@ -99,7 +78,6 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-/** A stand-in API: GET /api/v1/me answers the golden v1 fixture for one bearer token. */
 function startApi(token: string): Promise<{ server: Server; origin: string; seen: string[] }> {
   const me = readFileSync(join(FIXTURES, "me.user.json"), "utf8");
   const seen: string[] = [];
@@ -137,7 +115,6 @@ function startApi(token: string): Promise<{ server: Server; origin: string; seen
   });
 }
 
-/** First match for `command` on this process's PATH. */
 function which(command: string): string | undefined {
   for (const dir of (process.env.PATH ?? "").split(delimiter)) {
     const candidate = join(dir, command);
@@ -146,7 +123,6 @@ function which(command: string): string | undefined {
   return undefined;
 }
 
-/** The Keychain addon this Darwin target must embed, from the build's node_modules. */
 function darwinAddon(target: Target): Buffer | undefined {
   const { os, arch } = targetParts(target);
   if (os !== "darwin") return undefined;
@@ -185,13 +161,10 @@ export async function smoke(options: SmokeOptions): Promise<boolean> {
   for (const dir of [bin, pathDir, home, cwd]) mkdirSync(dir, { recursive: true });
   const binary = join(bin, BINARY_NAME);
 
-  // A hostile working directory: a compiled binary that loaded these would
-  // talk to the wrong server or run the preload.
   writeFileSync(join(cwd, ".env"), "HIVEMIND_URL=http://127.0.0.1:9\nHIVEMIND_TOKEN=from-dotenv\n");
   writeFileSync(join(cwd, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
   writeFileSync(join(cwd, "preload.ts"), 'process.stderr.write("PRELOAD RAN\\n");\n');
 
-  // Only secret-tool is reachable; `node` and `bun` are not.
   const secretTool = os === "linux" ? which("secret-tool") : undefined;
   if (secretTool) symlinkSync(secretTool, join(pathDir, "secret-tool"));
   const baseEnv: NodeJS.ProcessEnv = {
@@ -224,8 +197,6 @@ export async function smoke(options: SmokeOptions): Promise<boolean> {
     });
 
     if (os === "darwin") {
-      // An invalid signature still runs on Intel, so check it explicitly. The
-      // archived binary is what ships; see signAdHoc in build.ts.
       await check("binary has a valid code signature", () => {
         const result = spawnSync(
           "/usr/bin/codesign",
@@ -261,8 +232,6 @@ export async function smoke(options: SmokeOptions): Promise<boolean> {
       );
     });
 
-    // JSON output and exit mapping through the real client and transport:
-    // HIVEMIND_URL and HIVEMIND_TOKEN select the stand-in API, not the .env.
     const apiEnv = { ...baseEnv, HIVEMIND_URL: api.origin };
     await check("whoami --json (success, exit 0)", async () => {
       const result = await runAsync(binary, ["whoami", "--json"], {
@@ -329,11 +298,6 @@ export async function smoke(options: SmokeOptions): Promise<boolean> {
     });
 
     if (os === "darwin") {
-      // Same user, real login keychain (so the real HOME). The probe uses a
-      // unique service name and deletes its item. It also checks that the
-      // addon was loaded from an exact 0600 copy in the private 0700
-      // ~/Library/Caches/hivemind/native, and that Bun extracted nothing into
-      // TMPDIR (see src/credentials/keychain-binding.ts).
       const keychainEnv = { ...baseEnv, HOME: process.env.HOME ?? home };
       let copy: string | undefined;
       await check("credential roundtrip: keychain", async () => {
@@ -347,14 +311,10 @@ export async function smoke(options: SmokeOptions): Promise<boolean> {
         if (typeof addon?.copy === "string") copy = addon.copy;
       });
 
-      // Bun's own extraction would dlopen a same-size file owned by the user
-      // without reading it. The CLI must compare contents and replace it. Run
-      // with TMPDIR unset, where Bun would otherwise use the shared /private/tmp.
       await check("keychain replaces a tampered addon copy", async () => {
         const addon = darwinAddon(target);
         assert(copy && addon, "no addon copy from the previous roundtrip");
         writeFileSync(copy, Buffer.alloc(addon.length));
-        // spawn() leaves out variables whose value is undefined.
         const result = await runAsync(options.probe, ["roundtrip", "keychain"], {
           env: { ...keychainEnv, TMPDIR: undefined },
           cwd,
@@ -365,9 +325,6 @@ export async function smoke(options: SmokeOptions): Promise<boolean> {
     }
 
     if (os === "linux") {
-      // No session bus: secret-tool's real error must map to "unavailable",
-      // which permits the file fallback, not to "error". The message is
-      // printed so it can be compared with NO_SERVICE_PATTERNS in libsecret.ts.
       await check("libsecret without a session bus is unavailable", async () => {
         assert(secretTool, "secret-tool is not installed (apt install libsecret-tools)");
         const result = await runAsync(

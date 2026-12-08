@@ -5,7 +5,6 @@ import type { ProjectEventStreamSnapshot } from "../../lib/project-event-stream"
 import { useProjectLiveSnapshot } from "./project-live-updates";
 
 export type LiveStatusState =
-  /** No stream runs: no page has registered yet, or the Project was left. */
   | "idle"
   | "connecting"
   | "live"
@@ -15,7 +14,6 @@ export type LiveStatusState =
   | "stopped"
   | "access-lost";
 
-/** The state `LiveStatus` shows for a snapshot (null: no stream runs). */
 export function liveStatusState(snapshot: ProjectEventStreamSnapshot | null): LiveStatusState {
   if (snapshot === null) return "idle";
   switch (snapshot.status.kind) {
@@ -39,27 +37,15 @@ function SyncedAt({ at }: { at: number }) {
   return <time dateTime={date.toISOString()}>{date.toLocaleTimeString()}</time>;
 }
 
-/**
- * The freshness of the enclosing `ProjectLiveUpdates`, in words (never only
- * colour). `data-state` is for styling and tests.
- */
 export function LiveStatus() {
   return <LiveStatusView snapshot={useProjectLiveSnapshot()} />;
 }
 
-/**
- * `LiveStatus` for a given snapshot. Screen readers hear changes of state
- * politely: only the state's words are in the live region, so the time of
- * the last read, which changes with every refresh, is not announced. The
- * region renders (empty) before the first state so that the first change is
- * announced.
- */
 export function LiveStatusView({ snapshot }: { snapshot: ProjectEventStreamSnapshot | null }) {
   const state = liveStatusState(snapshot);
   const lastSyncAt = snapshot?.lastSyncAt ?? null;
 
   let words: ReactNode = null;
-  // Whether the state is qualified by when the data on screen was read.
   let showsSyncedAt = false;
   switch (state) {
     case "idle":
@@ -94,7 +80,6 @@ export function LiveStatusView({ snapshot }: { snapshot: ProjectEventStreamSnaps
   return (
     <div className="live-status" data-state={state} data-testid="live-status">
       <output aria-live="polite">{words}</output>
-      {/* "Updating" flickers with every refresh, so it is not announced. */}
       {state === "live" && snapshot?.refreshing && <span aria-hidden="true">. Updating…</span>}
       {showsSyncedAt && lastSyncAt !== null && (
         <span data-testid="live-status-synced-at">

@@ -7,7 +7,6 @@ import { cliVersion } from "../scripts/release-assets.ts";
 import { PRODUCTION_ORIGIN } from "../src/build-info.ts";
 import { json, run, shippedBinary } from "./helpers/binaries.ts";
 
-// An empty PATH proves the binary needs no Node or Bun at runtime.
 const NO_RUNTIME = { PATH: "" };
 
 describe("shipped binary (dist/hivemind)", () => {
@@ -47,8 +46,6 @@ describe("build-time secrets", () => {
     const sentinel = `hm_sentinel_${Date.now()}`;
     vi.stubEnv("HIVEMIND_TOKEN", sentinel);
     vi.stubEnv("HIVEMIND_URL", `https://${sentinel}.example`);
-    // The probe reads process.env.HIVEMIND_TOKEN and HIVEMIND_URL, so inlining
-    // would replace those reads with the sentinel.
     const binary = build({ entry: "test/native/probe.ts", outfile: join(dir, "probe") });
     expect(readFileSync(binary).includes(sentinel)).toBe(false);
     const info = json(run(binary, ["info"], { env: NO_RUNTIME }));

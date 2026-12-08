@@ -39,7 +39,6 @@ const PROJECT_ID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 const OTHER_PROJECT_ID = "2c9e8b71-5d4a-4f3e-8a1b-6c7d8e9f0a1b";
 const ABOVE_SAFE_INTEGER = (BigInt(Number.MAX_SAFE_INTEGER) + 2n).toString();
 
-/** A cursor whose decoded text is `text`, built the way the module builds one. */
 function rawCursor(text: string): string {
   return btoa(text).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
@@ -67,7 +66,6 @@ describe("feed cursors", () => {
       const cursor = encodeFeedCursor({ projectId: PROJECT_ID, ...position });
       expect(decodeFeedCursor(cursor, PROJECT_ID)).toEqual({ ok: true, position });
     }
-    // A JavaScript number would have rounded this one.
     expect(Number(ABOVE_SAFE_INTEGER).toString()).not.toBe(ABOVE_SAFE_INTEGER);
   });
 
@@ -191,7 +189,6 @@ describe("feed positions", () => {
     const shuffled = [...sorted].reverse();
     expect(shuffled.sort(compareFeedPositions)).toEqual(sorted);
     expect(compareFeedPositions({ xid: "9", seq: "2" }, { xid: "9", seq: "2" })).toBe(0);
-    // Positions a number cannot tell apart.
     const a = { xid: (2n ** 53n).toString(), seq: "1" };
     const b = { xid: (2n ** 53n + 1n).toString(), seq: "1" };
     expect(compareFeedPositions(a, b)).toBe(-1);
@@ -326,14 +323,11 @@ describe("stream bounds", () => {
 
   it("size frames and batches from the largest Event", () => {
     expect(MAX_EVENT_STREAM_FRAME_BYTES).toBeGreaterThan(MAX_EVENT_BYTES);
-    // The frame wrapper and SSE fields of a maximal Event fit in the allowance.
     const sseOverhead =
       utf8ByteLength(`id: ${"A".repeat(MAX_CURSOR_LENGTH)}\nevent: message\ndata: \n\n`) +
       utf8ByteLength(JSON.stringify({ type: "event", event: null })) -
       "null".length;
     expect(MAX_EVENT_BYTES + sseOverhead).toBeLessThanOrEqual(MAX_EVENT_STREAM_FRAME_BYTES);
-    // One maximal Event always fits a batch, and an in-flight batch plus a
-    // queued one fit the memory cap.
     expect(EVENT_STREAM_BATCH_MIN_EVENTS).toBeGreaterThanOrEqual(1);
     expect(EVENT_STREAM_BATCH_MIN_EVENTS * MAX_EVENT_STREAM_FRAME_BYTES).toBeLessThanOrEqual(
       EVENT_STREAM_BATCH_MAX_BYTES,

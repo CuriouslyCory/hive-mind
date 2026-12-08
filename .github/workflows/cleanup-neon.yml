@@ -1,14 +1,6 @@
 name: Clean up Neon preview database branch
 
-# Neon's Vercel integration creates a `preview/<git-branch>` database branch for
-# each git branch with a preview deployment, and deletes it only the next time
-# a preview is created after its git branch is gone. This deletes it as soon as
-# a same-repository PR closes (merged or not) or its git branch is deleted.
-# Setup and the one-time cleanup of older branches: docs/setup.md H2.
-
 on:
-  # Runs this workflow as it is on main, including for PRs opened before it
-  # existed. It never checks out or runs code from the PR.
   pull_request_target:
     types: [closed]
   delete:
@@ -34,8 +26,6 @@ jobs:
           NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         with:
-          # This repository's Actions logs are public, so nothing below logs a
-          # branch name, a branch id or a response body.
           script: |
             const gitBranch = context.payload.pull_request?.head.ref ?? context.payload.ref;
             if (!gitBranch || gitBranch === context.payload.repository.default_branch) {

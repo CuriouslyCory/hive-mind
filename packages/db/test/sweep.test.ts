@@ -26,9 +26,6 @@ import {
   waitForLockWaiters,
 } from "./support/lifecycle.ts";
 
-// Each test gets its own database, so the sweep's candidate scan sees only
-// that test's Projects.
-
 let testDb: TestDatabase;
 let pools: ReturnType<typeof onePools>;
 
@@ -52,7 +49,6 @@ function options(overrides: Partial<SweepOptions> = {}): SweepOptions {
   };
 }
 
-/** A Project with one stale Session holding an expired claim. */
 async function staleProject() {
   const base = await setupProject(testDb.db);
   const session = await sessionAged(testDb.db, base.project.id, base.principal, 6 * MINUTE);
@@ -63,7 +59,6 @@ async function staleProject() {
 describeDb("sweepCoordination", () => {
   it("records thresholds with effectiveAt when they were crossed, once", async () => {
     const { project, principal, task } = await setupProject(testDb.db);
-    // Delayed: the sweep runs 45 minutes after the last heartbeat.
     const session = await sessionAged(testDb.db, project.id, principal, 45 * MINUTE);
     await setClaim(testDb.db, task.id, session.id, -40 * MINUTE);
     const lease = (await taskRow(testDb.db, task.id)).leaseExpiresAt;
@@ -98,7 +93,6 @@ describeDb("sweepCoordination", () => {
     expect(swept?.at).toEqual(events[0]?.createdAt);
     expect(swept?.updatedAt).toEqual(project.updatedAt);
 
-    // A duplicate invocation finds nothing to do.
     expect(await sweepCoordination(testDb.db, options())).toMatchObject({
       projectsSwept: 0,
       claimsReleased: 0,
@@ -122,8 +116,6 @@ describeDb("sweepCoordination", () => {
         (e) => e.type === "session.status_changed" && (e.payload as { to?: string }).to === "stale",
       );
     expect(await sweepCoordination(testDb.db, options())).toMatchObject({ sessionsStale: 1 });
-    // A status change is not a heartbeat; on a stale Session it is refused,
-    // so the stored status stays stale and the next sweep has nothing to do.
     expect(
       await updateSession(testDb.db, {
         projectId: project.id,
@@ -135,7 +127,6 @@ describeDb("sweepCoordination", () => {
     expect(await sweepCoordination(testDb.db, options())).toMatchObject({ sessionsStale: 0 });
     expect(await staleEvents()).toHaveLength(1);
     expect((await sessionRow(testDb.db, session.id)).status).toBe("stale");
-    // Other metadata can still change.
     expect(
       await updateSession(testDb.db, {
         projectId: project.id,
@@ -152,7 +143,6 @@ describeDb("sweepCoordination", () => {
     for (let index = 1; index < 9; index++) {
       taskIds.push((await insertTask(testDb.db, project.id, plan.id, principal)).id);
     }
-    // Three abandoned Sessions holding three expired claims each.
     for (let index = 0; index < 3; index++) {
       const session = await sessionAged(testDb.db, project.id, principal, 31 * MINUTE);
       for (const taskId of taskIds.slice(index * 3, index * 3 + 3)) {
@@ -221,8 +211,6 @@ describeDb("sweepCoordination", () => {
       false,
     ]);
 
-    // The next invocation takes the never-swept Projects first, even though
-    // the two swept ones still have work; the busy one is skipped again.
     const second = await sweepCoordination(
       pools.db(1),
       options({ projectBatch: 3, sessionBatch: 2 }),
@@ -258,7 +246,6 @@ describeDb("sweepCoordination", () => {
     const events = await testDb.db
       .select({ type: event.type, sessionId: event.sessionId, taskId: event.taskId })
       .from(event);
-    // Exactly one stale transition per Session and one release per claim.
     expect(events.filter((e) => e.type === "session.status_changed")).toHaveLength(15);
     expect(events.filter((e) => e.type === "task.released")).toHaveLength(15);
     expect(new Set(events.map((e) => `${e.type}:${e.sessionId}:${e.taskId}`)).size).toBe(30);
@@ -292,7 +279,6 @@ describeDb("sweepCoordination", () => {
         });
       const sweep = (pool: number) => sweepCoordination(pools.db(pool), options());
       if (heartbeatFirst) {
-        // The heartbeat holds the lock; the sweep skips the Project.
         const busy = await holdProjectLock(pools.db(0), project.id);
         const pending = beat(1);
         await waitForLockWaiters(testDb, 1);

@@ -143,7 +143,6 @@ describeDb("/api/v1 Projects", () => {
       expect(declared.status).toBe(413);
       expect(await errorCode(declared)).toBe("PAYLOAD_TOO_LARGE");
 
-      // No content-length: the server counts bytes as they arrive.
       const encoded = new TextEncoder().encode(big);
       const streamed = await api.handle(
         new Request("http://localhost:3000/api/v1/projects", {
@@ -203,7 +202,6 @@ describeDb("/api/v1 Projects", () => {
       });
       expect(hidden.status).toBe(404);
       expect(absent.status).toBe(404);
-      // Same body either way, so the answer does not tell them apart.
       expect(await hidden.json()).toEqual(await absent.json());
     });
 

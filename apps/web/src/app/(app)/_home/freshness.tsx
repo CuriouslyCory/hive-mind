@@ -7,31 +7,14 @@ import { createHomeFreshness, type HomeFreshnessSnapshot } from "./freshness-con
 
 export type FreshnessState = "live" | "updating" | "offline";
 
-/**
- * The words of each state. Only these go in the live region: the age of the
- * data changes every second and is not announced.
- */
 export const FRESHNESS_WORDS: Record<FreshnessState, string> = {
   live: "Live",
   updating: "Live",
   offline: "Offline",
 };
 
-// The server and hydration render: online, with no age yet.
 const SERVER_SNAPSHOT: HomeFreshnessSnapshot = { online: true, receivedAt: null };
 
-/**
- * Keeps the home page fresh and says how fresh it is. The page spans many
- * Projects, so it opens no per-Project event stream; instead it re-reads the
- * whole page (`router.refresh()`) on the schedule in `createHomeFreshness`
- * (./freshness-controller.ts).
- *
- * Cache Components hides a page the reader navigated away from in a React
- * Activity, which runs effect cleanups: the timers and listeners stop while
- * the page is hidden. When it is shown again (Back), the effects run again in
- * order: `receive` keeps the age of a snapshot already received, then
- * `start` refreshes at once if that data is old.
- */
 export function Freshness({ asOf }: { asOf: string }) {
   const router = useRouter();
   const [refreshing, startTransition] = useTransition();
@@ -43,11 +26,8 @@ export function Freshness({ asOf }: { asOf: string }) {
     freshness.getSnapshot,
     () => SERVER_SNAPSHOT,
   );
-  // The clock the age is measured with. Null until mounted, so the server
-  // and hydration render agree.
   const [now, setNow] = useState<number | null>(null);
 
-  // These three run in this order on mount and on every reveal.
   useEffect(() => {
     freshness.receive(asOf);
   }, [freshness, asOf]);
@@ -62,7 +42,6 @@ export function Freshness({ asOf }: { asOf: string }) {
   }, [freshness]);
 
   useEffect(() => {
-    // A new receipt time restarts the clock at once rather than on its next tick.
     void receivedAt;
     setNow(Date.now());
     const clock = setInterval(() => setNow(Date.now()), 1000);
@@ -76,7 +55,6 @@ export function Freshness({ asOf }: { asOf: string }) {
   return <FreshnessView state={state} asOf={asOf} ageSeconds={age} />;
 }
 
-/** `Freshness` for a given state, for rendering without a router. */
 export function FreshnessView({
   state,
   asOf,
@@ -101,7 +79,6 @@ export function FreshnessView({
           </time>
         </span>
       ) : null}
-      {/* "Updating" flickers with every refresh, so it is not announced. */}
       {state === "updating" ? <span aria-hidden="true"> · Updating…</span> : null}
     </span>
   );

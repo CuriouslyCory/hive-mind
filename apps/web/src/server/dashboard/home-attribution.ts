@@ -3,11 +3,6 @@ import { apikey, projectApiKey, user } from "@hivemind/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import type { Attribution } from "./queries";
 
-// Display names across Projects, for the home page. The same rules as the
-// Project pages' attributions (./queries.ts): a Project key is named only
-// through its binding to the Project the record belongs to, and a key whose
-// binding is gone shows as revoked. Never a key's secret prefix.
-
 export interface HomeNames {
   user(userId: string): Attribution;
   key(projectId: string, keyId: string): Attribution;

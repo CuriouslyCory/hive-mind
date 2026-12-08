@@ -21,13 +21,6 @@ import {
   UUID_POSITION,
 } from "./keyset";
 
-// Scopes (issue #12 step 7): a Session's declared and touched Scopes, the
-// touched-path collection protocol, and the overlap check. Lists and the
-// overlap check read any Session of the Project; changes need the caller's
-// own live Session (`@hivemind/db` scope-store.ts), and another principal's
-// Session of the Project is 403.
-
-/** `GET /projects/{id}/sessions/{sessionId}/scopes`: oldest first, optionally one source. */
 export const listSessionScopes = api.projects.sessions.scopes.list.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["scope:read"]);
@@ -48,8 +41,6 @@ export const listSessionScopes = api.projects.sessions.scopes.list.handler(
       after,
     });
     if (page.status !== "ok") throw lifecycleError(page, sessionNotFound);
-    // Scope timestamps are written with millisecond precision
-    // (scope-store.ts), so the epoch milliseconds are the exact position.
     const next = page.nextCursor;
     return {
       items: page.items.map(toScopeDto),
@@ -60,7 +51,6 @@ export const listSessionScopes = api.projects.sessions.scopes.list.handler(
   },
 );
 
-/** `POST /projects/{id}/sessions/{sessionId}/scopes`: declare a glob, idempotent by value. */
 export const addSessionScope = api.projects.sessions.scopes.add.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["scope:write"]);
@@ -75,7 +65,6 @@ export const addSessionScope = api.projects.sessions.scopes.add.handler(
   },
 );
 
-/** `DELETE /projects/{id}/sessions/{sessionId}/scopes/{scopeId}`: remove a declared Scope. */
 export const removeSessionScope = api.projects.sessions.scopes.remove.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["scope:write"]);
@@ -115,12 +104,6 @@ function decodeOverlapCursor(scope: CursorScope, cursor: string): OverlapCursor 
   };
 }
 
-/**
- * `GET /projects/{id}/sessions/{sessionId}/overlaps`: the Session's Scopes
- * against those of the Project's other live Sessions. `complete` carries
- * forward through the cursor, so only the last page's value covers the whole
- * check; any gap (budget, capping, incomplete coverage) makes it false.
- */
 export const checkSessionOverlaps = api.projects.sessions.overlaps.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["session:read", "scope:read"]);
@@ -142,7 +125,6 @@ export const checkSessionOverlaps = api.projects.sessions.overlaps.handler(
   },
 );
 
-/** `POST .../collections/{collectionId}/manifest`: register the collection's manifest. */
 export const registerCollectionManifest = api.projects.sessions.collections.manifest.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["scope:write"]);
@@ -161,7 +143,6 @@ export const registerCollectionManifest = api.projects.sessions.collections.mani
   },
 );
 
-/** `POST .../collections/{collectionId}/batches`: one batch of touched paths. */
 export const uploadCollectionBatch = api.projects.sessions.collections.batch.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["scope:write"]);
@@ -183,7 +164,6 @@ export const uploadCollectionBatch = api.projects.sessions.collections.batch.han
   },
 );
 
-/** `POST .../collections/{collectionId}/finalize`: verify against the manifest. */
 export const finalizeCollection = api.projects.sessions.collections.finalize.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["scope:write"]);

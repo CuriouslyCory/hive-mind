@@ -14,9 +14,6 @@ import { type AdrStatus, adr } from "../../src/schema/adr.ts";
 import { event } from "../../src/schema/event.ts";
 import { project } from "../../src/schema/project.ts";
 
-// ADR files for the ADR tests, already "parsed": the fields a real parser
-// would read from the generated markdown.
-
 export interface AdrFile {
   content: AdrContentInput;
   entry: AdrSyncEntry;
@@ -42,12 +39,10 @@ export function adrFile(
   };
 }
 
-/** Files 1..count with slugs `decision-N`. */
 export function adrFiles(count: number, from = 1): AdrFile[] {
   return Array.from({ length: count }, (_, i) => adrFile(from + i, `decision-${from + i}`));
 }
 
-/** A random full commit hash. */
 export function commitSha(): string {
   return randomBytes(20).toString("hex");
 }
@@ -57,7 +52,6 @@ export interface SyncContext {
   principal: Principal;
 }
 
-/** Uploads the files' content, then syncs them as `commit` on `base`. */
 export async function uploadAndSync(
   db: Db,
   context: SyncContext,

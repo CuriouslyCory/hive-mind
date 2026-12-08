@@ -18,12 +18,6 @@ import {
   useEditor,
 } from "./shared";
 
-// The Blog tab (docs/tracker.md → Blog). A published idea is locked: its
-// form disables every field but the publication date, URL and order, and it
-// has no Delete button. The publication date and URL are enabled only while
-// the status is Published, since the store discards them otherwise.
-// `@hivemind/tracker` enforces the same rules.
-
 const ADD_IDEA_ID = "tracker-add-idea";
 
 const BLOG_STATUSES = ["idea", "draft", "published"] as const satisfies readonly BlogStatus[];
@@ -147,7 +141,6 @@ function Idea({
   );
 }
 
-/** Publishes an idea dated now. Asks first: a published idea is locked for good. */
 function MarkPublished({ idea }: { idea: BlogIdeaView }) {
   const { run } = useTracker();
   return (
@@ -202,7 +195,6 @@ function IdeaForm({
           {
             id: idea?.id,
             updatedAt: idea?.updatedAt,
-            // Disabled fields are not submitted; a locked idea sends what it has.
             title: locked ? locked.title : formText(data, "title"),
             pitch: locked ? locked.pitch : formText(data, "pitch"),
             notes: locked ? locked.notes : formText(data, "notes"),

@@ -98,29 +98,10 @@ import {
   taskPageSchema,
 } from "./task.ts";
 
-/**
- * Where the server mounts the contract. Route paths below are relative to it:
- * the server passes this as the OpenAPI handler's `prefix`, the CLI appends it
- * to the backend origin for its link's `url`, and the OpenAPI document lists
- * it as the server URL. Keeping the version out of the route paths lets a
- * future `/api/v2` reuse the same paths with a new contract.
- */
 export const API_BASE_PATH = "/api/v1";
 
 const base = oc.errors(apiErrorMap);
 
-/**
- * The `/api/v1` contract. Every route needs a credential (a login-session
- * bearer token or a Project key) and answers 401 without one; it never
- * redirects to the web sign-in. Organization and Project enumeration, Project
- * creation and key management are user-only (403 for a Project key). The
- * coordination routes under `/projects/{id}` (Plans, Tasks, Sessions, Scopes,
- * Events, status, ADRs) accept Members of the Project's Organization and keys bound
- * to that Project with the route's permission from `PROJECT_KEY_PERMISSIONS`.
- * An inaccessible Project or a nested ID from elsewhere is the same 404 as an
- * absent one. `operationId`s are fixed so generated clients keep their method
- * names.
- */
 export const apiContract = {
   me: base
     .route({
@@ -160,8 +141,6 @@ export const apiContract = {
       .input(listProjectsInputSchema)
       .output(projectPageSchema),
 
-    // 200, not 201: equivalent data returns the existing Project, and the
-    // `created` flag says which happened.
     create: base
       .route({
         method: "POST",
@@ -224,9 +203,6 @@ export const apiContract = {
         .output(revokeProjectKeyOutputSchema),
     },
 
-    // Coordination (#12). Creates return 200 with `{ <resource>, created }`:
-    // a retry with the same client-generated UUID and input returns the
-    // existing record. State changes return 200 with `changed`.
     plans: {
       list: base
         .route({
@@ -627,14 +603,6 @@ export const apiContract = {
         })
         .input(listProjectEventsInputSchema)
         .output(eventPageSchema),
-      /**
-       * Server-Sent Events: the Project's Events as they become safe to
-       * deliver, plus heartbeats, until the server rotates the stream
-       * (ADR-0010). Authorization and the cursor are checked before the
-       * stream opens, so those failures are 401, 404 and 400 rather than a
-       * 200 stream; a later loss of access ends it with an `access_lost`
-       * frame. Delivery is at least once, in feed order, not commit order.
-       */
       stream: base
         .route({
           method: "GET",
@@ -660,10 +628,6 @@ export const apiContract = {
       .input(getProjectStatusInputSchema)
       .output(projectStatusSchema),
 
-    // ADRs (#19, ADR-0017): ADR reservations, and the read-only copy of the
-    // repository's ADR files that ADR sync keeps. The two upload routes
-    // accept bodies up to MAX_ADR_UPLOAD_BODY_BYTES; every other route keeps
-    // MAX_MANAGEMENT_BODY_BYTES.
     adrs: {
       list: base
         .route({

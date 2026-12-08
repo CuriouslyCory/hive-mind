@@ -66,12 +66,10 @@ function streamEvent(overrides: Partial<StreamEvent> = {}): StreamEvent {
   };
 }
 
-/** A stream double whose cursor and status the test sets. */
 class FakeStream implements ProjectEventStream {
   started = false;
   closed = false;
   invalidations = 0;
-  /** Fences offered with `adoptFence`, and whether the next is adopted. */
   offeredFences: string[] = [];
   adoptsFence = false;
   private snapshot: ProjectEventStreamSnapshot;
@@ -88,7 +86,6 @@ class FakeStream implements ProjectEventStream {
     };
   }
 
-  /** Processes an Event: as the engine does, filter it, then move the cursor. */
   deliver(event: StreamEvent, cursor: string): boolean {
     const refresh = this.request.shouldRefresh(event);
     this.set({ cursor });
@@ -191,7 +188,6 @@ describe("createProjectLiveRegistry", () => {
     expect(stream.deliver(streamEvent({ planId: PLAN }), cursorAt(103, 2))).toBe(true);
 
     registry.unregister("plan");
-    // Between pages the last filter stays.
     expect(stream.deliver(streamEvent(), cursorAt(104, 1))).toBe(false);
     registry.register("session", sessionPage(105));
     expect(stream.deliver(streamEvent({ sessionId: SESSION }), cursorAt(106, 1))).toBe(true);
@@ -229,8 +225,6 @@ describe("createProjectLiveRegistry", () => {
     registry.attach();
     registry.register("overview", overview(100));
     const stream = current();
-    // Committed after the plan page's snapshot (fence 102) but filtered with
-    // the overview's scope while the plan page loaded.
     stream.deliver(streamEvent(), cursorAt(103, 1));
 
     registry.unregister("overview");
@@ -248,8 +242,6 @@ describe("createProjectLiveRegistry", () => {
     registry.unregister("overview");
     registry.register("plan", planPage(102));
     expect(stream.invalidations).toBe(0);
-    // The stream still owes Events between its cursor and the fence: they
-    // are filtered with the plan page's scope, at worst a duplicate refresh.
     expect(registry.getSnapshot()?.cursor).toBe(cursorAt(101, 1));
   });
 
@@ -260,14 +252,10 @@ describe("createProjectLiveRegistry", () => {
     const stream = current();
     stream.deliver(streamEvent({ planId: PLAN }), cursorAt(102, 1));
 
-    // The refresh's render: same Tasks, a newer fence. Nothing was filtered
-    // with another scope, so no extra refresh.
     registry.register("plan", planPage(101, ["t1"]));
     expect(streams).toHaveLength(1);
     expect(stream.invalidations).toBe(0);
 
-    // The next render lists another Task, and Events past its fence were
-    // filtered without it.
     stream.deliver(streamEvent({ planId: PLAN }), cursorAt(104, 1));
     registry.register("plan", planPage(103, ["t1", "t2"]));
     expect(stream.invalidations).toBe(1);
@@ -284,7 +272,6 @@ describe("createProjectLiveRegistry", () => {
     lost.setStatus({ kind: "access-lost", code: "NOT_FOUND" });
     expect(registry.getSnapshot()?.status.kind).toBe("access-lost");
 
-    // The same render registering again, or the same pathname, does not retry.
     registry.register("overview", overview(100));
     registry.navigated("/projects/p");
     expect(streams).toHaveLength(1);
@@ -301,11 +288,8 @@ describe("createProjectLiveRegistry", () => {
     registry.navigated("/projects/p");
     registry.attach();
     registry.register("overview", overview(100));
-    // A router.refresh() starts here, before membership is revoked, so its
-    // render is authorized against the pre-revocation snapshot.
     current().setStatus({ kind: "access-lost", code: "NOT_FOUND" });
 
-    // The refresh commits after the loss, with a fence later than the lost one.
     registry.register("overview", overview(120));
     expect(streams).toHaveLength(1);
     expect(registry.getSnapshot()?.status.kind).toBe("access-lost");
@@ -318,29 +302,23 @@ describe("createProjectLiveRegistry", () => {
     registry.register("overview", overview(100));
     current().setStatus({ kind: "access-lost", code: "NOT_FOUND" });
     const lostSnapshot = registry.getSnapshot();
-    // The provider hides the protected content, unmounting the page.
     registry.unregister("overview");
 
-    // The User leaves: the layout is hidden, not unmounted.
     registry.detach();
     expect(streams[0]?.closed).toBe(true);
     expect(registry.getSnapshot()).toBe(lostSnapshot);
     expect(registry.getSnapshot()?.status.kind).toBe("access-lost");
 
-    // Back shows the hidden layout again, with the render it kept.
     registry.register("overview", overview(100));
     registry.navigated("/projects/p");
     registry.attach();
     expect(streams).toHaveLength(1);
     expect(registry.getSnapshot()?.status.kind).toBe("access-lost");
-    // Neither an older nor a newer render ends it.
     registry.register("overview", overview(99));
     registry.register("overview", overview(120));
     expect(streams).toHaveLength(1);
     expect(registry.getSnapshot()?.status.kind).toBe("access-lost");
 
-    // A fresh navigation starts a check from the last page shown; the
-    // content stays hidden until the server accepts it.
     registry.unregister("overview");
     registry.navigated("/projects/p/plans/P-1");
     expect(streams).toHaveLength(2);
@@ -350,7 +328,6 @@ describe("createProjectLiveRegistry", () => {
     current().setStatus({ kind: "live" });
     expect(registry.getSnapshot()?.status.kind).toBe("live");
 
-    // The page shown once access is back is refreshed, since it may predate the loss.
     registry.register("plan", planPage(90));
     expect(streams).toHaveLength(2);
     expect(current().invalidations).toBe(1);
@@ -370,9 +347,6 @@ describe("createProjectLiveRegistry", () => {
     const lostSnapshot = registry.getSnapshot();
     registry.unregister("plan");
 
-    // Back to the overview, which Next shows from a hidden Activity without
-    // a server render: it stays hidden while the check connects, retries or
-    // is offline.
     registry.navigated("/projects/p");
     expect(streams).toHaveLength(2);
     const check = current();
@@ -386,8 +360,6 @@ describe("createProjectLiveRegistry", () => {
       expect(registry.getSnapshot()).toBe(lostSnapshot);
     }
 
-    // The check finds access still lost: lost again here, so only another
-    // fresh navigation checks again.
     check.setStatus({ kind: "access-lost", code: "UNAUTHORIZED" });
     expect(registry.getSnapshot()?.status).toEqual({ kind: "access-lost", code: "UNAUTHORIZED" });
     registry.navigated("/projects/p");
@@ -415,7 +387,6 @@ describe("createProjectLiveRegistry", () => {
     registry.attach();
     expect(streams).toHaveLength(2);
     expect(current().request.initialCursor).toBe(cursorAt(100, 0));
-    // A check is not a reconciliation: nothing is refreshed while hidden.
     expect(current().invalidations).toBe(0);
     expect(registry.getSnapshot()?.status.kind).toBe("access-lost");
     current().setStatus({ kind: "live" });
@@ -460,7 +431,6 @@ describe("createProjectLiveRegistry", () => {
     registry.attach();
     registry.register("overview", { ...overview(100), asOf: 1_000 });
     expect(streams[0]?.request.lastSyncAt).toBe(1_000);
-    // A freshly rendered page is not refreshed again.
     expect(streams[0]?.invalidations).toBe(0);
 
     registry.detach();
@@ -470,7 +440,6 @@ describe("createProjectLiveRegistry", () => {
     expect(streams[1]?.invalidations).toBe(1);
     expect(streams[1]?.request.lastSyncAt).toBe(1_000);
 
-    // A page that does not know its snapshot time claims none.
     registry.register("plan", planPage(101));
     registry.unregister("overview");
     registry.register("other", overview(1, OTHER_PROJECT));
@@ -483,14 +452,11 @@ describe("createProjectLiveRegistry", () => {
     registry.attach();
     registry.register("overview", overview(100));
     const stream = current();
-    // The server rejected the resume cursor; the stream awaits a fresh fence.
     stream.setStatus({ kind: "reconnecting", attempt: 0, nextAttemptAt: null });
     stream.adoptsFence = true;
     registry.register("overview", overview(90));
     expect(stream.offeredFences).toEqual([cursorAt(90, 0)]);
 
-    // The adopted fence is rejected too: the stream stops, and the same
-    // render does not start another.
     stream.setStatus({ kind: "error", reason: "bad-request" });
     registry.register("overview", overview(90));
     expect(streams).toHaveLength(1);

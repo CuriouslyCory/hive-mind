@@ -7,11 +7,6 @@ import { CLI_ROOT, planBuild } from "../scripts/build.ts";
 import { PRODUCTION_ORIGIN } from "../src/build-info.ts";
 import { json, PROBE_BINARY, run, shippedBinary } from "./helpers/binaries.ts";
 
-// A repository the user cds into must not be able to change the binary's
-// endpoint, identity or code (issue #3 step 9). Bun-compiled executables read
-// .env and bunfig.toml from the working directory unless built with
-// --no-compile-autoload-dotenv/--no-compile-autoload-bunfig.
-
 const root = mkdtempSync(join(tmpdir(), "hivemind-hostile-"));
 const hostile = join(root, "hostile");
 const clean = join(root, "clean");
@@ -52,7 +47,6 @@ describe("compiled binary in a hostile working directory", () => {
   });
 
   it("control: a binary built with autoload left on is affected by the same directory", () => {
-    // Proves the fixture is hostile, so the passing tests above are not vacuous.
     const plan = planBuild({ entry: "test/native/probe.ts", outfile: join(root, "unsafe-probe") });
     const args = plan.args.filter((arg) => !arg.startsWith("--no-compile-autoload-"));
     const built = spawnSync(plan.bun, args, { cwd: CLI_ROOT, encoding: "utf8" });

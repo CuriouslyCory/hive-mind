@@ -37,12 +37,6 @@ import {
 import { type ApiHarness, createApiHarness, type SignedInUser } from "./support/api";
 import { canary, futureShapes, insertFutureEvent } from "./support/future-events";
 
-// The dashboard's page reads (issue #11, step 5) against a real database,
-// with data written through the real `/api/v1` handler: membership
-// authorization inside the snapshot, one not-found answer for absent,
-// foreign and inaccessible records, M2's progress and claim semantics,
-// Project-key attribution and bounded, keyset-paged lists.
-
 describeDb("dashboard queries", () => {
   let api: ApiHarness;
   let owner: SignedInUser;
@@ -233,7 +227,6 @@ describeDb("dashboard queries", () => {
       expect((await loadSessionDetail(db(), owner.id, projectA, "nope")).data).toBeNull();
       expect((await loadProjectOverview(db(), owner.id, "not-a-uuid")).data).toBeNull();
       expect((await loadProjectOverview(db(), owner.id, uuid())).data).toBeNull();
-      // The Project's own pages still work afterwards (no aborted transaction).
       expect((await loadProjectOverview(db(), owner.id, projectA)).data).not.toBeNull();
     });
   });
@@ -287,7 +280,6 @@ describeDb("dashboard queries", () => {
       expect(overlap?.session?.agent).toBeDefined();
       expect(overlap?.otherSession?.agent).toBeDefined();
 
-      // The live-update cursor is the snapshot's fence, bound to the Project.
       expect(fence.seq).toBe("0");
       expect(decodeFeedCursor(data.feedCursor, projectA)).toEqual({ ok: true, position: fence });
       expect(decodeFeedCursor(data.feedCursor, projectB)).toMatchObject({ ok: false });
@@ -347,7 +339,6 @@ describeDb("dashboard queries", () => {
         revoked: false,
       });
       expect(JSON.stringify(data.session.owner)).not.toContain(owner.id);
-      // Members see the key's name and id prefix, never the start of its secret.
       expect(data.session.owner).not.toHaveProperty("start");
       const shown = renderToStaticMarkup(
         createElement(AttributionText, { value: data.session.owner }),
@@ -428,7 +419,6 @@ describeDb("dashboard queries", () => {
       ).toEqual(ids);
       expect(second.data?.tasks.nextCursor).toBeNull();
 
-      // The Task cursor of one Plan restarts another Plan's list.
       const other = await loadPlanDetail(db(), owner.id, projectA, planA.key, { tasks: cursor });
       expect(other.data?.tasks.items[0]?.position).toBe(1);
 
@@ -449,16 +439,12 @@ describeDb("dashboard queries", () => {
     });
   });
   describe("Events a newer deployment wrote", () => {
-    // Rows a newer writer stored, read after a rollback (issue #15, ADR-0015):
-    // the dashboard shows them as unavailable, with their attribution and
-    // links, and never their stored type or payload.
     const secret = canary();
     const shapes = futureShapes(secret);
     let project: string;
     let plan: { id: string; key: string };
     let task: { id: string };
     let session: string;
-    /** Stored future Events by shape name, oldest first. */
     let future: Map<string, { id: string; seq: string }>;
 
     async function appendLog(message: string) {
@@ -492,7 +478,6 @@ describeDb("dashboard queries", () => {
       await appendLog("After the newer writer");
     });
 
-    /** Checks every future row in `events` and that nothing stored leaks. */
     function expectWithheld(events: readonly EventView[]) {
       for (const [name, stored] of future) {
         const item = events.find((event) => event.id === stored.id);
@@ -510,7 +495,6 @@ describeDb("dashboard queries", () => {
           markdown: null,
         });
       }
-      // A familiar `message` under an unsupported version is not a log entry.
       const unsupported = future.get("unsupported version");
       const entry = events.find((event) => event.id === unsupported?.id);
       expect(entry?.text).not.toBe("Added a log entry");
@@ -561,7 +545,6 @@ describeDb("dashboard queries", () => {
       }
       expectRenderedWithheld(rendered(first.data.activity.items, first.data.asOf));
 
-      // A refresh reads the same stored rows again and still withholds them.
       const again = await loadPlanDetail(db(), owner.id, project, plan.key);
       if (!again.data) throw new Error("expected the Plan");
       expect(again.data.activity).toEqual(first.data.activity);
@@ -593,15 +576,12 @@ describeDb("dashboard queries", () => {
     });
 
     it("keeps the Project overview readable", async () => {
-      // The overview lists no Events; it must still load beside them.
       const { data } = await loadProjectOverview(db(), owner.id, project);
       expect(data?.activePlans.items.map((item) => item.key)).toEqual([plan.key]);
       expect(JSON.stringify(data)).not.toContain(secret);
     });
   });
   describe("ADRs", () => {
-    // ADR data is written with @hivemind/db's functions, as the API does:
-    // content parsed by the contract's parser, stored, then synced.
     const C1 = "c1".repeat(20);
     const C2 = "c2".repeat(20);
     const hostileTitle = "<img src=x onerror=alert(1)>";
@@ -724,8 +704,6 @@ describeDb("dashboard queries", () => {
       );
       await reserve(adrProject, ownerPrincipal, "Reserved title", "reserved-title");
 
-      // Synced by a Project key, with a removed file and a reserved number
-      // that a hand-numbered file took.
       keyProject = await api.createProject(owner);
       key = await api.createKey(owner, keyProject, { name: "adr-sync" });
       const keyPrincipal: Principal = { kind: "project_key", keyId: key.id };
@@ -751,7 +729,6 @@ describeDb("dashboard queries", () => {
         C1,
       );
 
-      // 12 ADRs, each superseding the one before.
       chainProject = await api.createProject(owner);
       await sync(
         chainProject,
@@ -785,7 +762,6 @@ describeDb("dashboard queries", () => {
     });
 
     it("answers another Project's ADR and malformed numbers like an absent one", async () => {
-      // keyProject has ADR 3 with this owner; projectA has no ADRs.
       const foreign = await loadAdrDetail(db(), owner.id, projectA, "3");
       const absent = await loadAdrDetail(db(), owner.id, adrProject, "42");
       expect(foreign.data).toBeNull();
@@ -794,11 +770,9 @@ describeDb("dashboard queries", () => {
         expect((await loadAdrDetail(db(), owner.id, adrProject, ref)).data).toBeNull();
       }
       expect((await loadAdrList(db(), owner.id, "not-a-uuid")).data).toBeNull();
-      // The ADR forms the CLI accepts name the same ADR.
       for (const ref of ["3", "0003", "ADR-0003"]) {
         expect((await detail(adrProject, ref)).adr.number).toBe(3);
       }
-      // No aborted transaction: the Project's pages still load.
       expect((await loadProjectOverview(db(), owner.id, adrProject)).data).not.toBeNull();
     });
 
@@ -832,10 +806,8 @@ describeDb("dashboard queries", () => {
       const superseded = await loadAdrList(db(), owner.id, adrProject, { status: "superseded" });
       expect(superseded.data?.status).toBe("superseded");
       expect(superseded.data?.adrs.items.map((adr) => adr.number)).toEqual([2]);
-      // Reservations have no status; they stay listed apart under any filter.
       expect(superseded.data?.reservations.items.map((item) => item.number)).toEqual([7]);
 
-      // A value that is not an ADR status shows every status.
       for (const status of ["bogus", "Superseded", "reserved", "published", ""]) {
         const list = await loadAdrList(db(), owner.id, adrProject, { status });
         expect(list.data?.status).toBeNull();
@@ -913,7 +885,6 @@ describeDb("dashboard queries", () => {
       expect(html).toContain("Supersedes <span>ADR-0099 (not found)</span>.");
       expect(html).not.toContain("/adrs/99");
 
-      // A cycle returns instead of looping.
       const five = await detail(adrProject, "5");
       expect(five.supersedes.map((link) => link.number)).toEqual([6]);
       expect(five.supersededBy.map((link) => link.number)).toEqual([6]);
@@ -1001,14 +972,11 @@ describeDb("dashboard queries", () => {
       expect(html).toContain(
         'data-testid="adr-row" data-adr-number="3" data-adr-status="accepted" data-adr-state="published"',
       );
-      // Reservations are listed apart, never as ADR rows.
       expect(html).toContain('data-testid="adr-reservation" data-adr-number="7"');
       expect(html).toContain("Reserved title");
-      // The filter: plain links, the current choice as text.
       expect(html).toContain('<a href="/x?status=superseded">Superseded</a>');
       expect(html).toContain('<a href="/x">All</a>');
       expect(html).toContain('<strong aria-current="page">Accepted</strong>');
-      // A hostile title is text.
       expect(html).toContain("<td>&lt;img src=x onerror=alert(1)&gt;</td>");
       expect(html).not.toMatch(/<img/i);
     });

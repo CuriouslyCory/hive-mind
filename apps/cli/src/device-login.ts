@@ -4,56 +4,24 @@ import { isWellFormedToken } from "./credentials/manager.ts";
 import { CLI_ERROR_CODES, CliError } from "./errors.ts";
 import { registerSecret } from "./redact.ts";
 
-/**
- * The client side of the OAuth 2.0 device authorization grant (RFC 8628)
- * against better-auth's device-authorization plugin, as the web app exposes
- * it (see ADR-0013 and apps/web/src/server/auth.ts):
- *
- * - `POST /api/auth/device/code` with `{client_id}` starts a request.
- * - `POST /api/auth/device/token` polls. Bodies are JSON, not the RFC's form
- *   encoding (the server answers form bodies with 415).
- * - The access token is a better-auth login session token, used as a bearer.
- *
- * Polling rules: wait `interval` between polls; after `slow_down` add five
- * seconds to it for every later poll; on a transport failure, a 5xx or a 429
- * back off exponentially (capped) and keep going; stop at `expires_in`; stop
- * at once on denial, expiry, an unknown code or SIGINT. Nothing is stored
- * here, so an interrupted login leaves no partial credential.
- *
- * Time and transport are parameters so tests can drive every branch with a
- * fake clock and fake responses.
- */
-
-/** The public identifier of this CLI. It is not a secret and proves nothing. */
 export const CLI_CLIENT_ID = "hivemind-cli";
 export const DEVICE_CODE_PATH = "/api/auth/device/code";
 export const DEVICE_TOKEN_PATH = "/api/auth/device/token";
 export const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 
-/** RFC 8628 section 3.5: "increase the interval ... by 5 seconds". */
 export const SLOW_DOWN_INCREMENT_MS = 5_000;
-/** RFC 8628 section 3.2: the default when the server sends no interval. */
 export const DEFAULT_INTERVAL_MS = 5_000;
-/** Never poll faster than this, whatever the server says. */
 export const MIN_INTERVAL_MS = 1_000;
-/** Upper bound for the transport-failure backoff. */
 export const MAX_BACKOFF_MS = 60_000;
-/** A server cannot keep the CLI polling longer than this. */
 export const MAX_EXPIRES_MS = 30 * 60_000;
 
 const MAX_RESPONSE_BYTES = 64 * 1024;
 
 export interface DeviceResponse {
   status: number;
-  /** Parsed JSON, or null when the body was not JSON. */
   body: unknown;
 }
 
-/**
- * Sends one JSON POST to a path on the backend origin. Transport failures are
- * `CliError`s (TIMEOUT, NETWORK_ERROR, CANCELLED, UNEXPECTED_REDIRECT), as
- * thrown by `createOriginFetch`.
- */
 export type DeviceTransport = (path: string, body: unknown) => Promise<DeviceResponse>;
 
 export function createDeviceTransport(fetch: OriginFetch): DeviceTransport {
@@ -76,9 +44,7 @@ export function createDeviceTransport(fetch: OriginFetch): DeviceTransport {
 export interface DeviceAuthorization {
   deviceCode: string;
   userCode: string;
-  /** Where the user enters the code; always on the backend origin. */
   verificationUri: string;
-  /** The same page with the code filled in, when the server sent one on our origin. */
   verificationUriComplete: string | null;
   expiresInMs: number;
   intervalMs: number;
@@ -103,12 +69,10 @@ function invalidResponse(origin: string, what: string): CliError {
   );
 }
 
-/** `ABCD-EFGH`, the form the approval page shows. */
 export function formatUserCode(code: string): string {
   return code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
 }
 
-/** The URL if it is http(s) on `origin`, else null: the CLI only sends people to its own backend. */
 function sameOriginUrl(value: unknown, origin: string): string | null {
   if (typeof value !== "string" || !URL.canParse(value)) return null;
   const url = new URL(value);
@@ -119,7 +83,6 @@ function seconds(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-/** Starts a device authorization request (RFC 8628 section 3.1). */
 export async function requestDeviceCode(
   transport: DeviceTransport,
   origin: string,
@@ -158,8 +121,6 @@ export async function requestDeviceCode(
     throw invalidResponse(origin, "when starting a device login");
   }
   const interval = seconds(field(body, "interval"));
-  // The page is built from the request's Host header on the server, so only
-  // trust it when it is the origin we called; otherwise fall back to ours.
   const verificationUri =
     sameOriginUrl(field(body, "verification_uri"), origin) ?? `${origin}/device`;
   const verificationUriComplete = sameOriginUrl(field(body, "verification_uri_complete"), origin);
@@ -186,29 +147,19 @@ export interface PollOptions {
   signal: AbortSignal;
   origin: string;
   authorization: DeviceAuthorization;
-  /** Progress for stderr. */
   onEvent?: (event: PollEvent) => void;
 }
 
 export interface PollResult {
   accessToken: string;
-  /** Token requests sent, for tests and diagnostics. */
   requests: number;
 }
 
 const TRANSIENT_CODES = new Set<string>([CLI_ERROR_CODES.timeout, CLI_ERROR_CODES.network]);
 
-/**
- * Polls the token endpoint until the user approves, denies, the code expires
- * or `signal` aborts. Returns the access token (already registered for
- * redaction). Throws `CliError`: FORBIDDEN (denied, exit 3), LOGIN_EXPIRED,
- * LOGIN_FAILED, CANCELLED, INVALID_RESPONSE.
- */
 export async function pollForToken(options: PollOptions): Promise<PollResult> {
   const { transport, clock, signal, origin, authorization } = options;
   const deadline = clock.now() + authorization.expiresInMs;
-  // Every poll is preceded by a wait of at least the initial interval, so
-  // this bound is never the binding one; it is a backstop against a clock bug.
   const maxRequests = Math.ceil(authorization.expiresInMs / authorization.intervalMs);
   let intervalMs = authorization.intervalMs;
   let failures = 0;

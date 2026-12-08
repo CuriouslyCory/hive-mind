@@ -9,7 +9,6 @@ import { Pager } from "./pager";
 import { adrPath, type CursorParams, withParams } from "./paths";
 import { ProjectHeading } from "./project-heading";
 
-/** The ADR list's content, from one snapshot. */
 export function AdrListView({
   list,
   path,
@@ -20,7 +19,6 @@ export function AdrListView({
   cursors: CursorParams;
 }) {
   const { project, asOf } = list;
-  // Paging keeps the filter; changing the filter starts every list over.
   const current = { status: list.status ?? undefined, ...cursors };
   return (
     <div data-testid="adr-list-page">
@@ -137,7 +135,6 @@ export function AdrListView({
   );
 }
 
-/** Plain links to every status, and to no filter; the current choice is text. */
 function StatusFilter({ path, status }: { path: Route; status: AdrStatus | null }) {
   const choices: { value: AdrStatus | null; label: string }[] = [
     { value: null, label: "All" },

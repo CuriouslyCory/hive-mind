@@ -35,45 +35,29 @@ import {
 import { type ApiHarness, createApiHarness, ORIGIN, type SignedInUser } from "./support/api";
 import { canary, futureShapes, insertFutureEvent } from "./support/future-events";
 
-// The Event stream engine and its two adapters (issue #11, step 4; ADR-0010):
-// statuses before the stream opens, the ready frame, lossless replay and
-// resume, access rechecked before every batch, server failures, heartbeats,
-// rotation and cancellation independent of demand, backpressure and the
-// release of timers and pooled connections. Frames are read from the
-// response bytes, as a client would.
-
-/** Short durations so the tests run in milliseconds; each test ends its streams. */
 const FAST: Partial<EventStreamSettings> = {
   pollIntervalMs: 20,
   heartbeatIntervalMs: 60_000,
   rotateAfterMs: 20_000,
 };
 
-/**
- * A response queue of 1 KiB (`queueHighWaterMark`), so the generator stops at
- * a yield almost at once.
- */
 const SMALL_QUEUE: Partial<EventStreamSettings> = {
   maxBufferedBytes: 1024 + 1024 + 3 * 1024,
   batchMaxBytes: 1024,
   frameMaxBytes: 1024,
 };
 
-/** One SSE message as sent on the wire. */
 interface SseMessage {
   id?: string;
   event?: string;
   data?: string;
 }
 
-/** A frame with its SSE fields: the parsed `data` of a `message`, or an oRPC `error`. */
 interface WireFrame extends SseMessage {
   frame?: EventStreamFrame;
 }
 
-/** Reads SSE messages from response bytes, skipping comment-only blocks. */
 class SseReader {
-  /** Every byte received so far, decoded. */
   raw = "";
   private buffer = "";
   private readonly decoder = new TextDecoder();
@@ -84,7 +68,6 @@ class SseReader {
     this.reader = body.getReader();
   }
 
-  /** The next message, or `null` at a clean end of the body. */
   async next(timeoutMs = 15_000): Promise<WireFrame | null> {
     for (;;) {
       const end = this.buffer.indexOf("\n\n");
@@ -110,7 +93,6 @@ class SseReader {
     }
   }
 
-  /** Messages until the end of the body. */
   async rest(timeoutMs = 15_000): Promise<WireFrame[]> {
     const frames: WireFrame[] = [];
     for (let frame = await this.next(timeoutMs); frame; frame = await this.next(timeoutMs)) {
@@ -119,7 +101,6 @@ class SseReader {
     return frames;
   }
 
-  /** Messages until one matches `stop` (included). */
   async until(stop: (frame: WireFrame) => boolean, timeoutMs = 15_000): Promise<WireFrame[]> {
     const frames: WireFrame[] = [];
     for (;;) {
@@ -130,7 +111,6 @@ class SseReader {
     }
   }
 
-  /** Reads one raw chunk, rejecting if the body errored. */
   read() {
     return this.reader.read();
   }
@@ -180,7 +160,6 @@ const eventIds = (frames: WireFrame[]) =>
 const eventsOf = (frames: WireFrame[]) =>
   frames.flatMap((frame) => (frame.frame?.type === "event" ? [frame.frame.event] : []));
 
-/** `db` with its transactions counted, and failing once `failAfter` have started. */
 function instrumentedDb(db: Db, failAfter = Number.POSITIVE_INFINITY) {
   const counter = { transactions: 0 };
   const proxy = new Proxy(db, {
@@ -201,11 +180,6 @@ function instrumentedDb(db: Db, failAfter = Number.POSITIVE_INFINITY) {
   return { db: proxy, counter };
 }
 
-/**
- * `db` whose `transaction`-th transaction first runs `sabotage`. A temporary
- * view that shadows a table makes the real queries that read it fail in
- * Postgres; the failed transaction rolls the view back.
- */
 function sabotagedDb(db: Db, transaction: number, sabotage: SQL) {
   let started = 0;
   return new Proxy(db, {
@@ -282,7 +256,6 @@ describeDb("Event stream", () => {
     return new Request(`${url}${query}`, { headers, signal: options.signal });
   }
 
-  /** `GET /api/v1/projects/{id}/events/stream`. */
   function v1Stream(projectId: string, options: StreamRequest = {}): Promise<Response> {
     const handle = createApiHandler(deps(options.db), {
       eventStream: { ...FAST, ...options.settings },
@@ -290,7 +263,6 @@ describeDb("Event stream", () => {
     return handle(buildRequest(`${ORIGIN}/api/v1/projects/${projectId}/events/stream`, options));
   }
 
-  /** `GET /api/dashboard/projects/{projectId}/events/stream`. */
   function dashboardStream(projectId: string, options: StreamRequest = {}): Promise<Response> {
     const handle = createDashboardEventStreamHandler(deps(options.db), {
       eventStream: { ...FAST, ...options.settings },
@@ -300,7 +272,6 @@ describeDb("Event stream", () => {
     );
   }
 
-  /** A fresh cookie login session of `user`. */
   async function cookieLogin(user: SignedInUser) {
     const login = await api.test.login({ userId: user.id });
     const cookie = login.headers.get("cookie");
@@ -317,7 +288,6 @@ describeDb("Event stream", () => {
     return createPlanOutputSchema.parse(await response.json()).plan;
   }
 
-  /** Appends `count` log entries to a new Plan of `projectId`: `count + 1` Events. */
   async function writeEvents(projectId: string, count: number, message = "Progress.") {
     const plan = await createPlan(projectId);
     for (let index = 0; index < count; index += 1) {
@@ -330,7 +300,6 @@ describeDb("Event stream", () => {
     return plan;
   }
 
-  /** The Project's Event ids in feed order, with their cursors. */
   async function feed(projectId: string) {
     const result = await api.testDb.pool.query<{ id: string; xid: string; seq: string }>(
       "select id, writer_xid::text as xid, seq::text as seq from event where project_id = $1 order by writer_xid, seq",
@@ -342,11 +311,6 @@ describeDb("Event stream", () => {
     }));
   }
 
-  /**
-   * Waits until every Event of the Project is below the feed horizon. The
-   * horizon is cluster-wide, so a transaction held open elsewhere on a shared
-   * server can hold back Events this test wrote.
-   */
   async function feedHorizonPassed(projectId: string) {
     await vi.waitFor(
       async () => {
@@ -385,7 +349,6 @@ describeDb("Event stream", () => {
         [{ token: "hm_not-a-real-key" }, 401, "UNAUTHORIZED"],
         [{ token: outsider.token }, 404, "NOT_FOUND"],
         [{ token: keyB.secret }, 404, "NOT_FOUND"],
-        // A bad cursor on a Project the caller cannot see is still 404.
         [{ token: outsider.token, cursor: "garbage" }, 404, "NOT_FOUND"],
         [{ token: owner.token, cursor: "garbage" }, 400, "BAD_REQUEST"],
         [{ token: owner.token, cursor: feedOriginCursor(projectB) }, 400, "BAD_REQUEST"],
@@ -401,7 +364,6 @@ describeDb("Event stream", () => {
       for (const [options, status, code] of cases) {
         await expectJsonError(await v1Stream(projectA, options), status, code);
       }
-      // A cookie never authenticates /api/v1.
       const { cookie } = await cookieLogin(owner);
       await expectJsonError(await v1Stream(projectA, { cookie }), 401, "UNAUTHORIZED");
       await expectPoolReleased();
@@ -413,11 +375,9 @@ describeDb("Event stream", () => {
       const cases: [StreamRequest, number, string][] = [
         [{}, 401, "UNAUTHORIZED"],
         [{ cookie: "hivemind.session_token=forged.signature" }, 401, "UNAUTHORIZED"],
-        // A valid bearer token or Project key is not a cookie login session.
         [{ token: owner.token }, 401, "UNAUTHORIZED"],
         [{ headers: { "x-api-key": keyA.secret } }, 401, "UNAUTHORIZED"],
         [{ cookie: outsiderCookie }, 404, "NOT_FOUND"],
-        // Nor does a bearer token of a member make an outsider's cookie one.
         [{ cookie: outsiderCookie, token: owner.token }, 404, "NOT_FOUND"],
         [{ cookie, cursor: "garbage" }, 400, "BAD_REQUEST"],
         [{ cookie, cursor: feedOriginCursor(projectB) }, 400, "BAD_REQUEST"],
@@ -431,7 +391,6 @@ describeDb("Event stream", () => {
         "NOT_FOUND",
       );
 
-      // An invalid bearer token beside a valid cookie changes nothing.
       const response = await dashboardStream(projectA, { cookie, token: "not-a-login-session" });
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("text/event-stream");
@@ -453,7 +412,6 @@ describeDb("Event stream", () => {
       const decoded = decodeFeedCursor(ready?.id ?? "", projectA);
       expect(decoded.ok && decoded.position.seq).toBe("0");
 
-      // Something written after the stream opened arrives.
       const before = new Set((await feed(projectA)).map((row) => row.id));
       await writeEvents(projectA, 1);
       const written = (await feed(projectA)).filter((row) => !before.has(row.id));
@@ -463,8 +421,6 @@ describeDb("Event stream", () => {
       expect(eventIds(frames)).toEqual(written.map((row) => row.id));
       await reader.cancel();
 
-      // A client that drops before its first Event resumes from the ready
-      // id and still gets everything written after the stream opened.
       const resumed = new SseReader(
         (await v1Stream(projectA, { token: owner.token, lastEventId: ready?.id })).body,
       );
@@ -488,14 +444,12 @@ describeDb("Event stream", () => {
       const ready = await reader.next();
       expect(ready).toMatchObject({ id: origin, frame: { type: "ready" } });
       const frames = await reader.until((frame) => frame.id === first.at(-1)?.cursor);
-      // Every Event frame carries its cursor as its id; nothing else in between.
       expect(frames.every(isEvent)).toBe(true);
       expect(
         frames.map((frame) => [frame.frame?.type === "event" && frame.frame.event.id, frame.id]),
       ).toEqual(first.map((row) => [row.id, row.cursor]));
       await reader.cancel();
 
-      // Disconnect after the second Event, write more, resume with its id.
       await writeEvents(projectId, 2);
       const all = await feed(projectId);
       const byOwner = new SseReader(
@@ -521,7 +475,6 @@ describeDb("Event stream", () => {
             token: owner.token,
             cursor: feedOriginCursor(projectId),
             db,
-            // A day between polls: only full batches are read without waiting.
             settings: { pollIntervalMs: 86_400_000 },
           })
         ).body,
@@ -529,7 +482,6 @@ describeDb("Event stream", () => {
       await reader.next();
       const frames = await reader.until((frame) => frame.id === all.at(-1)?.cursor);
       expect(eventIds(frames)).toEqual(all.map((row) => row.id));
-      // The open, a full batch of 100, then the remaining 30.
       expect(counter.transactions).toBe(3);
       await reader.cancel();
       await expectPoolReleased();
@@ -547,7 +499,6 @@ describeDb("Event stream", () => {
             token: owner.token,
             cursor: feedOriginCursor(projectId),
             db,
-            // One Event per batch, and a day between polls that were not cut.
             settings: { pollIntervalMs: 86_400_000, batchMaxBytes: 1 },
           })
         ).body,
@@ -555,7 +506,6 @@ describeDb("Event stream", () => {
       await reader.next();
       const frames = await reader.until((frame) => frame.id === all.at(-1)?.cursor, 5000);
       expect(eventIds(frames)).toEqual(all.map((row) => row.id));
-      // The open, then one batch per Event.
       expect(counter.transactions).toBe(1 + all.length);
       await reader.cancel();
       await expectPoolReleased();
@@ -614,10 +564,6 @@ describeDb("Event stream", () => {
   });
 
   describe("Events a newer deployment wrote (issue #15)", () => {
-    // Both adapters deliver Events this build cannot read as
-    // `event.unavailable` at their own feed positions (ADR-0015), and stop at
-    // a corrupt row rather than skip it.
-
     const adapters: {
       name: string;
       open: (projectId: string, options?: StreamRequest) => Promise<Response>;
@@ -646,11 +592,6 @@ describeDb("Event stream", () => {
       });
     }
 
-    /**
-     * A new Project whose feed is three known Events (a Plan, its Task, a
-     * Session), one row per `futureShapes` entry hiding `secret`, then one
-     * known Plan log entry.
-     */
     async function mixedProject(secret: string) {
       const projectId = await api.createProject(owner);
       const plan = await createPlan(projectId);
@@ -689,7 +630,6 @@ describeDb("Event stream", () => {
       return { projectId, all, future };
     }
 
-    /** What a reader gets for a stored row it cannot read: its metadata only. */
     function unavailable(row: EventRow): Event {
       return {
         id: row.id,
@@ -709,7 +649,6 @@ describeDb("Event stream", () => {
       };
     }
 
-    /** Neither the stored details nor anything only they contain is on the wire. */
     function expectWithheld(raw: string, secret: string) {
       expect(raw).not.toContain(secret);
       expect(raw).not.toContain("plan.archived");
@@ -727,7 +666,6 @@ describeDb("Event stream", () => {
             await open(projectId, {
               cursor: feedOriginCursor(projectId),
               db,
-              // Batches of 3, and a day between polls that were not full.
               settings: { pollIntervalMs: 86_400_000, batchMaxEvents: 3 },
             })
           ).body,
@@ -753,8 +691,6 @@ describeDb("Event stream", () => {
             MAX_EVENT_STREAM_FRAME_BYTES,
           );
         }
-        // The open, then batches of 3, 3 and 2: an unavailable Event counts
-        // toward the batch like any other.
         expect(counter.transactions).toBe(4);
         await reader.cancel();
         await expectPoolReleased();
@@ -766,7 +702,6 @@ describeDb("Event stream", () => {
         const [firstFuture] = future;
         if (!firstFuture) throw new Error("expected newer rows");
 
-        // Dropped just before the first unavailable Event: it comes first.
         const before = new SseReader((await open(projectId, { lastEventId: all[2]?.cursor })).body);
         expect(await before.next()).toMatchObject({ id: all[2]?.cursor, frame: { type: "ready" } });
         const replay = await before.until((frame) => frame.id === all.at(-1)?.cursor);
@@ -776,8 +711,6 @@ describeDb("Event stream", () => {
         expectWithheld(before.raw, secret);
         await before.cancel();
 
-        // Dropped on the last one: the known Event after it comes next, once,
-        // and the stream stays open with nothing more to send.
         const after = new SseReader(
           (
             await open(projectId, {
@@ -790,7 +723,6 @@ describeDb("Event stream", () => {
         const next = await after.until((frame) => frame.id === all.at(-1)?.cursor);
         expect(eventIds(next)).toEqual([all[7]?.id]);
         expect(eventsOf(next)[0]?.type).toBe("plan.log_appended");
-        // Two heartbeats, so at least one poll ran after that Event.
         const isHeartbeat = (frame: WireFrame) => frame.frame?.type === "heartbeat";
         const quiet = [...(await after.until(isHeartbeat)), ...(await after.until(isHeartbeat))];
         expect(quiet.every(isHeartbeat)).toBe(true);
@@ -818,7 +750,6 @@ describeDb("Event stream", () => {
         await feedHorizonPassed(projectId);
         const blocked = new Set(all.slice(2).map((row) => row.cursor));
 
-        // From the origin, and again from the last Event it delivered.
         for (const [start, delivered] of [
           [{ cursor: feedOriginCursor(projectId) }, all.slice(0, 2)],
           [{ lastEventId: all[1]?.cursor }, []],
@@ -964,7 +895,6 @@ describeDb("Event stream", () => {
         const ready = await reader.next();
         expect(ready?.frame).toEqual({ type: "ready" });
         await revoke();
-        // Written after the revocation: never delivered.
         const before = new Set((await feed(projectA)).map((row) => row.id));
         await writeEvents(projectA, 1);
         const written = (await feed(projectA)).filter((row) => !before.has(row.id));
@@ -984,7 +914,6 @@ describeDb("Event stream", () => {
 
     it("ends a stream whose database fails as a server error, not access_lost", async () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      // The open's own transaction succeeds; the first batch's fails.
       const { db } = instrumentedDb(api.testDb.db, 1);
       const reader = new SseReader((await v1Stream(projectA, { token: owner.token, db })).body);
       expect((await reader.next())?.frame).toEqual({ type: "ready" });
@@ -1014,8 +943,6 @@ describeDb("Event stream", () => {
     for (const { name, table, credential } of recheckFailures) {
       it(`ends a stream whose ${name} recheck query fails as a server error, not access_lost`, async () => {
         const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-        // The open's transaction succeeds; in the first batch's, the access
-        // recheck's own query fails in Postgres (undefined column).
         const db = sabotagedDb(
           api.testDb.db,
           2,
@@ -1034,7 +961,6 @@ describeDb("Event stream", () => {
         expect(reader.raw).not.toContain("access_lost");
         expect(errors).toHaveBeenCalledWith(expect.stringContaining("failed after it opened"));
         await expectPoolReleased();
-        // The view was rolled back with the failed transaction.
         const after = new SseReader((await v1Stream(projectA, { token })).body);
         expect((await after.next())?.frame).toEqual({ type: "ready" });
         await after.cancel();
@@ -1047,7 +973,6 @@ describeDb("Event stream", () => {
       const settings = DEFAULT_EVENT_STREAM_SETTINGS;
       expect(uncountedFrameBytes(settings)).toBe(3 * MAX_EVENT_STREAM_FRAME_BYTES);
       const highWaterMark = queueHighWaterMark(settings);
-      // The queue holds at least one maximal frame.
       expect(highWaterMark).toBeGreaterThanOrEqual(settings.frameMaxBytes);
       expect(
         highWaterMark + uncountedFrameBytes(settings) + settings.batchMaxBytes,
@@ -1080,13 +1005,11 @@ describeDb("Event stream", () => {
         ).body,
       );
       await reader.next();
-      // Stop reading past the deadline.
       await sleep(600);
       const queries = counter.transactions;
       await sleep(200);
       expect(counter.transactions).toBe(queries);
       await expectPoolReleased();
-      // What was queued is still delivered, then the body ends cleanly.
       const frames = await reader.rest();
       expect(frames.length).toBeGreaterThan(0);
       expect(frames.length).toBeLessThan(10);
@@ -1094,9 +1017,6 @@ describeDb("Event stream", () => {
     });
 
     it("does not log a client that leaves before the stream opens as a server failure", async () => {
-      // A browser that navigates away while the stream is opening aborts the
-      // request inside the opening transaction (seen in the dashboard's
-      // browser tests). That is the client leaving, not a failure.
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const { cookie } = await cookieLogin(owner);
       for (const open of [
@@ -1151,7 +1071,6 @@ describeDb("Event stream", () => {
       await reader.next();
       const [first] = await reader.until(isEvent);
       expect(first?.id).toBe(all[0]?.cursor);
-      // Stop reading for longer than the slow-consumer limit.
       await sleep(400);
       await expect(reader.read()).rejects.toMatchObject({ name: "AbortError" });
       await expectPoolReleased();
@@ -1184,9 +1103,6 @@ describeDb("Event stream", () => {
       if (!frames) return;
       expect((await frames.next()).value).toEqual({ type: "ready" });
       expect((await frames.next()).value).toMatchObject({ type: "event" });
-      // Paused at the yield of the first Event. Polls before it may have come
-      // back empty while another test's transaction held the feed horizon
-      // back, each with its own check, so count from here.
       const checksAtPause = checks;
       expect(checksAtPause).toBeGreaterThanOrEqual(1);
       lifecycle.end("abort");
@@ -1238,8 +1154,6 @@ describeDb("Event stream", () => {
 
     beforeAll(async () => {
       const handle = createApiHandler(deps(), { eventStream: FAST });
-      // A minimal Node adapter, as Next.js's: the request aborts when the
-      // client goes away, and the body is piped with backpressure.
       server = createServer(async (req, res) => {
         const abort = new AbortController();
         res.on("close", () => abort.abort());
@@ -1247,7 +1161,6 @@ describeDb("Event stream", () => {
         for (const [name, value] of Object.entries(req.headers)) {
           if (typeof value === "string" && name !== "host") headers.set(name, value);
         }
-        // The harness's better-auth trusts only the app's own host.
         headers.set("host", new URL(ORIGIN).host);
         const response = await handle(
           new Request(`${ORIGIN}${req.url}`, { headers, signal: abort.signal }),
@@ -1286,7 +1199,6 @@ describeDb("Event stream", () => {
       expect(response.headers.get("content-type")).toBe("text/event-stream");
       const reader = new SseReader(response.body);
       await reader.until((frame) => frame.id === logged?.cursor);
-      // The exact bytes: oRPC's opening comment, then id/event/data messages.
       expect(reader.raw.startsWith(": \n\nevent: message\n")).toBe(true);
       expect(reader.raw).toContain(
         `event: message\nid: ${planCreated?.cursor}\ndata: {"type":"ready"}\n\n`,

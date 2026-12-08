@@ -15,9 +15,6 @@ import {
   useEditor,
 } from "./shared";
 
-// The Changelog tab (docs/tracker.md → Changelog): entries grouped by UTC
-// merge date, newest first, as the snapshot orders them.
-
 const ADD_ENTRY_ID = "tracker-add-entry";
 
 function groupByDate(entries: readonly ChangelogEntryView[]): [string, ChangelogEntryView[]][] {

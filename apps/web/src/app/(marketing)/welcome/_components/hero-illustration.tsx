@@ -1,14 +1,10 @@
 import { hexagonPoints } from "../../../../design-system/icon";
 
-// The hero honeycomb from the design: navy cells, a few tint cells at the
-// edges, and the honey hub joined by spokes to six honey nodes. Decorative.
-
 type CellTone = "hive" | "tint" | "honey";
 
 const RADIUS = 32.33;
 const HUB = { x: 772, y: 113.3 };
 
-/** Rows of the honeycomb: the row's centre line and its cells as [x, tone]. */
 const ROWS: ReadonlyArray<{ y: number; cells: ReadonlyArray<[number, CellTone]> }> = [
   {
     y: 51,
@@ -57,7 +53,6 @@ const ROWS: ReadonlyArray<{ y: number; cells: ReadonlyArray<[number, CellTone]> 
   },
 ];
 
-/** The six cells around the hub, each with a honey node. */
 const NODES: ReadonlyArray<[number, number]> = [
   [736, 51],
   [808, 51],
@@ -86,8 +81,6 @@ export function HeroIllustration() {
           <line key={`${x},${y}`} x1={HUB.x} y1={HUB.y} x2={x} y2={y} />
         ))}
       </g>
-      {/* The buzz: each node pulses a honey glow, one after another. Stops
-          under prefers-reduced-motion (landing.css). */}
       <g className="lp-honeycomb-pulses">
         {NODES.map(([x, y], index) => (
           <circle

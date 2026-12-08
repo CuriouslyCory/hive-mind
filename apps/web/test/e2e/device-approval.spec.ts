@@ -12,16 +12,10 @@ import { CLI_CLIENT_ID } from "../../src/server/auth";
 import { E2E_BASE_URL, e2eDatabaseUrl } from "./e2e-env";
 import { signedInPage as signedInPageAs, testUsers } from "./support";
 
-// The CLI's device login in a real browser: the CLI side speaks the protocol
-// over HTTP, and a signed-in browser approves or denies on /device. Users and
-// their login sessions are written directly (better-auth's testUtils, with
-// the app's secret), never through GitHub.
-
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
 let pool: pg.Pool;
 let users: TestHelpers;
-/** The CLI: no cookies, only the device protocol. */
 let cli: APIRequestContext;
 
 test.beforeAll(async () => {
@@ -61,11 +55,6 @@ async function pollOnce(deviceCode: string) {
   return { status: response.status(), body: (await response.json()) as Record<string, unknown> };
 }
 
-/**
- * Polls as the CLI must after its first request: wait `interval` seconds
- * before each request, and five seconds more after each slow_down. Returns
- * the first answer that is neither slow_down nor authorization_pending.
- */
 async function pollUntilDecided(flow: DeviceCodeResponse) {
   let interval = flow.interval;
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -85,12 +74,10 @@ async function storedStatus(userCode: string) {
   return result.rows[0]?.status;
 }
 
-/** "ABCDEFGH" as the page shows it. */
 function shown(userCode: string) {
   return `${userCode.slice(0, 4)}-${userCode.slice(4)}`;
 }
 
-/** Captures the next request the page sends that `matches`, and aborts it. */
 function captureRequest(page: Page, matches: (url: URL, method: string) => boolean) {
   return new Promise<{ headers: Record<string, string>; body: Buffer }>((resolve) => {
     void page.route(
@@ -155,7 +142,6 @@ test.describe("signed in", () => {
     await page.goto(flow.verification_uri_complete);
     await expect(page.getByText(shown(flow.user_code), { exact: true })).toBeVisible();
     await expect(page.getByText(user.email, { exact: false })).toBeVisible();
-    // Opening the link twice is still not consent.
     await page.reload();
     expect(await storedStatus(flow.user_code)).toBe("pending");
 
@@ -169,7 +155,6 @@ test.describe("signed in", () => {
     });
     expect(await loginSession.json()).toMatchObject({ user: { id: user.id } });
 
-    // Redeemed: the code is gone, so even an immediate poll finds nothing.
     expect(await pollOnce(flow.device_code)).toMatchObject({
       status: 400,
       body: { error: "invalid_grant" },
@@ -220,7 +205,6 @@ test.describe("signed in", () => {
     const flow = await startDeviceFlow();
     await page.goto(flow.verification_uri_complete);
 
-    // The exact server action request the Approve button sends, not sent.
     const action = captureRequest(
       page,
       (url, method) => method === "POST" && url.pathname === "/device",
@@ -233,7 +217,6 @@ test.describe("signed in", () => {
         ([name]) => !["cookie", "content-length", "host"].includes(name),
       ),
     );
-    /** Sends the captured action again with the page's cookies and `origin`. */
     async function replay(origin: string | undefined) {
       const { origin: _captured, ...rest } = replayHeaders;
       const response = await page.request.post(flow.verification_uri_complete, {
@@ -244,18 +227,14 @@ test.describe("signed in", () => {
       return { status: response.status(), text: await response.text() };
     }
 
-    // Next.js rejects an action whose Origin names another host.
     const crossOrigin = await replay("https://evil.example");
     expect(crossOrigin.status).not.toBe(200);
     expect(await storedStatus(flow.user_code)).toBe("pending");
 
-    // Next.js runs an action with no Origin at all; the action refuses it.
     const noOrigin = await replay(undefined);
     expect(noOrigin.text).toContain("cross-origin");
     expect(await storedStatus(flow.user_code)).toBe("pending");
 
-    // The same request from the page's own origin works, so the two above
-    // failed because of their origin and nothing else.
     await replay(E2E_BASE_URL);
     expect(await storedStatus(flow.user_code)).toBe("approved");
   });

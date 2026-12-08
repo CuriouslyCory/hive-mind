@@ -5,8 +5,6 @@ on:
   push:
     branches: [main]
 
-# One run per ref. New pushes to a PR cancel its older run; runs on main
-# always finish so every merged commit gets a result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -20,8 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # Same image as the root compose.yaml. pgvector ships in it but is not
-    # enabled until M5 adds the CREATE EXTENSION migration.
     services:
       postgres:
         image: pgvector/pgvector:pg18
@@ -42,10 +38,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Installs the pnpm version from package.json (packageManager /
-      # devEngines.packageManager) and Node from .nvmrc, then runs
-      # `pnpm install --frozen-lockfile` (require-lockfile also fails the job
-      # if pnpm-lock.yaml is missing). No actions/setup-node needed.
       - name: Set up pnpm and Node, install dependencies
         id: setup
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
@@ -60,23 +52,14 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      # GitHub Actions sets CI=true, so the db test harness fails (rather than
-      # skips) database tests if TEST_DATABASE_URL is ever missing here.
       - name: Test
         run: pnpm test
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
-      # scripts/install.sh against a local fixture server and file:// mirror.
-      # The npm launcher's pack/install tests run in `pnpm test` (apps/cli).
-      # Native binaries are tested per target in cli-native.yml.
       - name: Installer tests
         run: pnpm test:install
 
-      # The build reads no env today (auth and the database pool are created on
-      # the first request), but env validation is never skipped, so any future
-      # build-time read gets clearly fake values for every required variable.
-      # Nothing connects to DATABASE_URL during the build; CI never migrates.
       - name: Build
         run: pnpm build
         env:
@@ -87,10 +70,6 @@ jobs:
           GITHUB_CLIENT_SECRET: ci-placeholder-github-client-secret
           OAUTH_PROXY_SECRET: ci-placeholder-oauth-proxy-secret
 
-      # Runs even if an earlier check failed (as long as dependencies were
-      # installed), so one CI run reports both test failures and drift.
-      # `git diff` misses a newly generated .sql file because it is untracked,
-      # so `git status --porcelain` is checked as well.
       - name: Check for schema changes without a migration
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
@@ -112,8 +91,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # global-setup.ts creates and migrates its own hivemind_e2e_<uuid>
-    # database on this server and drops it afterwards.
     services:
       postgres:
         image: pgvector/pgvector:pg18
@@ -141,10 +118,6 @@ jobs:
           cache: true
           require-lockfile: true
 
-      # The browser build is tied to the Playwright version (pinned exactly in
-      # apps/web/package.json), so the version is the cache key. A cache hit
-      # restores only ~/.cache/ms-playwright; Chromium's system libraries
-      # still come from apt on every run.
       - name: Read the Playwright version
         id: playwright
         working-directory: apps/web
@@ -169,10 +142,6 @@ jobs:
         working-directory: apps/web
         run: pnpm exec playwright install-deps chromium
 
-      # E2E_SERVER=start serves this build with `next start`, so the browser
-      # tests exercise production mode (Secure, __Secure- prefixed cookies).
-      # The placeholders are the same as in the ci job; the app server gets
-      # its own throwaway values from apps/web/test/e2e/e2e-env.ts.
       - name: Build
         run: pnpm build
         env:
@@ -183,9 +152,6 @@ jobs:
           GITHUB_CLIENT_SECRET: ci-placeholder-github-client-secret
           OAUTH_PROXY_SECRET: ci-placeholder-oauth-proxy-secret
 
-      # turbo.json makes test:e2e depend on @hivemind/cli#build, so the specs
-      # that run the compiled CLI (apps/cli/dist/hivemind) always get one
-      # built from this commit.
       - name: Browser tests
         id: e2e
         run: pnpm test:e2e
@@ -193,8 +159,6 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
           E2E_SERVER: start
 
-      # The HTML report includes the traces kept for failed tests
-      # (trace: retain-on-failure); test-results has the raw files.
       - name: Upload the Playwright report
         if: ${{ failure() && steps.e2e.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

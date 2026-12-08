@@ -1,0 +1,65 @@
+import { emptyJsxContainers, findComments, parseScript, type Range } from "./scan.ts";
+
+export function stripComments(path: string, source: string): string {
+  const removable = findComments(path, source).filter((comment) => !comment.directive);
+  if (removable.length === 0) return source;
+  const containers = emptyJsxContainers(path, source);
+  const ranges = removable.map((comment) => {
+    const container = containers.find(
+      (candidate) => candidate.start <= comment.start && comment.end <= candidate.end,
+    );
+    return container ?? { start: comment.start, end: comment.end };
+  });
+  const unique = ranges.filter(
+    (range, index) => ranges.findIndex((other) => other.start === range.start) === index,
+  );
+  let result = source;
+  for (const range of unique.toReversed()) {
+    result = removeRange(result, range);
+  }
+  parseScript(path, result);
+  return result;
+}
+
+function removeRange(source: string, { start, end }: Range): string {
+  const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+  const lineEnd = lineEndAt(source, end);
+  const before = source.slice(lineStart, start);
+  const after = source.slice(end, lineEnd);
+  if (before.trim() === "" && after.trim() === "") {
+    return removeWholeLines(source, lineStart, lineEnd);
+  }
+  if (after.trim() === "") {
+    return source.slice(0, start).trimEnd() + source.slice(end);
+  }
+  if (before.trim() === "") {
+    return source.slice(0, start) + source.slice(end).trimStart();
+  }
+  const joined = source.slice(0, start).trimEnd();
+  const rest = source.slice(end).trimStart();
+  const tight =
+    /[([]$/.test(joined) || /^[)\],;]/.test(rest) || (joined.endsWith("{") && rest.startsWith("}"));
+  return tight ? joined + rest : `${joined} ${rest}`;
+}
+
+function lineEndAt(source: string, offset: number): number {
+  const newline = source.indexOf("\n", offset);
+  return newline === -1 ? source.length : newline;
+}
+
+function removeWholeLines(source: string, lineStart: number, lineEnd: number): string {
+  let removeEnd = lineEnd < source.length ? lineEnd + 1 : lineEnd;
+  const previousBlank = lineStart === 0 || isBlankLineEndingAt(source, lineStart - 1);
+  if (previousBlank) {
+    const nextEnd = lineEndAt(source, removeEnd);
+    if (removeEnd < source.length && source.slice(removeEnd, nextEnd).trim() === "") {
+      removeEnd = nextEnd < source.length ? nextEnd + 1 : nextEnd;
+    }
+  }
+  return source.slice(0, lineStart) + source.slice(removeEnd);
+}
+
+function isBlankLineEndingAt(source: string, newlineIndex: number): boolean {
+  const previousStart = source.lastIndexOf("\n", newlineIndex - 1) + 1;
+  return source.slice(previousStart, newlineIndex).trim() === "";
+}

@@ -17,7 +17,6 @@ const snapshot = (patch: Partial<ProjectEventStreamSnapshot>): ProjectEventStrea
 const render = (value: ProjectEventStreamSnapshot | null) =>
   renderToStaticMarkup(createElement(LiveStatusView, { snapshot: value }));
 
-/** The live region's content. */
 const announced = (html: string) => /<output aria-live="polite">(.*?)<\/output>/.exec(html)?.[1];
 
 describe("LiveStatusView", () => {
@@ -28,7 +27,6 @@ describe("LiveStatusView", () => {
     expect(announced(reconnecting)).toBe("Reconnecting.");
     expect(reconnecting).toContain("Showing data from <time");
 
-    // A refresh moves only the time, so the announced text does not change.
     const later = render(
       snapshot({
         status: { kind: "reconnecting", attempt: 1, nextAttemptAt: null },

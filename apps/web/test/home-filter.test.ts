@@ -11,8 +11,6 @@ import {
 } from "../src/server/dashboard/home-params";
 import { type HomeParams, MAX_HOME_QUERY_LENGTH } from "../src/server/dashboard/home-types";
 
-// The home page's filter field against other navigation, with fake timers.
-
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const at = (patch: Partial<HomeParams> = {}): HomeParams => ({ ...DEFAULT_HOME_PARAMS, ...patch });
 
@@ -50,12 +48,10 @@ describe("the home page's filter", () => {
   it("drops a pending edit when another navigation renders, and shows the URL's filter", () => {
     const { navigate, filter } = setup(at({ q: "old" }));
     filter.edit("new");
-    // A rail link was followed before the debounce ran out.
     expect(filter.rendered(at({ q: "old", projectId: PROJECT }))).toBe("old");
     vi.advanceTimersByTime(FILTER_DEBOUNCE_MS * 2);
     expect(navigate).not.toHaveBeenCalled();
 
-    // The next edit builds on the rendered state.
     filter.submit("new");
     expect(navigate).toHaveBeenCalledExactlyOnceWith(`/?project=${PROJECT}&q=new`);
   });
@@ -64,7 +60,6 @@ describe("the home page's filter", () => {
     const { filter } = setup();
     filter.submit("pars");
     filter.edit("parser");
-    // The request for "pars" renders while "parser" is still pending.
     expect(filter.rendered(at({ q: "pars" }))).toBeNull();
   });
 
@@ -72,10 +67,8 @@ describe("the home page's filter", () => {
     const { navigate, filter } = setup(at({ q: "parser" }));
     filter.submit("");
     expect(navigate).toHaveBeenLastCalledWith("/");
-    // The read for "" is slow; the reader types the old filter again.
     filter.submit("parser");
     expect(navigate).toHaveBeenLastCalledWith("/?q=parser");
-    // Clearing the box during that read still applies.
     filter.edit("");
     vi.advanceTimersByTime(FILTER_DEBOUNCE_MS);
     expect(navigate).toHaveBeenLastCalledWith("/");
@@ -98,7 +91,6 @@ describe("the home page's filter", () => {
     expect(navigate).toHaveBeenCalledExactlyOnceWith("/?q=parser");
     vi.advanceTimersByTime(FILTER_DEBOUNCE_MS);
     expect(navigate).toHaveBeenCalledTimes(1);
-    // Nothing pending: blur requests nothing.
     filter.blur();
     expect(navigate).toHaveBeenCalledTimes(1);
   });
@@ -115,7 +107,6 @@ describe("the home page's filter", () => {
   it("follows a filter changed elsewhere, such as Clear filters", () => {
     const { navigate, filter } = setup(at({ q: "parser" }));
     expect(filter.rendered(at())).toBe("");
-    // The rendered q is now the last requested one.
     filter.submit("");
     expect(navigate).not.toHaveBeenCalled();
   });

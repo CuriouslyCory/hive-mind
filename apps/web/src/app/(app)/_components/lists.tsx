@@ -4,9 +4,6 @@ import type { EventView, SessionSummary } from "../../../server/dashboard/querie
 import { AttributionText, Optional, SessionStatusText, Timestamp } from "./format";
 import { planPath, sessionPath } from "./paths";
 
-// Lists shared by several dashboard pages.
-
-/** Sessions as a table: who, where, focus and liveness. */
 export function SessionTable({
   projectId,
   sessions,
@@ -62,7 +59,6 @@ export function SessionTable({
   );
 }
 
-/** The Plan and Task a Session is attached to, if any. */
 export function SessionFocus({
   projectId,
   session,
@@ -84,7 +80,6 @@ export function SessionFocus({
   );
 }
 
-/** Events, newest first: who, what and when, with links to what they affected. */
 export function EventList({
   projectId,
   events,

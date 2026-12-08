@@ -68,50 +68,18 @@ import { projectEvent } from "../event-projection";
 import { describeEvent } from "./event-text";
 import { type DashboardSnapshot, projectFeedCursor, runDashboardSnapshot } from "./snapshot";
 
-// Display projections for the dashboard pages (issue #11, step 5). Each page
-// loads everything it shows with one call here, in one snapshot
-// (`runDashboardSnapshot`):
-//
-// - Authorization comes first and runs inside the snapshot: the signed-in
-//   User must be a current Member of the Project's Organization, read from
-//   `member` (M2's `recheckProjectAccess`). The login session's
-//   `activeOrganizationId` is never consulted.
-// - Child lookups (a Plan by key, a Session by id) always include the
-//   Project, so a child of another Project and an absent child both return
-//   `null`, as does an inaccessible Project; the page answers `notFound()`.
-// - Coordination rules (Task progress, usable claims, effective Session
-//   liveness, overlaps) come from M2's read functions in `@hivemind/db`,
-//   judged at the snapshot's database `now`. Nothing here infers them from
-//   timestamps or claim columns.
-// - Every list is bounded and keyset-paged. Cursors are opaque, bound to the
-//   list they came from (`../api/keyset`), and travel in search params; one
-//   that does not decode, or names no row of its list, shows the first page.
-// - A Session or Event attributed to a Project key shows the key, never the
-//   key's creator or any User.
-
-/** Rows per page of the dashboard's paged lists. */
 export const DASHBOARD_PAGE_SIZE = 20;
-/** Events per page of an activity list or Session timeline. */
 export const DASHBOARD_EVENT_PAGE_SIZE = 50;
-/** The longest cursor a search param may carry (the API's cursor bound). */
 export const MAX_CURSOR_LENGTH = 512;
-/** ADRs in the overview's "Recent ADRs". */
 export const RECENT_ADR_COUNT = 5;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// --- Display types ------------------------------------------------------------
-
-/** Who an Event, Plan or Session is attributed to. */
 export type Attribution =
   | { kind: "user"; userId: string; name: string | null }
   | {
       kind: "project_key";
       keyId: string;
-      /**
-       * The key's name, or null once it is revoked. Never the key's secret
-       * prefix (`apikey.start`): every Member sees attributions.
-       */
       name: string | null;
       revoked: boolean;
     }
@@ -125,13 +93,11 @@ export interface ProjectHeader {
   organizationName: string;
 }
 
-/** A page of a list and the cursor of the next page, if there is one. */
 export interface DashboardPage<T> {
   items: T[];
   nextCursor: string | null;
 }
 
-/** A bounded list that is not paged: `complete` is false when more exist. */
 export interface DashboardSection<T> {
   items: T[];
   complete: boolean;
@@ -163,7 +129,6 @@ export interface SessionSummary {
   id: string;
   agent: string;
   intent: string;
-  /** The effective status at the snapshot's database time. */
   status: SessionStatus;
   owner: Attribution;
   machine: string | null;
@@ -190,7 +155,6 @@ export interface LiveSessionSummary extends SessionSummary {
   claimCount: number;
 }
 
-/** A Session as other records name it (a claim holder, one side of an overlap). */
 export interface SessionLabel {
   id: string;
   agent: string;
@@ -219,9 +183,7 @@ export interface EventView {
   task: TaskRef | null;
   sessionId: string | null;
   effectiveAt: Date;
-  /** Escaped plain text. */
   text: string;
-  /** Markdown for the markdown renderer (a Plan log entry), or null. */
   markdown: string | null;
 }
 
@@ -231,19 +193,12 @@ export interface TaskRow {
   title: string;
   status: TaskStatus;
   blockedReason: string | null;
-  /** The usable claim at the snapshot's time (M2's `TaskView`), or null. */
   claim: { holder: SessionLabel | null; sessionId: string; leaseExpiresAt: Date } | null;
 }
 
-/** What every Project page shows and needs, besides its own data. */
 export interface ProjectPageBase {
   project: ProjectHeader;
-  /** The snapshot's database time; relative times and liveness are as of it. */
   asOf: Date;
-  /**
-   * Where the page's live updates start: the snapshot's feed fence as the
-   * Project's opaque stream cursor (`projectFeedCursor`).
-   */
   feedCursor: string;
 }
 
@@ -252,7 +207,6 @@ export interface ProjectOverview extends ProjectPageBase {
   liveSessions: DashboardSection<LiveSessionSummary>;
   recentSessions: DashboardPage<SessionSummary>;
   overlaps: DashboardSection<OverlapView>;
-  /** The published ADRs a sync changed most recently, at most `RECENT_ADR_COUNT`. */
   recentAdrs: AdrSummary[];
 }
 
@@ -275,26 +229,20 @@ export interface SessionDetail extends ProjectPageBase {
   events: DashboardPage<EventView>;
 }
 
-/** What hive-mind's copy of the ADRs is as of: the Project's last ADR sync. */
 export interface AdrSyncView {
   commitSha: string;
   syncedAt: Date;
   syncedBy: Attribution;
 }
 
-/** An ADR number as a list shows it. `state` is never shown as a status. */
 export interface AdrSummary {
   number: number;
-  /** The file's H1, or the reserved title while no file was synced. */
   title: string;
-  /** From the synced file; null while only reserved. */
   status: AdrStatus | null;
   state: AdrState;
-  /** When a sync last changed the row. */
   syncedAt: Date | null;
 }
 
-/** A number reserved with `adr new` whose file has not been synced yet. */
 export interface AdrReservationView {
   number: number;
   title: string;
@@ -304,48 +252,32 @@ export interface AdrReservationView {
   reservedAt: Date;
 }
 
-/** Pages on the ADR list: every ADR page carries the last sync. */
 export interface AdrPageBase extends ProjectPageBase {
-  /** Null when the Project's ADRs were never synced. */
   lastSync: AdrSyncView | null;
 }
 
 export interface AdrList extends AdrPageBase {
-  /** The `?status=` filter applied, or null for every status. */
   status: AdrStatus | null;
-  /** Published ADRs with the status, highest number first. */
   adrs: DashboardPage<AdrSummary>;
-  /** ADRs an earlier sync found and a later one did not, highest number first. */
   removed: DashboardPage<AdrSummary>;
-  /** Reserved numbers with no synced file, whatever the filter, highest first. */
   reservations: DashboardPage<AdrReservationView>;
 }
 
 export interface AdrDetail extends AdrPageBase {
   adr: AdrSummary & {
     slug: string;
-    /** The synced file's path; null while only reserved. */
     path: string | null;
     date: string | null;
-    /** The sync head commit at which this copy's content last changed. */
     commitSha: string | null;
-    /** The file after its frontmatter, for the markdown renderer; null while only reserved. */
     body: string | null;
     reservation: AdrReservationView | null;
-    /** A file took this number though it was reserved for another ADR. */
     reservationTaken: boolean;
   };
-  /** What this ADR supersedes, then what those supersede, with depth. */
   supersedes: AdrLink[];
-  /** Published ADRs that supersede this one, then their successors, with depth. */
   supersededBy: AdrLink[];
-  /** The links continue past `MAX_ADR_CHAIN_DEPTH` in at least one direction. */
   chainTruncated: boolean;
 }
 
-// --- Cursors ------------------------------------------------------------------
-
-/** A search param value as one bounded string, or undefined. */
 export function cursorParam(value: string | string[] | undefined): string | undefined {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_CURSOR_LENGTH
     ? value
@@ -361,17 +293,10 @@ function decodePosition(
   try {
     return decodeKeysetCursor(scope, cursor, fields);
   } catch {
-    // A cursor from another list, an old link or a hand-edited URL: start over.
     return null;
   }
 }
 
-// --- Authorization and attribution ------------------------------------------------
-
-/**
- * The Project's header if `userId` is a current Member of its Organization,
- * else null (absent and inaccessible alike).
- */
 async function readableProject(
   context: CoordinationContext,
   userId: string,
@@ -417,11 +342,6 @@ interface Attributions {
   key(keyId: string): Attribution;
 }
 
-/**
- * Display names for Users and Project keys. Keys are looked up only among
- * this Project's bound keys; a revoked key (its binding is gone) shows as
- * revoked by id.
- */
 async function loadAttributions(
   tx: Transaction,
   projectId: string,
@@ -467,7 +387,6 @@ function unique(values: Iterable<string | null>): string[] {
 function sessionOwner(session: SessionState, names: Attributions): Attribution {
   if (session.ownerKind === "key" && session.keyId) return names.key(session.keyId);
   if (session.userId) return names.user(session.userId);
-  // agent_session's owner check constraint rules this out.
   throw new Error(`Session ${session.id} has no owner.`);
 }
 
@@ -477,7 +396,6 @@ function eventActor(row: EventRow, names: Attributions): Attribution {
   return { kind: "system" };
 }
 
-/** Tasks of the Project by id, with their Plan's key. */
 async function loadTaskRefs(
   tx: Transaction,
   projectId: string,
@@ -507,7 +425,6 @@ async function loadTaskRefs(
   );
 }
 
-/** Sessions of the Project by id, as labels with effective status. */
 async function loadSessionLabels(
   context: CoordinationContext,
   projectId: string,
@@ -537,7 +454,6 @@ async function loadSessionLabels(
   );
 }
 
-/** Session summaries for display, with owners, Plan keys and attached Tasks. */
 async function summarizeSessions(
   context: CoordinationContext,
   projectId: string,
@@ -579,7 +495,6 @@ async function summarizeSessions(
   });
 }
 
-/** Events for display: text from projected Events only, with attributions. */
 async function viewEvents(
   context: CoordinationContext,
   projectId: string,
@@ -601,8 +516,6 @@ async function viewEvents(
     rows.map((row) => row.taskId),
   );
   return rows.map((row) => {
-    // Through the shared projection, so an Event this build cannot read
-    // renders as unavailable and its stored payload never reaches the page.
     const event = projectEvent(row);
     const number = row.planId ? numbers.get(row.planId) : undefined;
     const { text, markdown } = describeEvent(event.type, event.payload);
@@ -626,7 +539,6 @@ function principalAttribution(principal: Principal, names: Attributions): Attrib
   return principal.kind === "user" ? names.user(principal.userId) : names.key(principal.keyId);
 }
 
-/** The ids `loadAttributions` needs to name `principals`. */
 function principalIds(principals: readonly (Principal | null | undefined)[]): AttributionIds {
   return {
     userIds: principals.map((p) => (p?.kind === "user" ? p.userId : null)),
@@ -668,17 +580,12 @@ function toAdrReservationView(view: AdrView, names: Attributions): AdrReservatio
   );
 }
 
-/**
- * The file after its frontmatter, which is shown separately and never
- * rendered as markdown. Null for a stored file this build cannot parse.
- */
 function adrBody(contentMd: string | null): string | null {
   if (contentMd === null) return null;
   const parsed = parseAdrContent(contentMd);
   return parsed.ok ? parsed.adr.body : null;
 }
 
-/** A page of the Project's ADRs matching `filter`, highest number first. */
 async function adrPage(
   tx: Transaction,
   projectId: string,
@@ -717,7 +624,6 @@ function toPlanSummary(view: {
   };
 }
 
-/** A page of Events matching `filter`, newest first, continued by seq. */
 async function eventPage(
   context: CoordinationContext,
   projectId: string,
@@ -739,7 +645,6 @@ async function eventPage(
   };
 }
 
-/** A page of Sessions, newest first, continued by Session id (M2's `listSessions`). */
 async function sessionPage(
   context: CoordinationContext,
   projectId: string,
@@ -750,7 +655,6 @@ async function sessionPage(
   const position = decodePosition(scope, cursor, [UUID_POSITION]);
   const input = { projectId, ...filter, limit: DASHBOARD_PAGE_SIZE };
   let page = await readSessions(context, { ...input, after: position?.[0] });
-  // A cursor naming no Session of this list: show the first page.
   if (page.status === "invalid_cursor") page = await readSessions(context, input);
   if (page.status !== "ok") throw new Error("The first page of Sessions has no cursor.");
   return {
@@ -759,12 +663,6 @@ async function sessionPage(
   };
 }
 
-// --- Pages --------------------------------------------------------------------
-
-/**
- * `/`: a page of the Projects in the User's Organizations, oldest first,
- * with each Organization's name.
- */
 export async function loadProjectList(
   db: Db,
   userId: string,
@@ -809,17 +707,10 @@ export async function loadProjectList(
 }
 
 export interface OverviewCursors {
-  /** Active Plans page. */
   plans?: string;
-  /** Recent (ended or abandoned) Sessions page. */
   recent?: string;
 }
 
-/**
- * `/projects/[projectId]`: active Plans with progress, live Sessions with
- * declared Scopes, recent Sessions, overlap warnings and recent ADRs. Null
- * when the Project is absent or the User cannot read it.
- */
 export async function loadProjectOverview(
   db: Db,
   userId: string,
@@ -840,8 +731,6 @@ export async function loadProjectOverview(
     });
     const lastPlan = plans.items.at(-1);
 
-    // M2's status read: live Sessions with declared Scopes and usable claim
-    // counts, and overlap results, at this snapshot's `now`.
     const status = await readProjectStatus(context, {
       projectId,
       sectionLimit: MAX_STATUS_SECTION_ITEMS,
@@ -918,12 +807,6 @@ export interface PlanCursors {
   sessions?: string;
 }
 
-/**
- * `/projects/[projectId]/plans/[planKey]`: the Plan with its body and
- * progress, a page of its Tasks by position with usable claims, a page of
- * its activity (Events) and a page of the Sessions attached to it. Null when
- * the Project is unreadable or `ref` names no Plan of it.
- */
 export async function loadPlanDetail(
   db: Db,
   userId: string,
@@ -1021,12 +904,6 @@ export interface SessionCursors {
   scopes?: string;
 }
 
-/**
- * `/projects/[projectId]/sessions/[sessionId]`: the Session with its intent,
- * effective status and end summary, a page of its Scopes (declared and
- * touched, oldest first) and a page of its Event timeline (newest first).
- * Null when the Project is unreadable or the id names no Session of it.
- */
 export async function loadSessionDetail(
   db: Db,
   userId: string,
@@ -1082,7 +959,6 @@ export async function loadSessionDetail(
   });
 }
 
-/** A `?status=` value as an ADR status; anything else means no filter. */
 export function adrStatusParam(value: string | string[] | undefined): AdrStatus | undefined {
   return typeof value === "string" && (ADR_STATUSES as readonly string[]).includes(value)
     ? (value as AdrStatus)
@@ -1090,25 +966,15 @@ export function adrStatusParam(value: string | string[] | undefined): AdrStatus 
 }
 
 export interface AdrListCursors {
-  /** Published ADRs page. */
   adrs?: string;
-  /** Removed ADRs page. */
   removed?: string;
-  /** Reserved numbers page. */
   reserved?: string;
 }
 
 export interface AdrListOptions extends AdrListCursors {
-  /** The `?status=` filter; a value that is not an ADR status is ignored. */
   status?: string;
 }
 
-/**
- * `/projects/[projectId]/adrs`: the Project's ADRs with their status, the
- * removed ones, and the reserved numbers with no synced file, with the last
- * sync. A `status` that is not an ADR status shows every status. Null when
- * the Project is absent or the User cannot read it.
- */
 export async function loadAdrList(
   db: Db,
   userId: string,
@@ -1162,13 +1028,6 @@ export async function loadAdrList(
   });
 }
 
-/**
- * `/projects/[projectId]/adrs/[number]`: one ADR by number (`3`, `0003` or
- * `ADR-0003`) with its metadata, its file's text after the frontmatter, its
- * reservation and its supersedes links both ways (bounded depth), with the
- * last sync. Null when the Project is unreadable or the number names no ADR
- * of it.
- */
 export async function loadAdrDetail(
   db: Db,
   userId: string,

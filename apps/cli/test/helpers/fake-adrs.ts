@@ -9,16 +9,6 @@ import {
 import { sendJson, sendOrpcError } from "./api-server.ts";
 import type { CoordinationRequest, FakeOwner } from "./fake-coordination.ts";
 
-/**
- * In-memory ADR routes for the fake backend (issue #19): reservations with
- * creation replay and the floor rule, content upload parsed with the real
- * contract parser and addressed by its own sha256, and a compare-and-set
- * sync that marks absent rows removed and raises the counter. It answers
- * with the contract's DTO shapes. Notices are reduced to the two the CLI
- * prints specially (`ADR_RESERVATION_TAKEN`, `ADR_NUMBER_UNRESERVED`); the
- * real rules are tested in packages/db and apps/web.
- */
-
 type Actor = { kind: "user"; userId: string } | { kind: "project_key"; keyId: string };
 
 export interface FakeAdrRow {
@@ -52,20 +42,15 @@ export interface FakeAdrSync {
   commitSha: string;
   syncedAt: string;
   syncedBy: Actor;
-  /** The manifest, to answer a repeat of the same sync as a replay. */
   manifest: string;
 }
 
 export interface FakeAdrs {
-  /** Rows by Project, then number. */
   rows: Map<string, Map<number, FakeAdrRow>>;
-  /** Uploaded valid content by sha256 (any Project). */
   contents: Map<string, string>;
   syncs: Map<string, FakeAdrSync>;
   next: Map<string, number>;
-  /** The next reservation gets exactly this number (then the knob clears). */
   forceNextNumber: number | undefined;
-  /** Answer the next reservation with this CONFLICT message (then the knob clears). */
   reserveConflict: string | undefined;
   handle(request: CoordinationRequest, response: ServerResponse): Promise<void>;
 }
@@ -136,7 +121,6 @@ export function createFakeAdrs(
       const own = projectRows(projectId);
       const [, sub] = parts;
 
-      // GET /adrs
       if (sub === undefined && method === "GET") {
         const status = query.get("status");
         const state = query.get("state");
@@ -153,7 +137,6 @@ export function createFakeAdrs(
         });
       }
 
-      // POST /adrs: reserve
       if (sub === undefined && method === "POST") {
         const adrId = String(body.adrId);
         const outcome = replay("adr", adrId, owner, {
@@ -223,7 +206,6 @@ export function createFakeAdrs(
         return ok({ adr: detail(row), created: true });
       }
 
-      // POST /adrs/contents
       if (sub === "contents" && method === "POST") {
         const files = Array.isArray(body.files) ? (body.files as Record<string, unknown>[]) : [];
         if (files.length === 0 || files.length > 50) return badRequest();
@@ -262,7 +244,6 @@ export function createFakeAdrs(
         return ok({ files: results });
       }
 
-      // POST /adrs/sync
       if (sub === "sync" && method === "POST") {
         const commitSha = String(body.commitSha);
         const base = (body.baseCommitSha ?? null) as string | null;
@@ -432,7 +413,6 @@ export function createFakeAdrs(
         });
       }
 
-      // GET /adrs/{number}
       if (sub !== undefined && method === "GET" && /^[1-9][0-9]{0,3}$/.test(sub)) {
         const row = own.get(Number(sub));
         if (!row) return sendOrpcError(response, 404, "NOT_FOUND", "ADR not found.");

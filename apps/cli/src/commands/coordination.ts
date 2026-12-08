@@ -1,9 +1,3 @@
-/**
- * Helpers shared by the coordination commands (plan, task, session, scope,
- * status): Project and Session resolution, creation IDs, pages, and the
- * one-line human formats.
- */
-
 import { randomUUID } from "node:crypto";
 import {
   cursorSchema,
@@ -32,7 +26,6 @@ export const PROJECT_OPTION = {
   description: "Project id (default: the Project in the nearest .hivemind.json)",
 } as const satisfies OptionSpec;
 
-/** Also the variable `session start` tells the user to export. */
 export const SESSION_ENV = "HIVEMIND_SESSION";
 
 export const SESSION_OPTION = {
@@ -74,12 +67,6 @@ export async function projectOf(context: CommandContext): Promise<string> {
   return projectId;
 }
 
-/**
- * The Session a command acts through: `--session`, then a nonempty
- * HIVEMIND_SESSION, else undefined. Never chosen from the server's live
- * Sessions. A malformed value is a usage error, whichever source it came
- * from; ownership is the server's to check.
- */
 export function optionalSessionOf(context: CommandContext): string | undefined {
   const flag = stringOption(context, "session");
   const fromEnv = context.env[SESSION_ENV] ?? "";
@@ -112,7 +99,6 @@ export function requireUuid(value: string, what: string, hint?: string): string 
   return value;
 }
 
-/** `PLAN-12` (any case) or a Plan UUID. */
 export function planRefOf(value: string): PlanRef {
   const normalized = /^plan-/i.test(value) ? value.toUpperCase() : value;
   if (!planRefSchema.safeParse(normalized).success) {
@@ -121,7 +107,6 @@ export function planRefOf(value: string): PlanRef {
   return normalized;
 }
 
-/** `--id` when given (validated), else a new UUID: generated once per invocation. */
 export function creationId(context: CommandContext): string {
   const given = stringOption(context, "id");
   if (given === undefined) return randomUUID();
@@ -148,7 +133,6 @@ export function pageOf(context: CommandContext): PageInput {
   return page;
 }
 
-/** One value of a fixed set, for `--status` and similar. */
 export function choiceOf<T extends string>(value: string, choices: readonly T[], flag: string): T {
   if (!(choices as readonly string[]).includes(value)) {
     throw usageError(`${flag} must be one of: ${choices.join(", ")}.`);
@@ -156,14 +140,6 @@ export function choiceOf<T extends string>(value: string, choices: readonly T[],
   return value as T;
 }
 
-/**
- * Runs a create whose request carries the caller-generated `id`. Unless the
- * server definitively rejected it (see `isUncertainOutcome`), the record may
- * exist: a 5xx can come after the commit, and a lost answer says nothing.
- * The error then names the id and how to check before retrying with `--id`,
- * and the same guidance goes to stderr in `--json` mode too, so the id is
- * never lost. Nothing is retried.
- */
 export async function createWithRecovery<T>(
   context: CommandContext,
   recovery: { what: string; id: string; inspect: string },
@@ -174,18 +150,12 @@ export async function createWithRecovery<T>(
   } catch (error) {
     if (!isUncertainOutcome(error)) throw error;
     const hint = `The ${recovery.what} may have been created anyway with id ${recovery.id}. Check with '${recovery.inspect}' before retrying, and retry only with --id ${recovery.id}.`;
-    // An unexpected exception becomes the shell's INTERNAL_ERROR with its own
-    // hint, so the guidance goes to stderr in every mode.
     if (context.json || !isCliError(error)) context.report.warn(hint);
     if (!isCliError(error)) throw error;
     throw new CliError(error.code, error.message, { hint, cause: error });
   }
 }
 
-/**
- * Human lines for one page, plus how to get the next one. `more` replaces
- * the default `--cursor` hint where the command takes no cursor.
- */
 export function pageLines<T>(
   page: ApiPage<T>,
   format: (item: T) => string,
@@ -256,7 +226,6 @@ export function overlapLine(overlap: ApiOverlap): string {
     : `Possible overlap (not decided within budget): ${between}`;
 }
 
-/** The first line of multi-line text, marked when there is more. */
 export function firstLine(text: string): string {
   const index = text.indexOf("\n");
   return index === -1 ? text : `${text.slice(0, index)} …`;

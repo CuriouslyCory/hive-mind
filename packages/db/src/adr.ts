@@ -28,52 +28,25 @@ import {
 import { agentSession } from "./schema/coordination.ts";
 import { project } from "./schema/project.ts";
 
-// ADR reservations and ADR sync (issue #19, ADR-0017). hive-mind owns the
-// numbers: `reserveAdr` hands one out under the Project lock, and a number is
-// never handed out twice. Everything else is a copy of the repository's
-// `docs/adr/` files as of one commit: `storeAdrContents` stores uploaded
-// files by content hash, and `syncAdrs` applies one commit's manifest in a
-// single transaction, all or nothing.
-//
-// This package never parses ADR files: it cannot import the contract
-// package's parser. The API parses every file and passes the parsed fields
-// in; this module checks only what its own invariants need. Results are
-// plain outcome unions that apps/web maps to API errors.
-
-/** The furthest a reservation's `floor` may move the counter (issue #19, "Seeding"). */
 export const MAX_ADR_FLOOR_ADVANCE = 100;
 
-/** The most files one ADR sync may list. */
 export const MAX_ADR_SYNC_ENTRIES = 2000;
 
-/** The longest path an ADR sync entry may have, in UTF-16 code units. */
 export const MAX_ADR_PATH_LENGTH = 1024;
 
-/** A slug as ADR file names write it (ADR-0001). */
 const ADR_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/**
- * An ADR file's path: `docs/adr/NNNN-slug.md` under the directory holding
- * `.hivemind.json`, which may be below the repository root. Groups: the
- * number's four digits, the slug.
- */
 const ADR_PATH = /^(?:[^/]+\/)*docs\/adr\/(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-/** A full commit hash: SHA-1, or SHA-256 for repositories that use it. */
 const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Who writes an ADR change: the authorized principal and, optionally, its Session. */
 export interface AdrWriter {
   projectId: string;
   principal: Principal;
-  /** The actor Session; must be the principal's own in this Project and not ended or abandoned. */
   sessionId?: string | null;
 }
 
-// An outcome that ends a transaction early, rolling back what it wrote (and,
-// inside `createOnce`, its savepoint). `returningOutcome` turns it back into
-// a value. The same pattern as src/plan.ts.
 class Outcome<T> extends Error {
   constructor(readonly outcome: T) {
     super("adr outcome");
@@ -89,7 +62,6 @@ async function returningOutcome<T, O>(run: () => Promise<T>): Promise<T | O> {
   }
 }
 
-/** The actor Session must be the principal's own in this Project and still open at `now`. */
 async function checkActorSession(
   tx: Transaction,
   writer: AdrWriter,
@@ -112,7 +84,6 @@ function actorOf(writer: AdrWriter): Actor {
   return { ...writer.principal, sessionId: writer.sessionId ?? null };
 }
 
-/** A principal as an ADR reservation's `reserved_by_*` columns. */
 function reservedByColumns(principal: Principal) {
   return principal.kind === "user"
     ? {
@@ -131,12 +102,6 @@ function normalizedTitle(title: string): string {
   return title.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/**
- * Whether a synced file took a number reserved for another ADR: the file's
- * slug and title both differ from the reservation's. The file wins, and the
- * reserved ADR needs a new number. Only the slug differing is reported as
- * `slug_differs` instead, since the author may have renamed the file.
- */
 export function isReservationTaken(
   row: Pick<Adr, "state" | "slug" | "reservedSlug" | "reservedTitle">,
   fileTitle: string | null,
@@ -148,33 +113,19 @@ export function isReservationTaken(
   return fileTitle === null || normalizedTitle(fileTitle) !== normalizedTitle(row.reservedTitle);
 }
 
-// --- Reservation -----------------------------------------------------------
-
 export interface ReserveAdrInput extends AdrWriter {
-  /** The caller's UUID for the reservation, for replay. */
   id: string;
-  /** At most `MAX_ADR_TITLE_LENGTH` UTF-16 code units, not blank. */
   title: string;
   slug: string;
-  /** The caller's git branch, or null when it could not tell. */
   gitBranch?: string | null;
-  /**
-   * The highest ADR number the client saw in its working tree and on the
-   * default branch, 0 if none. Recorded in the Event; not part of the
-   * replay fingerprint, so a retry that recomputed it still replays.
-   */
   floor?: number;
 }
 
 export type ReserveAdrOutcome =
-  /** `created`: a new number. `replay`: the same reservation, as it is now; no Event. */
   | { status: "created" | "replay"; adr: Adr }
   | CreationFailure
-  /** The input breaks a rule the API also enforces. */
   | { status: "invalid"; message: string }
-  /** `floor` would move the counter more than `MAX_ADR_FLOOR_ADVANCE`. A conflict. */
   | { status: "floor_too_high"; floor: number; nextNumber: number; message: string }
-  /** The next number would be past `MAX_ADR_NUMBER`. A conflict. */
   | { status: "numbers_exhausted"; message: string }
   | SessionNotFound
   | SessionForbidden
@@ -196,16 +147,6 @@ function reserveInputProblem(input: ReserveAdrInput): string | null {
   return null;
 }
 
-/**
- * Reserves the Project's next ADR number under the caller's UUID, or
- * recognizes a retry of the same reservation (`replay`, which takes no
- * number and writes no Event). Under the Project lock the number is
- * `greatest(next_adr_number, floor + 1, highest existing number + 1)`, and
- * the counter moves past it. A floor that would move the counter more than
- * `MAX_ADR_FLOOR_ADVANCE` is refused, so a stray floor cannot burn the number
- * space: ADR sync, not the floor, brings in large existing sets. Writes
- * `adr.reserved` in the same transaction.
- */
 export async function reserveAdr(db: Db, input: ReserveAdrInput): Promise<ReserveAdrOutcome> {
   const problem = reserveInputProblem(input);
   if (problem) return { status: "invalid", message: problem };
@@ -230,8 +171,6 @@ export async function reserveAdr(db: Db, input: ReserveAdrInput): Promise<Reserv
           principal: input.principal,
           fingerprint,
         },
-        // The number is taken here, after the replay check, so a retry never
-        // uses one up.
         async (sp) => {
           const session = await checkActorSession(sp, input, now);
           if (session) throw new Outcome(session);
@@ -272,12 +211,6 @@ export async function reserveAdr(db: Db, input: ReserveAdrInput): Promise<Reserv
   );
 }
 
-/**
- * Picks the reservation's number and moves the counter past it, or throws an
- * `Outcome` refusing it. Call it under the Project lock. Raw SQL, so the
- * Project's updated_at is left alone (as `allocatePlanNumber` does for Plan
- * numbers).
- */
 async function takeNextAdrNumber(
   tx: Transaction,
   projectId: string,
@@ -312,25 +245,18 @@ async function takeNextAdrNumber(
   return number;
 }
 
-// --- Content upload --------------------------------------------------------
-
-/** One ADR file the API parsed and validated, with the fields it read. */
 export interface AdrContentInput {
-  /** Lowercase hex sha256 of `contentMd`'s UTF-8 bytes. */
   sha256: string;
   contentMd: string;
   title: string;
   status: AdrStatus;
-  /** `YYYY-MM-DD`. */
   date: string;
   supersedes: number[];
   warnings: AdrContentWarning[];
 }
 
 export type StoreAdrContentsOutcome =
-  /** `stored`: hashes inserted now. `existing`: hashes this Project already had. */
   | { status: "ok"; stored: string[]; existing: string[] }
-  /** Items that break a stored invariant; nothing was stored. */
   | { status: "invalid"; problems: { sha256: string; message: string }[] };
 
 function contentProblem(item: AdrContentInput): string | null {
@@ -359,12 +285,6 @@ function contentProblem(item: AdrContentInput): string | null {
 
 const CONTENT_INSERT_CHUNK = 100;
 
-/**
- * Stores parsed ADR files for a Project, addressed by content hash.
- * Idempotent: a hash the Project already has is left as it is, since content
- * rows never change. Checks that each hash matches its content. Writes no
- * Event: uploaded content is not part of the copy until a sync names it.
- */
 export async function storeAdrContents(
   db: Db,
   input: { projectId: string; principal: Principal; items: AdrContentInput[] },
@@ -408,29 +328,20 @@ export async function storeAdrContents(
   });
 }
 
-// --- Sync ------------------------------------------------------------------
-
-/** One file of the synced commit's `docs/adr/`. */
 export interface AdrSyncEntry {
   path: string;
-  /** The sha256 of an `adr_content` row this Project already stored. */
   sha256: string;
-  /** The number and slug from the file name; checked against `path`. */
   number: number;
   slug: string;
 }
 
 export interface SyncAdrsInput extends AdrWriter {
-  /** The commit whose tree the entries were read from. */
   commitSha: string;
-  /** The commit the client believes was synced last (null: never synced). Compared and set. */
   baseCommitSha: string | null;
-  /** The client skipped its ancestry check. Recorded in the Event; the comparison still applies. */
   forced: boolean;
   entries: AdrSyncEntry[];
 }
 
-/** Why an entry, or the request, cannot be applied. Every one is a bad request. */
 export type AdrSyncProblemReason =
   | "invalid_commit_sha"
   | "too_many_entries"
@@ -442,38 +353,23 @@ export type AdrSyncProblemReason =
 
 export interface AdrSyncProblem {
   reason: AdrSyncProblemReason;
-  /** The entry's path; null for a problem with the request as a whole. */
   path: string | null;
   message: string;
 }
 
-/** The reservation a synced file was compared with. */
 export interface AdrSyncReservation {
   title: string;
   slug: string;
 }
 
-/**
- * Something a sync applied that someone should look at, found by comparing a
- * file with its number's reservation when the sync adds the file. Only in
- * the answer: never stored or put in the Event. The codes are the
- * contract's `ADR_WARNING_CODES` of the same names, and the API writes the
- * messages; warnings about the set of files (supersedes targets and the
- * like) come from the contract's `validateAdrSet`, which the API runs on
- * `AdrSyncSummary.files`. `ADR_RESERVATION_TAKEN` stays visible afterwards
- * as `reservationTaken`.
- */
 export type AdrSyncNotice =
-  /** A file with a number nobody reserved: it bypassed `adr new`. */
   | { code: "ADR_NUMBER_UNRESERVED"; number: number; path: string }
-  /** A file took a number reserved for another ADR, which needs a new number. */
   | {
       code: "ADR_RESERVATION_TAKEN";
       number: number;
       path: string;
       reservation: AdrSyncReservation;
     }
-  /** A reserved number's file has another slug (`slug`) but the reserved title. */
   | {
       code: "ADR_SLUG_DIFFERS_FROM_RESERVATION";
       number: number;
@@ -484,7 +380,6 @@ export type AdrSyncNotice =
 
 export type AdrSyncNoticeCode = AdrSyncNotice["code"];
 
-/** One file of a sync, with what its stored content says. */
 export interface AdrSyncedFile {
   number: number;
   path: string;
@@ -492,59 +387,38 @@ export interface AdrSyncedFile {
   supersedes: number[];
 }
 
-/** The Project's last ADR sync: what the copy is as of. */
 export interface AdrSyncState {
   commitSha: string;
   syncedAt: Date;
   syncedBy: Principal;
 }
 
-/** A change in a sync answer: the Event's change, plus the path (the last one for `removed`). */
 export type AdrSyncSummaryChange = AdrSyncChange & { path: string };
 
 export interface AdrSyncSummary {
-  /** The sync this answer is about, as now recorded on the Project. */
   lastSync: AdrSyncState;
-  /** The commit synced before this one (on a replay, the same commit). */
   previousCommitSha: string | null;
   forced: boolean;
-  /** `added` includes `restored`, as in the Event. */
   added: number;
   updated: number;
   removed: number;
   unchanged: number;
-  /** Every change, in number order (the Event lists at most 100). */
   changes: AdrSyncSummaryChange[];
-  /** In number order. */
   notices: AdrSyncNotice[];
-  /**
-   * Every file of the synced commit, in number order, read in the sync's
-   * transaction. Empty on a replay, which reads no content.
-   */
   files: AdrSyncedFile[];
-  /** The counter after the sync: the number the next reservation gets at least. */
   nextNumber: number;
 }
 
 export type SyncAdrsOutcome =
-  /**
-   * Applied. `replay`: the Project was already synced at this commit with
-   * the same files, so nothing was written (a retry of a lost answer).
-   */
   | { status: "ok"; replay: boolean; summary: AdrSyncSummary }
-  /** A bad request: invalid entries or content not uploaded. Nothing applied. */
   | { status: "invalid"; problems: AdrSyncProblem[] }
-  /** Two files share a number. A conflict; nothing applied. */
   | { status: "duplicate_numbers"; duplicates: { number: number; paths: string[] }[] }
-  /** `baseCommitSha` is not the last synced commit. A conflict; nothing applied. */
   | { status: "stale_base"; currentCommitSha: string | null }
-  /** This commit was synced already with different files. A conflict; nothing applied. */
   | { status: "commit_mismatch"; currentCommitSha: string }
   | SessionNotFound
   | SessionForbidden
   | SessionEnded;
 
-/** The request-level and per-entry problems that need no database read. */
 function syncInputProblems(input: SyncAdrsInput): AdrSyncProblem[] {
   const problems: AdrSyncProblem[] = [];
   if (!COMMIT_SHA.test(input.commitSha)) {
@@ -624,7 +498,6 @@ interface ContentFacts {
   supersedes: number[];
 }
 
-/** Whether the published rows are exactly the manifest (number, path and content). */
 function sameManifest(rows: StoredRow[], entries: AdrSyncEntry[]): boolean {
   const published = new Map(
     rows.filter(({ row }) => row.state === "published").map(({ row }) => [row.number, row]),
@@ -638,27 +511,6 @@ function sameManifest(rows: StoredRow[], entries: AdrSyncEntry[]): boolean {
 
 const UPSERT_CHUNK = 500;
 
-/**
- * Applies one commit's ADR files to the Project's copy, in one transaction
- * under the Project lock, all or nothing:
- *
- * - compare-and-set on the synced commit: `baseCommitSha` must be the last
- *   synced commit (`forced` does not skip this), and a sync of the commit
- *   already synced with the same files is a replay that writes nothing;
- * - every hash must be uploaded already (`storeAdrContents`), and no two
- *   files may share a number;
- * - each file's number becomes `published` with the file's path, slug and
- *   content. A reserved number's row keeps its reservation; a file nobody
- *   reserved gets a new row. `commit_sha` moves only when the content
- *   changes (or a removed file comes back);
- * - published numbers missing from the commit become `removed`, keeping
- *   their last copy. Rows are never deleted. Reserved numbers with no file
- *   stay `reserved`. A removed number whose file reappears is `restored` on
- *   the same row;
- * - the counter moves past the highest synced number, and the Project records
- *   the commit, the time and the principal;
- * - exactly one `adr.synced` Event is written, even when nothing changed.
- */
 export async function syncAdrs(db: Db, input: SyncAdrsInput): Promise<SyncAdrsOutcome> {
   const problems = syncInputProblems(input);
   if (problems.length > 0) return { status: "invalid", problems };
@@ -839,7 +691,6 @@ async function loadContents(
   return contents;
 }
 
-/** The writes, changes and notices of one sync, computed before writing. */
 function planSync(
   projectId: string,
   stored: StoredRow[],
@@ -901,7 +752,6 @@ function planSync(
       continue;
     }
 
-    // Published: an update if the path or content changed.
     const contentChanged = row.contentSha256 !== entry.sha256;
     if (!contentChanged && row.path === path) {
       unchanged++;
@@ -936,14 +786,12 @@ function contentOf(contents: Map<string, ContentFacts>, sha256: string): Content
   return content;
 }
 
-/** The reservation on a row, if it has one. */
 function reservationOf(row: Adr): AdrSyncReservation | null {
   return row.reservedTitle !== null && row.reservedSlug !== null
     ? { title: row.reservedTitle, slug: row.reservedSlug }
     : null;
 }
 
-/** The Project's recorded last sync, from its `adr_synced_*` columns once it has one. */
 export function storedSyncState(state: {
   syncedCommitSha: string | null;
   syncedAt: Date | null;
@@ -958,7 +806,6 @@ export function storedSyncState(state: {
       : syncedByKind === "project_key" && syncedByKeyId
         ? { kind: "project_key", keyId: syncedByKeyId }
         : null;
-  // project_adr_synced_check rules this out.
   if (!syncedCommitSha || !syncedAt || !syncedBy) throw new Error("incomplete ADR sync state");
   return { commitSha: syncedCommitSha, syncedAt, syncedBy };
 }

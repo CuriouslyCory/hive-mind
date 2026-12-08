@@ -77,7 +77,6 @@ describe("nextCollectionGeneration", () => {
         scopeHistoryIncomplete: true,
       },
     });
-    // Already lost: still incomplete, but not newly lost.
     expect(
       nextCollectionGeneration({ ...stored, scopeHistoryIncomplete: true }, "c2"),
     ).toMatchObject({ columns: { scopeHistoryIncomplete: true } });
@@ -197,7 +196,6 @@ describeDb("updateSession", () => {
       }),
     ).toEqual({ status: "not_found" });
 
-    // Stored active, but 30 minutes without a heartbeat.
     const abandoned = await sessionAged(testDb.db, project.id, principal, 30 * MINUTE + SECOND);
     expect(
       await updateSession(testDb.db, {
@@ -360,7 +358,6 @@ describeDb("heartbeatSession", () => {
       collectionId: first,
       scopeHistoryIncomplete: false,
     });
-    // Resume: same id, manifest untouched.
     await testDb.db
       .update(agentSession)
       .set({ collectionExpectedBatches: 1, collectionPathCount: 2, collectionContentHash: "h" })
@@ -372,7 +369,6 @@ describeDb("heartbeatSession", () => {
       collectionExpectedBatches: 1,
       collectionComplete: false,
     });
-    // New generation while the previous one is incomplete: coverage lost.
     const second = uuid();
     await heartbeatSession(testDb.db, { ...ref, collectionId: second });
     expect(await sessionRow(testDb.db, session.id)).toMatchObject({
@@ -381,8 +377,6 @@ describeDb("heartbeatSession", () => {
       collectionContentHash: null,
       scopeHistoryIncomplete: true,
     });
-    // The loss is recorded once, naming the superseded collection and its
-    // manifest's path count; a further replacement writes no second Event.
     await heartbeatSession(testDb.db, { ...ref, collectionId: uuid() });
     const events = await eventsOf(testDb.db, project.id);
     expect(
@@ -573,9 +567,6 @@ describeDb("Session reads", () => {
 });
 
 describeDb("Session liveness boundaries through the public functions", () => {
-  // The exact boundaries (at 5 and 30 minutes, inclusive) are tested with a
-  // fixed `now` in lifecycle-boundaries.test.ts; these use a margin around
-  // database time because each call reads its own `now`.
   async function heartbeatAt(age: number) {
     const { project, principal } = await setupProject(testDb.db);
     const session = await sessionAged(testDb.db, project.id, principal, age);
@@ -617,7 +608,6 @@ describeDb("Session liveness boundaries through the public functions", () => {
         collectionId: uuid(),
       }),
     ).toMatchObject({ status: "ok", previousStatus: "stale", session: { status: "active" } });
-    // Stored stale already, so no second stale Event.
     const events = await eventsOf(testDb.db, project.id);
     expect(events.map((e) => e.type)).toEqual(["session.heartbeat"]);
   });

@@ -5,27 +5,19 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useRef, useState } from "react";
 import { runTrackerAction } from "../actions";
 
-// How the tracker's components write: every command goes through the page's
-// one server action, the outcome goes to the status line, and a success
-// re-renders the page from the server with `router.refresh()`.
-
 export interface TrackerStatus {
   kind: "working" | "done" | "error";
   text: string;
 }
 
 export interface TrackerRunner {
-  /** Runs one command. True when it succeeded. */
   run<N extends TrackerCommandName>(
     command: N,
     input: TrackerCommandInput<N>,
     success: string,
   ): Promise<boolean>;
-  /** Copies `text` to the clipboard. */
   copy(text: string, success: string): Promise<boolean>;
-  /** Copies a step's prompt and marks the step complete (docs/tracker.md → Backlog). */
   copyPrompt(step: BacklogStepView): Promise<boolean>;
-  /** Marks a step complete or not, as its checkbox does. */
   setStepComplete(step: BacklogStepView, complete: boolean): Promise<boolean>;
 }
 
@@ -39,19 +31,12 @@ export function useTracker(): TrackerRunner {
   return runner;
 }
 
-/**
- * Writes `content` to the clipboard. Falls back to a hidden textarea and
- * `execCommand("copy")` where the Clipboard API is missing or refused, as on
- * `next dev` reached over plain http by a host name other than localhost.
- */
 async function copyText(content: string): Promise<void> {
   if (window.isSecureContext && navigator.clipboard) {
     try {
       await navigator.clipboard.writeText(content);
       return;
-    } catch {
-      // Refused (no permission, or the document lost focus): try the fallback.
-    }
+    } catch {}
   }
   const previous = document.activeElement;
   const textarea = document.createElement("textarea");
@@ -67,15 +52,11 @@ async function copyText(content: string): Promise<void> {
   if (!copied) throw new Error("The browser refused to copy.");
 }
 
-/** The runner for the page, and the status line's current text. */
 export function useTrackerRunner(): [TrackerRunner, TrackerStatus | null] {
   const router = useRouter();
   const [status, setStatusText] = useState<TrackerStatus | null>(null);
   const shown = useRef<TrackerStatus | null>(null);
 
-  // A live region announces a change of its text, so the same message twice
-  // in a row (copying one prompt again) is cleared first and set again a
-  // moment later, after the empty line has rendered.
   function setStatus(next: TrackerStatus) {
     const repeated = shown.current?.text === next.text;
     shown.current = next;

@@ -35,13 +35,6 @@ import {
 import { adrText, type GitRepos, gitFixture } from "./helpers/git-fixture.ts";
 import { expectGolden } from "./helpers/golden.ts";
 
-/**
- * `hivemind adr new/list/show/status/supersede/sync` in-process, against the
- * fake backend and real git repositories with a bare origin (issue #19 step
- * 8). The crash between `adr supersede`'s renames is injected in
- * adr-supersede-crash.test.ts.
- */
-
 const harness = commandHarness();
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "hivemind-adr-")));
 const fixture = gitFixture(scratch);
@@ -108,7 +101,6 @@ function repo(files: Record<string, string> = THREE, dir?: string): GitRepos {
   return fixture.origin(files, { projectId: project.id, ...(dir === undefined ? {} : { dir }) });
 }
 
-/** A git repository with no `.hivemind.json` and no origin: what local-only commands get in an unbound repo. */
 function unboundRepo(files: Record<string, string>): string {
   const dir = join(scratch, `unbound-${randomUUID()}`);
   mkdirSync(dir, { recursive: true });
@@ -118,8 +110,6 @@ function unboundRepo(files: Record<string, string>): string {
 }
 
 const read = (path: string) => readFileSync(path, "utf8");
-
-// ---------------------------------------------------------------------------
 
 describe("adr new", () => {
   it("reserves first, then writes the template beside .hivemind.json", async () => {
@@ -154,7 +144,6 @@ describe("adr new", () => {
     await json(["adr", "new", "--title", "Seven"], { cwd: repos.work });
     expect(bodyOf(posts("/adrs").at(-1)).floor).toBe(7);
 
-    // The default branch has 0003; this clone's main does not.
     const other = repo({ "docs/adr/0001-a.md": adrText("A"), "docs/adr/0002-b.md": adrText("B") });
     fixture.commit(other.seed, { "docs/adr/0003-c.md": adrText("C") });
     fixture.git(other.seed, "push", "-q", "origin", "main");
@@ -332,10 +321,7 @@ describe("adr new", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("adr list and adr show", () => {
-  /** A repository synced by a Project key, as CI does it (and as the fixtures show). */
   async function synced(): Promise<GitRepos> {
     const repos = repo();
     const key = await json(["key", "create", "--name", "ci"], { cwd: repos.work });
@@ -437,8 +423,6 @@ describe("adr list and adr show", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("adr status", () => {
   it("rewrites status and date only, locally, with no request", async () => {
     const dir = unboundRepo({
@@ -521,8 +505,6 @@ describe("adr status", () => {
     expect(outside.error?.code).toBe("USAGE_ERROR");
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("adr supersede", () => {
   const files = () => ({
@@ -662,10 +644,7 @@ describe("adr supersede", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("symlinks in the ADR directory", () => {
-  /** A directory outside every repository, holding copies of `files` (names relative to it). */
   function outsideDir(files: Record<string, string>): string {
     const dir = join(scratch, `outside-${randomUUID()}`);
     mkdirSync(dir, { recursive: true });
@@ -691,7 +670,6 @@ describe("symlinks in the ADR directory", () => {
     expect(listing(outside)).toEqual(before);
     expect(posts("/adrs")).toHaveLength(0);
 
-    // `docs` itself: mkdir -p would create adr/ in the link's target.
     const bare = repo({});
     const docs = outsideDir({});
     rmSync(join(bare.work, "docs"), { recursive: true, force: true });
@@ -766,8 +744,6 @@ describe("symlinks in the ADR directory", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("adr sync", () => {
   const syncBody = () => bodyOf(posts("/adrs/sync").at(-1));
   const fileNames = () =>
@@ -814,7 +790,6 @@ describe("adr sync", () => {
       `Synced commit ${c0.slice(0, 7)} (first sync): 3 added, 0 updated, 0 removed, 0 unchanged.\n  ADR-0001 added (accepted)\n  ADR-0002 added (accepted)\n  ADR-0003 added (proposed)\n`,
     );
 
-    // origin moves on; this clone has not fetched, so there is nothing new.
     const c1 = fixture.commit(repos.seed, {
       "docs/adr/0001-a.md": adrText("A", { status: "deprecated" }),
       "docs/adr/0003-c.md": null,
@@ -897,14 +872,11 @@ describe("adr sync", () => {
     expect(syncBody()).toMatchObject({ forced: true, baseCommitSha: c1 });
     expect(fileNames()).toEqual(["0001-a.md", "0002-b.md", "0003-c.md", "0005-e.md"]);
 
-    // A clone made after another force-push does not have the copy's commit
-    // at all (file:// copies only reachable objects).
     fixture.git(repos.seed, "reset", "-q", "--hard", "HEAD~1");
     fixture.commit(repos.seed, { "docs/adr/0007-g.md": adrText("G") });
     fixture.git(repos.seed, "push", "-q", "-f", "origin", "main");
     const other = join(scratch, `other-${randomUUID()}`);
     fixture.git(scratch, "clone", "-q", `file://${repos.origin}`, other);
-    // The copy is at the forced commit, which `other` never saw.
     const unknown = await json(["adr", "sync"], { cwd: other });
     expect(unknown.code).toBe(2);
     expect(unknown.error?.message).toContain("which this clone does not have");
@@ -955,7 +927,6 @@ describe("adr sync", () => {
     expect(api.coordination.adrs.syncs.get(project.id)?.commitSha).toBe(c1);
     expect(api.coordination.adrs.rows.get(project.id)?.get(5)?.state).toBe("removed");
 
-    // Compare-and-set still applies: the human run reads the copy at c1.
     const back = await run(["adr", "sync", "--force", "--ref", c2], { cwd: repos.work });
     expect(back.code, back.stderr).toBe(0);
     expect(back.stdout.split("\n")[0]).toBe(
@@ -1122,7 +1093,6 @@ describe("adr sync", () => {
     expect(api.requests.slice(before).every((request) => request.method === "GET")).toBe(true);
   });
 
-  /** A fetch that runs `before` when `adr sync` sends its final POST, then forwards it. */
   const onSyncPost =
     (before: () => void | Promise<void>) =>
     async (input: URL | Request | string, init?: RequestInit) => {
@@ -1137,7 +1107,6 @@ describe("adr sync", () => {
     const c2 = fixture.commit(repos.seed, { "docs/adr/0005-e.md": adrText("E") });
     fixture.git(repos.seed, "push", "-q", "origin", "main");
     fixture.git(repos.work, "fetch", "-q", "origin");
-    // The CI job for c2 finishes while this one (for c1) is uploading.
     const racing = onSyncPost(() => {
       api.coordination.adrs.syncs.set(project.id, {
         commitSha: c2,
@@ -1165,8 +1134,6 @@ describe("adr sync", () => {
 
   it("exits 0 when a sync of the same commit and files lands in that window", async () => {
     const repos = repo();
-    // The other job's sync is applied, and this one's answer is the CONFLICT
-    // it got before that sync committed.
     const racing = async (input: URL | Request | string, init?: RequestInit) => {
       if (init?.method === "POST" && String(input).endsWith("/adrs/sync")) {
         await globalThis.fetch(input, init);
@@ -1207,7 +1174,6 @@ describe("adr sync", () => {
     expect(result.error?.message).toContain("Another ADR sync finished first");
     expect(result.error?.message).toContain("run 'hivemind adr sync' again");
 
-    // A commit this clone has, on another line of history.
     api.coordination.adrs.syncs.delete(project.id);
     fixture.git(repos.work, "switch", "-q", "--orphan", "side");
     const side = fixture.commit(repos.work, { "docs/adr/0009-side.md": adrText("Side") });

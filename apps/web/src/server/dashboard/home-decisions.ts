@@ -7,41 +7,18 @@ import type { HomeDecision } from "./home-types";
 import { likePattern } from "./like-pattern";
 import type { Attribution } from "./queries";
 
-// The home page's Decisions panel: the newest `plan.decision_recorded` Events
-// across the Projects in scope. Rows are read newest first through
-// `event_project_id_type_effective_at_idx` (Project, type, effective time),
-// and every row goes through the shared projection (ADR-0015): a stored
-// decision this build cannot read, such as a newer payload version, is left
-// out rather than shown as `event.unavailable`.
-
 export interface HomeDecisionsInput {
-  /** The Projects in scope. Never empty. */
   projects: { id: string; name: string }[];
-  /** The filter text; empty means none. */
   q: string;
   limit: number;
 }
 
 const DECISION_TYPE = "plan.decision_recorded";
 
-/**
- * Rows read per query (or the limit, if larger), so a run of unreadable rows
- * costs few round trips.
- */
 export const DECISION_BATCH_SIZE = 50;
 
-/**
- * Queries per read. With the panel's limit, at most 4 × 50 = 200 of the
- * newest matching rows are examined; when that many in a row are unreadable,
- * the panel shows the readable ones found among them and nothing older.
- */
 export const DECISION_MAX_BATCHES = 4;
 
-/**
- * The filter on a decision's text, its Plan's key, its actor's agent or its
- * Project's name. Project names come from `projects`, which the caller read,
- * so they are matched here and only the matching ids reach the query.
- */
 function queryCondition(q: string, projects: HomeDecisionsInput["projects"]): SQL | undefined {
   if (q === "") return undefined;
   const pattern = likePattern(q);
@@ -57,7 +34,6 @@ function queryCondition(q: string, projects: HomeDecisionsInput["projects"]): SQ
   );
 }
 
-/** The newest recorded decisions in scope, newest first, at most `input.limit`. */
 export async function loadRecentDecisions(
   tx: Transaction,
   input: HomeDecisionsInput,
@@ -67,8 +43,6 @@ export async function loadRecentDecisions(
   const filter = queryCondition(input.q.trim(), input.projects);
 
   const batchSize = Math.max(input.limit, DECISION_BATCH_SIZE);
-  // The keyset position is the database's own text of `effective_at`, since a
-  // JavaScript Date would drop its microseconds.
   const read = (after: { effectiveAt: string; seq: string } | null) =>
     tx
       .select({
@@ -96,9 +70,6 @@ export async function loadRecentDecisions(
       .orderBy(desc(event.effectiveAt), desc(event.seq))
       .limit(batchSize);
 
-  // Unreadable rows are skipped, so a batch can come up short of the limit;
-  // the next batch continues after the last row read, up to
-  // DECISION_MAX_BATCHES batches.
   const found: { decision: Omit<HomeDecision, "actor">; row: typeof event.$inferSelect }[] = [];
   let after: { effectiveAt: string; seq: string } | null = null;
   for (let batches = 0; batches < DECISION_MAX_BATCHES && found.length < input.limit; batches++) {

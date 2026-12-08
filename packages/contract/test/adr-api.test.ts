@@ -57,9 +57,6 @@ import {
   utf8ByteLength,
 } from "../src/index.ts";
 
-// The ADR routes of #19 (ADR-0017). Like the coordination fixtures, every
-// file here is pinned: never edit one to make a test pass.
-
 function fixture(name: string): unknown {
   return JSON.parse(readFileSync(new URL(`./fixtures/v1/${name}`, import.meta.url), "utf8"));
 }
@@ -80,7 +77,6 @@ const SHA256 = "a".repeat(64);
 const WIDE = "€";
 const QUOTE = '"';
 
-/** The installed CLI reads at most this much of a response (apps/cli/src/client.ts). */
 const CLI_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 const ADR_RESPONSE_FIXTURES: Record<string, string> = {
@@ -409,7 +405,6 @@ describe("ADR inputs", () => {
     expect(upload({ id: PROJECT_ID, files: files(MAX_ADR_CONTENT_BATCH_FILES + 1) })).toBe(false);
     expect(upload({ id: PROJECT_ID, files: [] })).toBe(false);
     expect(upload({ id: PROJECT_ID, files: [file, file] })).toBe(false);
-    // Empty and invalid content is the parser's to report, per file.
     expect(upload({ id: PROJECT_ID, files: [{ ...file, content: "" }] })).toBe(true);
     const longest = "x".repeat(MAX_ADR_CONTENT_LENGTH);
     expect(upload({ id: PROJECT_ID, files: [{ ...file, content: longest }] })).toBe(true);
@@ -500,7 +495,6 @@ describe("ADR inputs", () => {
     ).toBe(false);
     const entry = sync.entries[0];
     expect(accepts(syncAdrsInputSchema, { ...sync, entries: [entry, entry] })).toBe(false);
-    // Two files with one number are the server's CONFLICT, not a schema error.
     expect(
       accepts(syncAdrsInputSchema, {
         ...sync,
@@ -510,10 +504,6 @@ describe("ADR inputs", () => {
   });
 });
 
-// The body limits must never reject a request the schemas accept and a
-// client can build. JSON escapes `"` and `\` with 2 bytes; other characters
-// a valid ADR may contain are written as their UTF-8 bytes, since the parser
-// refuses the control characters JSON would write as 6-byte escapes.
 describe("ADR request sizes", () => {
   it("fit the largest reservation in the 16 KiB management limit", () => {
     const body = {
@@ -545,7 +535,6 @@ describe("ADR request sizes", () => {
     expect(jsonBytes(body)).toBeLessThan(MAX_ADR_UPLOAD_BODY_BYTES);
   });
 
-  /** A valid ADR of exactly 64 KiB whose body is `filler` repeated. */
   function maximalFile(filler: string): string {
     const head = "---\nstatus: accepted\ndate: 2026-10-05\n---\n\n# Title\n\n## Context\n\n";
     const repeats = Math.floor(
@@ -573,13 +562,10 @@ describe("ADR request sizes", () => {
 
   it("refuse the 6-byte JSON escapes in the parser, before any upload", () => {
     expect(parseAdrContent(maximalFile("\u0001")).ok).toBe(false);
-    // Some JSON encoders escape C1 controls too.
     expect(parseAdrContent(maximalFile("\u0085")).ok).toBe(false);
   });
 });
 
-// The CLI rejects a response over 4 MiB, so the largest valid ADR responses
-// must fit.
 describe("ADR response sizes", () => {
   const reserved = (fixture("reserve-adr.json") as { adr: Adr }).adr;
   const published = (fixture("adr.json") as { adr: Adr }).adr;

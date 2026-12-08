@@ -5,19 +5,12 @@ import { Icon } from "./icon";
 export type CellTone = "neutral" | "honey" | "success" | "danger";
 
 export type CellProps = Omit<HTMLAttributes<HTMLDivElement>, "children"> & {
-  /** The uppercase caption. */
   label: ReactNode;
-  /** The number. Set in Sora with tabular figures. */
   value: ReactNode;
-  /** Colours the hexagon in the corner. Defaults to `neutral`. */
   tone?: CellTone;
-  /** Change since the last period. Positive is drawn up and green, negative down and red, 0 flat. */
   delta?: number;
-  /** Appended to the delta. Defaults to `%`. */
   deltaUnit?: string;
-  /** Muted text after the delta, such as "vs last week". */
   deltaLabel?: ReactNode;
-  /** The selected edge and the honey glow. */
   selected?: boolean;
 };
 
@@ -27,7 +20,6 @@ function deltaDirection(delta: number): "up" | "down" | "flat" {
   return "flat";
 }
 
-/** The hexagon stat tile, for a number that deserves a place of honour. */
 export function Cell({
   label,
   value,

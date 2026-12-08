@@ -39,11 +39,6 @@ import {
 } from "./support/api";
 import { canary, futureShapes, insertFutureEvent } from "./support/future-events";
 
-// The Session, Task action, Scope, collection and status routes of #12
-// through the real handler and database: authorization (Project access,
-// capability, Session ownership), input bounds, replay, claim rules, the
-// collection protocol, overlap completeness and the status read.
-
 describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
   let api: ApiHarness;
   let owner: SignedInUser;
@@ -106,7 +101,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
     return output.session;
   }
 
-  /** An active Plan with one Task, in `projectId`. */
   async function activeTask(projectId: string, token = owner.token) {
     const { plan } = createPlanOutputSchema.parse(
       await ok(
@@ -155,7 +149,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
   }
 
   describe("authorization", () => {
-    /** Every route of this item for a Session and Task of `projectA`. */
     function routes(sessionId: string, taskId: string) {
       const session = `/projects/${projectA}/sessions/${sessionId}`;
       const collection = `${session}/collections/${uuid()}`;
@@ -206,7 +199,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         const anonymous = await api.request(path, { method, body });
         expect(anonymous.status).toBe(401);
       }
-      // Nothing was written by the refused calls.
       expect(await ok(call(owner.token, `/projects/${projectA}/sessions/${session.id}`))).toEqual(
         session,
       );
@@ -294,7 +286,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         taskAction(key.secret, projectA, task.id, "done", { sessionId: session.id }),
         401,
       );
-      // Nobody else can continue it: the owner of the Project is not its owner.
       await expectError(heartbeat(owner.token, projectA, session.id), 403);
 
       const read = sessionSchema.parse(
@@ -310,11 +301,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
   });
 
   describe("access revoked while waiting for the Project lock", () => {
-    /**
-     * Runs `request` while another connection holds the Project's
-     * coordination lock, applies `revoke` once the request waits for it, then
-     * releases the lock and returns the request's answer.
-     */
     async function behindLock(
       projectId: string,
       request: () => Promise<Response>,
@@ -377,7 +363,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         () => api.removeMember(owner.organizationId, leaver.id),
       );
       expect(await expectError(removed, 404)).toBe("NOT_FOUND");
-      // Neither change happened: one Event, the leaver's session.started.
       expect(await eventCount(projectId)).toBe(before + 1);
     });
   });
@@ -437,7 +422,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         }),
         400,
       );
-      // Valid 8 KiB of characters JSON escapes six-fold: over the 16 KiB body.
       expect(
         await expectError(
           call(owner.token, `${base}/${session.id}/end`, {
@@ -453,9 +437,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
   });
 
   describe("cursors", () => {
-    // The scope hash is unkeyed, so a caller can build a well-formed cursor
-    // for a list it may read. A position outside its column's range is the
-    // list's 400, never a database error (500).
     it("answers 400 to a forged cursor whose position is out of range", async () => {
       const projectId = await api.createProject(owner);
       const session = await startSession(owner.token, projectId);
@@ -511,7 +492,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
           "BAD_REQUEST",
         ]);
       }
-      // The largest values each column holds are still accepted.
       const inRange: [string, string][] = [
         [
           `/projects/${projectId}/events`,
@@ -534,8 +514,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
       }
     });
 
-    // A Session's log after a rollback (ADR-0015, issue #15): rows a newer
-    // deployment stored, from support/future-events.ts, between known ones.
     it("pages a Session's unavailable Events, acted through or affecting it", async () => {
       const projectId = await api.createProject(owner);
       const session = await startSession(owner.token, projectId);
@@ -548,7 +526,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         sessionId: session.id,
       });
       await ok(heartbeat(owner.token, projectId, session.id));
-      // A system actor never acts through a Session (event_actor_check).
       const actedThrough = await insertFutureEvent(api.testDb.db, {
         projectId,
         ...shapes["unknown type"],
@@ -556,7 +533,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         actorUserId: owner.id,
         actorSessionId: session.id,
       });
-      // Another Session's, which the log leaves out.
       await insertFutureEvent(api.testDb.db, {
         projectId,
         ...shapes["extra field"],
@@ -616,7 +592,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         expect(bodies.join("\n")).not.toContain(withheld);
       }
 
-      // The same Session through another Project is still no Session there.
       const elsewhere = call(owner.token, `/projects/${projectA}/sessions/${session.id}/events`);
       expect(await expectError(elsewhere, 404)).toBe("NOT_FOUND");
     });
@@ -670,7 +645,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
       expect(second.nextCursor).toBeNull();
       expect((await list("?status=live")).items.map((s) => s.id)).toEqual([ids[2], ids[1]]);
       expect((await list("?status=terminal")).items.map((s) => s.id)).toEqual([ids[0]]);
-      // A cursor belongs to the list (and filter) that returned it.
       await expectError(
         call(owner.token, `/projects/${projectId}/sessions?status=live&cursor=${first.nextCursor}`),
         400,
@@ -744,7 +718,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         await ok(heartbeat(owner.token, projectA, session.id, { status: "idle" })),
       );
       expect(second.collectionId).not.toBe(first.collectionId);
-      // The first collection was never finalized: coverage is lost for good.
       expect(second).toMatchObject({
         previousStatus: "active",
         session: { status: "idle", scopeComplete: false },
@@ -771,7 +744,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
       expect(replay).toMatchObject({ changed: false, releasedClaims: { items: [] } });
       await expectError(end("Something else."), 409);
       expect(await eventCount(projectA)).toBe(before);
-      // The claim is gone; progress stays.
       const other = await startSession(member.token, projectA);
       const claimed = claimTaskOutputSchema.parse(
         await ok(taskAction(member.token, projectA, task.id, "claim", { sessionId: other.id })),
@@ -976,7 +948,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         409,
       );
 
-      // A new heartbeat makes the old collection obsolete.
       await ok(heartbeat(owner.token, projectA, session.id));
       await expectError(call(owner.token, `${collection}/finalize`, { body: {} }), 409);
       await expectError(call(owner.token, `${collection}/manifest`, { body: manifest }), 409);
@@ -1008,7 +979,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         otherScope: { value: "apps/*/src/*.ts" },
       });
       expect(incomplete.items[0]?.witness).toMatch(/^apps\/web\/src\/[^/]*\.ts$/);
-      // Neither Session has finalized a collection: not an all-clear.
       expect(incomplete.complete).toBe(false);
       expect(new Set(incomplete.incompleteSessionIds)).toEqual(new Set([first.id, second.id]));
 
@@ -1036,8 +1006,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
       expect(complete).toMatchObject({ complete: true, incompleteSessionIds: [] });
       expect(complete.items).toHaveLength(1);
 
-      // With two candidates, a limit-1 check takes two pages. The new
-      // Session has no finished collection, so the check ends incomplete.
       const third = await startSession(owner.token, projectId);
       await declare(owner.token, third.id, "apps/web/src/**");
       const overlaps = `/projects/${projectId}/sessions/${first.id}/overlaps?limit=1`;
@@ -1114,7 +1082,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         [lapsed.id, "abandoned"],
       ]);
       expect(general.overlaps).toHaveLength(1);
-      // Coverage is incomplete (no collection finalized): never an all-clear.
       expect(general.complete.overlaps).toBe(false);
 
       const selected = await status(`?sessionId=${mine.id}`);
@@ -1129,7 +1096,6 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
         [theirs.id, mine.id],
       ]);
 
-      // Reads never write: no Event, and the lapsed Session's row is untouched.
       expect(await eventCount(projectId)).toBe(events);
       const [after] = await api.testDb.db
         .select()

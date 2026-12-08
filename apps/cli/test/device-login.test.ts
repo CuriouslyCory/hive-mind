@@ -32,7 +32,6 @@ const granted: DeviceResponse = {
 };
 const timeout = () => new CliError("TIMEOUT", `${ORIGIN} did not answer within 15 s.`);
 
-/** A transport that plays back `steps` (a response, or an error to throw) and records each call. */
 function scripted(steps: (DeviceResponse | (() => Error))[]) {
   const calls: { path: string; body: unknown }[] = [];
   const transport: DeviceTransport = async (path, body) => {
@@ -233,8 +232,6 @@ describe("pollForToken", () => {
   });
 
   it("backs off and keeps polling when a token response stalls after its headers", async () => {
-    // A real socket through the real guarded fetch: the first poll gets 400
-    // headers and half a body, then nothing until the request times out.
     let polls = 0;
     const server = await startServer((_request, response) => {
       polls++;
@@ -283,7 +280,6 @@ describe("hivemind login", () => {
     server = null;
   });
 
-  /** A fake backend: device code, then `tokenSteps` for the polls, then /me. */
   async function backend(tokenSteps: DeviceResponse[]) {
     server = await startServer((request, response) => {
       const origin = server?.origin ?? "";
@@ -371,7 +367,6 @@ describe("hivemind login", () => {
     expect(result.stderr).toContain("Could not open a browser");
     expect(result.stdout).toContain("Logged in");
     expect(result.stdout).not.toContain(TOKEN);
-    // Interactive runs prefer the OS store.
     expect(harness.os.items.get(api.origin)).toBe(TOKEN);
     harness.os.items.clear();
     await harness.run(["logout", "--server", api.origin], { interactive: true });
@@ -411,7 +406,6 @@ describe("hivemind login", () => {
     expect(result.stderr).toContain("HIVEMIND_TOKEN is set");
     expect(onlyJsonLine(result.stdout)).toMatchObject({ data: { hivemindTokenSet: true } });
     expect((await stored(api.origin))?.token).toBe(TOKEN);
-    // /me was asked with the new login, not with HIVEMIND_TOKEN.
     const me = api.requests.find((request) => request.url === "/api/v1/me");
     expect(me?.authorization).toBe(`Bearer ${TOKEN}`);
     await harness.run(["logout", "--server", api.origin]);

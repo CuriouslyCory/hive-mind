@@ -12,7 +12,6 @@ import { projectApiKey } from "../src/schema/project-api-key.ts";
 import { createTestDatabase, describeDb, type TestDatabase } from "../src/testing/harness.ts";
 import { journal, migrateFrom, migrationsFolderWith } from "./support/migrations.ts";
 
-/** The migrations M0 shipped. Upgrades start from a database with exactly these. */
 const M0_MIGRATIONS = ["0000_auth", "0001_account_provider_unique"];
 
 async function insertOrganization(db: Db, slug = `org-${randomUUID().slice(0, 8)}`) {
@@ -56,7 +55,6 @@ describeDb("migrations for Project and API keys", () => {
       await migrateFrom(testDb.url, m0Folder);
       expect(await tableNames(testDb.pool)).not.toContain("project");
 
-      // M0 data: a user with their personal organization.
       const [existingUser] = await testDb.db
         .insert(user)
         .values({ name: "Mona", email: "mona@example.com", githubLogin: "mona" })
@@ -139,7 +137,6 @@ describeDb("project and project_api_key constraints", () => {
     await expect(
       testDb.db.delete(organization).where(eq(organization.id, owner.id)),
     ).rejects.toMatchObject({
-      // restrict_violation, from ON DELETE RESTRICT.
       cause: { code: "23001", constraint: "project_organization_id_organization_id_fk" },
     });
   });
@@ -190,7 +187,6 @@ describeDb("project and project_api_key constraints", () => {
     const key = await insertApiKey(testDb.db, keyOwner.id);
     const target = await insertProject(projectOwner.id);
 
-    // Whichever organization the binding claims, one foreign key fails.
     await expect(
       testDb.db
         .insert(projectApiKey)
@@ -250,7 +246,6 @@ describeDb("project and project_api_key constraints", () => {
 
 describeDb("createOrReuseProject", () => {
   let testDb: TestDatabase;
-  /** Pools of one connection each, so concurrent calls use separate connections. */
   let pools: pg.Pool[];
 
   beforeAll(async () => {
@@ -278,7 +273,6 @@ describeDb("createOrReuseProject", () => {
     return testDb.db.select().from(project).where(eq(project.organizationId, organizationId));
   }
 
-  /** Waits until a backend of the test database is blocked on a lock. */
   async function waitForLockWait(): Promise<void> {
     for (let attempt = 0; attempt < 100; attempt++) {
       const result = await testDb.pool.query<{ count: string }>(
@@ -328,7 +322,6 @@ describeDb("createOrReuseProject", () => {
       firstResult = await createOrReuseProject(tx, input);
       await held;
     });
-    // Let the transaction insert before the second call starts.
     while (!firstResult) await new Promise((resolve) => setTimeout(resolve, 5));
 
     const pending = createOrReuseProject(second, input);

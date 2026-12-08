@@ -8,7 +8,6 @@ const FOOTER_LINKS = [
   { href: DECISIONS_URL, label: "Decisions" },
 ] as const;
 
-/** The footer of every public page. `SitePage` renders it. */
 export function SiteFooter() {
   return (
     <footer className="site-footer">

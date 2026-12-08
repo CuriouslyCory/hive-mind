@@ -50,11 +50,6 @@ import {
   successEnvelope,
 } from "../src/index.ts";
 
-// Golden v1 fixtures. They are what an installed M1 CLI and the scripts that
-// call it rely on. If one of these tests fails, the change breaks installed
-// clients: make the change additive instead (a new optional field, a new
-// route), or ship it under a new API or output version. Never edit an existing
-// v1 fixture to make the test pass; add a new fixture for new behavior.
 function fixture(name: string): unknown {
   return JSON.parse(readFileSync(new URL(`./fixtures/v1/${name}`, import.meta.url), "utf8"));
 }
@@ -99,11 +94,6 @@ function flattenRoutes(router: AnyContractRouter): RouteEntry[] {
   });
 }
 
-// The route table is the union of the golden fixtures: `routes.json`, the M1
-// routes released CLIs call (never edited), `routes.coordination.json`, the
-// routes #12 added, `routes.realtime.json`, the Event stream of #11, and
-// `routes.adr.json`, the ADR routes of #19. A new route is added to a
-// fixture; a changed or missing M1 route fails here.
 const ROUTE_FIXTURES = [
   "routes.json",
   "routes.coordination.json",
@@ -161,7 +151,6 @@ describe("route table", () => {
     const stream = apiContract.projects.events.stream["~orpc"];
     expect(stream.inputSchema).toBe(streamProjectEventsInputSchema);
     expect(getEventIteratorSchemaDetails(stream.outputSchema)?.yields).toBe(eventStreamFrameSchema);
-    // Every other procedure answers with one JSON body.
     const iterators = flattenProcedures(apiContract).filter(({ contract }) =>
       getEventIteratorSchemaDetails(contract["~orpc"].outputSchema),
     );
@@ -186,7 +175,6 @@ describe("error codes", () => {
     for (const code of CONFIG_ERROR_CODES) {
       expect(exitCodeForErrorCode(code)).toBe(EXIT_CODES.error);
     }
-    // Inherited object keys are not error codes.
     expect(exitCodeForErrorCode("toString")).toBe(EXIT_CODES.error);
   });
 });
@@ -395,7 +383,6 @@ describe("Project keys", () => {
     expect(accepts(createProjectKeyInputSchema, { ...valid, name: longest })).toBe(true);
     expect(accepts(createProjectKeyInputSchema, { ...valid, name: `${longest}k` })).toBe(false);
     expect(accepts(createProjectKeyInputSchema, { ...valid, name: "" })).toBe(false);
-    // Callers cannot choose permissions or bind the key elsewhere.
     expect(accepts(createProjectKeyInputSchema, { ...valid, permissions: ["*"] })).toBe(false);
     expect(accepts(createProjectKeyInputSchema, { ...valid, projectId: PROJECT_ID })).toBe(false);
   });
@@ -408,9 +395,6 @@ describe("Project keys", () => {
 });
 
 describe("management body limit", () => {
-  // The body limit must never reject a request the schemas accept. The worst
-  // case per UTF-16 code unit is 3 bytes of UTF-8 (a BMP character such as €);
-  // control characters, which JSON would escape to 6 bytes, are rejected.
   it("fits the largest valid create bodies", () => {
     const project = {
       organizationId: ORG_ID,
@@ -470,8 +454,6 @@ describe(".hivemind.json", () => {
     expect(parseHivemindConfig(atLimit).ok).toBe(true);
     const over = parseHivemindConfig(`${atLimit} `);
     expect(over.ok || over.error.code).toBe("CONFIG_TOO_LARGE");
-    // Multi-byte characters count by their UTF-8 size, not by string length.
-    // "€" is 3 bytes, so this is about 5.5k characters but over 16 KiB.
     const wide = `${body}${"€".repeat(Math.ceil(MAX_CONFIG_BYTES / 3))}`;
     expect(wide.length).toBeLessThan(MAX_CONFIG_BYTES);
     const result = parseHivemindConfig(wide);
@@ -500,9 +482,6 @@ describe("CLI --json envelope", () => {
     }
   });
 
-  // The `data` of these commands is documented in docs/cli.md and scripts
-  // read it; the CLI test json-output.test.ts compares real output with these
-  // fixtures (field names, nesting and types).
   const commandFixtures = {
     "cli.login.json": "login",
     "cli.logout.json": "logout",

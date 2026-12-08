@@ -1,23 +1,3 @@
-// Release archives and checksums for the hivemind binaries.
-//
-//   node scripts/release-assets.ts archive --binary <path> --target <target> --out-dir <dir>
-//   node scripts/release-assets.ts checksums --dir <dir>
-//   node scripts/release-assets.ts verify --dir <dir> [--version <version>]
-//
-// archive    Packs one binary as hivemind-<version>-<os>-<arch>.tar.gz holding a
-//            single 0755 file named `hivemind`. The version is apps/cli's
-//            package.json version, the same one build.ts embeds.
-// checksums  Writes SHA256SUMS (sha256sum format) for every archive in <dir>.
-// verify     Checks that <dir> holds exactly the four archives for one version
-//            plus a SHA256SUMS that matches them, and that each archive holds
-//            only a `hivemind` binary of the right format for its target.
-//
-// The tar writer is in-process rather than the system `tar` so that archives
-// built on GNU (Linux) and BSD (macOS) runners have the same layout, and so a
-// rebuild of an unchanged binary yields the same bytes. That matters for
-// release reruns: an asset already on a draft release is compared, never
-// overwritten (.github/workflows/release.yml).
-
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -29,7 +9,6 @@ import { CLI_ROOT, isTarget, TARGETS, type Target } from "./build.ts";
 export const BINARY_NAME = "hivemind";
 export const CHECKSUMS_FILE = "SHA256SUMS";
 
-/** apps/cli's version, which build.ts embeds and Changesets bumps. */
 export function cliVersion(): string {
   const { version } = JSON.parse(readFileSync(join(CLI_ROOT, "package.json"), "utf8")) as {
     version?: unknown;
@@ -40,7 +19,6 @@ export function cliVersion(): string {
   return version;
 }
 
-/** `bun-linux-x64` -> `{ os: "linux", arch: "x64" }`. */
 export function targetParts(target: Target): { os: "linux" | "darwin"; arch: "x64" | "arm64" } {
   const [, os, arch] = target.split("-") as [string, "linux" | "darwin", "x64" | "arm64"];
   return { os, arch };
@@ -55,24 +33,21 @@ export function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-// --- tar (ustar), single regular file -------------------------------------
-
 function octal(value: number, width: number): string {
   return `${value.toString(8).padStart(width - 1, "0")}\0`;
 }
 
-/** A gzipped ustar archive holding one regular file. Deterministic for equal inputs. */
 export function tarGz(name: string, data: Uint8Array, mode: number, mtime: number): Buffer {
   if (Buffer.byteLength(name) > 100) throw new Error(`tar entry name too long: ${name}`);
   const header = Buffer.alloc(512);
   header.write(name, 0, "utf8");
   header.write(octal(mode, 8), 100, "ascii");
-  header.write(octal(0, 8), 108, "ascii"); // uid
-  header.write(octal(0, 8), 116, "ascii"); // gid
+  header.write(octal(0, 8), 108, "ascii");
+  header.write(octal(0, 8), 116, "ascii");
   header.write(octal(data.length, 12), 124, "ascii");
   header.write(octal(mtime, 12), 136, "ascii");
-  header.write("        ", 148, "ascii"); // checksum placeholder: eight spaces
-  header.write("0", 156, "ascii"); // regular file
+  header.write("        ", 148, "ascii");
+  header.write("0", 156, "ascii");
   header.write("ustar\0", 257, "ascii");
   header.write("00", 263, "ascii");
   let sum = 0;
@@ -90,7 +65,6 @@ export interface TarEntry {
   data: Buffer;
 }
 
-/** Reads every entry of a gzipped tar. Only what verify needs: no long names or pax. */
 export function readTarGz(archive: Uint8Array): TarEntry[] {
   const tar = gunzipSync(archive);
   const entries: TarEntry[] = [];
@@ -118,8 +92,6 @@ export function readTarGz(archive: Uint8Array): TarEntry[] {
   return entries;
 }
 
-// --- binary format checks --------------------------------------------------
-
 const ELF_MACHINE: Record<string, number> = { x64: 0x3e, arm64: 0xb7 };
 const MACHO_CPU: Record<string, number> = { x64: 0x01000007, arm64: 0x0100000c };
 const LC_CODE_SIGNATURE = 0x1d;
@@ -135,13 +107,6 @@ function machoLoadCommands(binary: Buffer): number[] {
   return commands;
 }
 
-/**
- * Problems with a compiled binary for `target`, empty if none: wrong
- * executable format or CPU, a missing code signature on macOS, the generic
- * napi-rs loader (it honors NAPI_RS_NATIVE_LIBRARY_PATH, an arbitrary dlopen
- * via the environment), and, when `addon` is given, a Keychain addon that was
- * not embedded byte for byte.
- */
 export function inspectBinary(binary: Buffer, target: Target, addon?: Buffer): string[] {
   const { os, arch } = targetParts(target);
   const problems: string[] = [];
@@ -155,8 +120,6 @@ export function inspectBinary(binary: Buffer, target: Target, addon?: Buffer): s
     if (binary.readUInt32LE(0) !== 0xfeedfacf) problems.push("not a 64-bit Mach-O file");
     else {
       if (binary.readUInt32LE(4) !== MACHO_CPU[arch]) problems.push(`Mach-O CPU is not ${arch}`);
-      // build.ts signs Darwin binaries ad hoc; Apple silicon refuses to run
-      // unsigned code. Validity is checked by codesign in scripts/smoke.ts.
       if (!machoLoadCommands(binary).includes(LC_CODE_SIGNATURE)) {
         problems.push("no LC_CODE_SIGNATURE load command");
       }
@@ -171,9 +134,6 @@ export function inspectBinary(binary: Buffer, target: Target, addon?: Buffer): s
   return problems;
 }
 
-// --- commands ----------------------------------------------------------------
-
-/** Writes the archive for one binary and returns its path. */
 export function writeArchive(options: {
   binary: string;
   target: Target;
@@ -211,7 +171,6 @@ export function writeChecksums(dir: string): string {
   return path;
 }
 
-/** Problems with a complete release asset directory, empty if none. */
 export function verifyAssets(dir: string, version: string = cliVersion()): string[] {
   const problems: string[] = [];
   const expected = TARGETS.map((target) => archiveName(version, target)).sort();

@@ -16,10 +16,6 @@ const FAILURE_MESSAGES: Record<DecisionFailure, string> = {
   "other-user": "This code cannot be approved from this account.",
 };
 
-/**
- * Approve and Deny for one reviewed device request. Both are submit buttons
- * of one form, so the browser POSTs the decision; nothing happens on render.
- */
 export function DecisionForm({ userCode }: { userCode: string }) {
   const [result, decide, pending] = useActionState(decideDeviceAuthorization, null);
 

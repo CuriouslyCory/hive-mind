@@ -1,38 +1,9 @@
-/**
- * Scope values and overlap detection (issue #12, "Scopes and overlap").
- *
- * A Scope is either a declared glob pattern or a touched path, both
- * repository-relative POSIX. Everything here is pure: no database access and
- * no dependencies, so the same code runs in tests, handlers and the sweep.
- *
- * Pattern grammar. A pattern is `/`-separated segments. A segment is `**`
- * (zero or more complete segments) or a run of literal characters, `*` (zero
- * or more characters other than `/`) and `?` (exactly one Unicode code point
- * other than `/`). There is no escaping, so a declared pattern cannot name a
- * literal `*` or `?`. Dotfiles are not special: `*` matches `.env` and `**`
- * crosses `.git`, as in git's wildmatch without `FNM_PERIOD`; for overlap
- * detection the broader match is the safe one. `X/**` also matches `X`
- * itself, because `**` may match zero segments.
- *
- * Path rule. Matching, witnesses and touched paths only ever involve
- * normalized paths: nonempty, no leading, trailing or repeated `/`, and no
- * segment exactly `.` or `..`. Characters are compared as exact code points;
- * there is no Unicode normalization or case folding.
- */
-
-/** UTF-8 bound for one declared pattern or touched path. */
 export const SCOPE_VALUE_MAX_BYTES = 256;
 
 import type { ScopeSource } from "./schema/scope.ts";
 
-/** Product states one declared/declared comparison may visit. */
 export const SCOPE_PAIR_STATE_BUDGET = 65_536;
-/** Matcher comparisons one request may run (see `ScopeMatchContext`). */
 export const SCOPE_COMPARISON_BUDGET = 4_096;
-
-// ---------------------------------------------------------------------------
-// Validation and normalization
-// ---------------------------------------------------------------------------
 
 export type DeclaredPatternInvalidReason =
   | "invalid_utf8"
@@ -50,15 +21,9 @@ export type DeclaredPatternInvalidReason =
   | "partial_globstar";
 
 export type DeclaredPatternResult =
-  /** `pattern` is the normalized form: repeated `**` segments collapsed to one. */
   | { status: "valid"; pattern: string }
   | { status: "invalid"; reason: DeclaredPatternInvalidReason; message: string };
 
-/**
- * Validates a declared glob pattern and returns its normalized form, which is
- * what should be stored and compared. Rejects rather than repairs: a trailing
- * `/`, a leading `./` or a backslash is an error, not something to guess at.
- */
 export function normalizeDeclaredPattern(input: string): DeclaredPatternResult {
   const invalid = (reason: DeclaredPatternInvalidReason, message: string) =>
     ({ status: "invalid", reason, message }) as const;
@@ -109,7 +74,6 @@ export function normalizeDeclaredPattern(input: string): DeclaredPatternResult {
     if (segment.includes("**") && segment !== "**") {
       return invalid("partial_globstar", "`**` must be a whole segment, as in `src/**/x`.");
     }
-    // `**/**` matches exactly what `**` matches.
     if (segment === "**" && segments.at(-1) === "**") continue;
     segments.push(segment);
   }
@@ -118,26 +82,15 @@ export function normalizeDeclaredPattern(input: string): DeclaredPatternResult {
 
 export type TouchedPathResult =
   | { status: "valid"; path: string }
-  /** Not a repository-relative path at all. */
   | {
       status: "invalid";
       reason: "empty" | "nul" | "absolute" | "empty_segment" | "traversal";
       message: string;
     }
-  /**
-   * A real path that cannot be represented as a Scope. Callers record it as
-   * incomplete coverage, not as an error: dropping it would hide an overlap.
-   */
   | { status: "incomplete"; reason: "invalid_utf8" | "too_long"; message: string };
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-/**
- * Validates a touched path. The path is literal: `*`, `?`, newline and `\`
- * are ordinary characters, and a backslash is never a separator. Accepts raw
- * bytes (as git prints them) or a string; a string with a lone surrogate is
- * how invalid UTF-8 arrives through JSON.
- */
 export function normalizeTouchedPath(input: string | Uint8Array): TouchedPathResult {
   let path: string;
   if (typeof input === "string") {
@@ -146,7 +99,7 @@ export function normalizeTouchedPath(input: string | Uint8Array): TouchedPathRes
     try {
       path = utf8Decoder.decode(input);
     } catch {
-      path = "\uD800"; // Any ill-formed string; handled just below.
+      path = "\uD800";
     }
   }
   if (!path.isWellFormed()) {
@@ -182,13 +135,6 @@ export function normalizeTouchedPath(input: string | Uint8Array): TouchedPathRes
   return { status: "valid", path };
 }
 
-/**
- * Makes a Scope value safe to print on one terminal line. Escapes `\` as
- * `\\`, C0/C1 controls and DEL (`\n`, `\t`, `\r`, otherwise `\u{..}`), the
- * bidirectional and line-separator format characters that can reorder or
- * split displayed text, and lone surrogates. The result is unambiguous, so
- * two different values never display the same.
- */
 export function displayScopeValue(value: string): string {
   let out = "";
   for (const char of value) {
@@ -218,7 +164,6 @@ function isDisplayFormat(code: number): boolean {
   );
 }
 
-/** UTF-8 length of a well-formed string. */
 function utf8Length(value: string): number {
   let bytes = 0;
   for (const char of value) {
@@ -228,11 +173,6 @@ function utf8Length(value: string): number {
   return bytes;
 }
 
-// ---------------------------------------------------------------------------
-// Compiling patterns to epsilon-NFAs
-// ---------------------------------------------------------------------------
-
-/** Marks an edge that accepts any one code point other than `/`. */
 const ANY = null;
 
 interface Edge {
@@ -240,19 +180,11 @@ interface Edge {
   to: number;
 }
 
-/**
- * An epsilon-NFA over code points with, for every state, the moves of its
- * epsilon closure precomputed, so a step from a state is one table lookup.
- */
 interface CompiledPattern {
   start: number;
-  /** Literal moves from the closure of each state, keyed by code point. */
   literal: Map<string, number[]>[];
-  /** Moves on any code point other than `/`, from the closure of each state. */
   any: number[][];
-  /** Whether the closure of each state contains the accepting state. */
   accepting: boolean[];
-  /** Every code point that appears on a literal edge, `/` included. */
   alphabet: Set<string>;
 }
 
@@ -274,19 +206,16 @@ function compilePattern(pattern: string): CompiledPattern {
   const start = add();
   let current = start;
   const segments = pattern.split("/");
-  // Whether the previous `**` already consumed the `/` before this segment.
   let separatorConsumed = false;
   segments.forEach((segment, index) => {
     const first = index === 0;
     const last = index === segments.length - 1;
     if (segment === "**") {
       if (first && last) {
-        // Any string; the path rule is enforced elsewhere.
         current = fresh(current);
         edge(current, ANY, current);
         edge(current, "/", current);
       } else if (last) {
-        // `X/**`: (/[^/]*)*, so zero segments leaves `X`.
         const exit = add();
         const inner = add();
         epsilon[current]?.push(exit);
@@ -296,8 +225,6 @@ function compilePattern(pattern: string): CompiledPattern {
         epsilon[inner]?.push(exit);
         current = exit;
       } else {
-        // `**/Y` is ([^/]*/)* Y and `X/**/Y` is X / ([^/]*/)* Y: zero
-        // segments joins X and Y with a single `/`.
         if (!first) {
           const next = add();
           edge(current, "/", next);
@@ -375,7 +302,6 @@ function epsilonClosure(state: number, epsilon: number[][]): Set<number> {
   return closure;
 }
 
-/** States reachable from `state` on `char`. */
 function step(pattern: CompiledPattern, state: number, char: string): number[] {
   const literal = pattern.literal[state]?.get(char) ?? [];
   if (char === "/") return literal;
@@ -395,23 +321,10 @@ function matchesPath(pattern: CompiledPattern, path: string): boolean {
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// Declared/declared intersection
-// ---------------------------------------------------------------------------
-
-/**
- * A DFA for the path rule, run in lockstep with both patterns so the search
- * only accepts normalized paths. Rejecting an invalid shortest witness after
- * the fact could hide a longer valid one; this cannot.
- */
 const PathState = {
-  /** At the start of a segment: nothing read yet, or just after `/`. */
   SegmentStart: 0,
-  /** The segment so far is `.`. */
   Dot: 1,
-  /** The segment so far is `..`. */
   DotDot: 2,
-  /** The segment is nonempty and not `.` or `..`; the only accepting state. */
   Name: 3,
 } as const;
 const PATH_STATES = 4;
@@ -425,15 +338,9 @@ function pathStep(state: number, char: string): number {
   return PathState.Name;
 }
 
-/**
- * A code point that is in neither pattern's literal alphabet. Every such code
- * point moves both patterns and the path DFA identically (only `?`, `*` and
- * `**` accept it), so trying this one stands in for all of them.
- */
 function otherCodePoint(a: CompiledPattern, b: CompiledPattern): string {
   const preferred = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-";
   for (const char of preferred) if (!a.alphabet.has(char) && !b.alphabet.has(char)) return char;
-  // At most 512 literal code points exist across two patterns.
   for (let code = 0xc0; ; code++) {
     const char = String.fromCodePoint(code);
     if (!a.alphabet.has(char) && !b.alphabet.has(char)) return char;
@@ -445,18 +352,12 @@ type Intersection =
   | { status: "overlap"; witness: string }
   | { status: "unknown"; reason: "state_budget_exhausted" };
 
-/**
- * Breadth-first search of the product of both patterns and the path DFA. The
- * first accepting product state found gives a shortest normalized path that
- * both patterns match.
- */
 function intersect(a: CompiledPattern, b: CompiledPattern, stateBudget: number): Intersection {
   const other = otherCodePoint(a, b);
   const bStates = b.accepting.length;
   const key = (sa: number, sb: number, sp: number) => (sa * bStates + sb) * PATH_STATES + sp;
 
   const states: [number, number, number][] = [[a.start, b.start, PathState.SegmentStart]];
-  // The search tree, for rebuilding the witness: parent index and the code point read.
   const parents: number[] = [-1];
   const chars: string[] = [""];
   const visited = new Set([key(a.start, b.start, PathState.SegmentStart)]);
@@ -499,11 +400,6 @@ function intersect(a: CompiledPattern, b: CompiledPattern, stateBudget: number):
   return { status: "disjoint" };
 }
 
-// ---------------------------------------------------------------------------
-// Comparisons and budgets
-// ---------------------------------------------------------------------------
-
-/** A Scope value with its source. Values must already be normalized. */
 export interface ScopeValue {
   source: ScopeSource;
   value: string;
@@ -511,16 +407,9 @@ export interface ScopeValue {
 
 export type ScopeComparison =
   | { status: "disjoint" }
-  /** `witness` is a normalized path both Scopes match. */
   | { status: "overlap"; witness: string }
-  /** Not decided. Treat as a possible overlap, never as disjoint. */
   | { status: "unknown"; reason: "state_budget_exhausted" | "comparison_budget_exhausted" };
 
-/**
- * Per-request matcher state: compiled patterns, finished comparisons and the
- * comparison budget. Create one per request and use it for every comparison,
- * so a request does bounded work however many Sessions it compares.
- */
 export class ScopeMatchContext {
   readonly stateBudget: number;
   readonly comparisonBudget: number;
@@ -533,19 +422,10 @@ export class ScopeMatchContext {
     this.comparisonBudget = options.comparisonBudget ?? SCOPE_COMPARISON_BUDGET;
   }
 
-  /** Matcher comparisons run so far; repeated and touched/touched ones are free. */
   get comparisonsUsed(): number {
     return this.#comparisonsUsed;
   }
 
-  /**
-   * Compares two Scopes. Touched/touched is literal equality and costs
-   * nothing. Declared/touched runs the pattern on the path; declared/declared
-   * searches for a common path within the state budget. Each of those uses
-   * one comparison, unless the same pair was already compared. Throws a
-   * `TypeError` for an invalid declared pattern: check stored values with
-   * `normalizeDeclaredPattern` first.
-   */
   compare(a: ScopeValue, b: ScopeValue): ScopeComparison {
     if (a.source === "touched" && b.source === "touched") {
       return a.value === b.value ? { status: "overlap", witness: a.value } : { status: "disjoint" };
@@ -592,11 +472,6 @@ export class ScopeMatchContext {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Session overlap report
-// ---------------------------------------------------------------------------
-
-/** One Scope row: the Session that holds it, its source and its stored value. */
 export interface ScopeEntry {
   sessionId: string;
   source: ScopeSource;
@@ -604,26 +479,15 @@ export interface ScopeEntry {
 }
 
 export interface ScopeOverlap {
-  /** The other Session. */
   sessionId: string;
-  /** The selected Session's Scope. */
   selected: ScopeValue;
-  /** The other Session's Scope. */
   other: ScopeValue;
-  /** A normalized path both Scopes match. */
   witness: string;
 }
 
-/**
- * Why a report is incomplete. Each one means an overlap was not ruled out,
- * so it must be shown as a possible overlap, never dropped.
- */
 export type ScopeIncompleteReason =
-  /** A stored value failed validation, so it could match anything. */
   | { kind: "invalid_entry"; sessionId: string; source: ScopeSource; value: string }
-  /** This pattern pair needed more product states than the budget allows. */
   | { kind: "state_budget_exhausted"; sessionId: string; selected: ScopeValue; other: ScopeValue }
-  /** The request ran out of comparisons; these Sessions were not fully compared. */
   | { kind: "comparison_budget_exhausted"; sessionIds: string[]; skippedComparisons: number };
 
 function invalidEntry({ sessionId, source, value }: ScopeEntry): ScopeIncompleteReason {
@@ -632,23 +496,10 @@ function invalidEntry({ sessionId, source, value }: ScopeEntry): ScopeIncomplete
 
 export interface ScopeOverlapReport {
   overlaps: ScopeOverlap[];
-  /** True only when every pair was decided. */
   complete: boolean;
   incomplete: ScopeIncompleteReason[];
 }
 
-/**
- * Finds the overlaps between the selected Session's Scopes and every other
- * Session's. `entries` holds the Scope rows of the selected Session and of
- * the Sessions to compare against (the caller picks which, for example the
- * Project's live Sessions); rows of the selected Session are recognized by
- * `selectedSessionId`. Duplicate rows are ignored.
- *
- * Results follow the order of first appearance of each other Session. For
- * each one, touched/touched equality runs first and is never skipped; then
- * selected-declared/other-touched, selected-touched/other-declared and
- * declared/declared comparisons, until the context's budget runs out.
- */
 export function findScopeOverlaps(
   input: { selectedSessionId: string; entries: readonly ScopeEntry[] },
   context: ScopeMatchContext = new ScopeMatchContext(),

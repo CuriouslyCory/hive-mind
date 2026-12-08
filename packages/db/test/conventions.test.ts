@@ -17,8 +17,6 @@ import {
   schemaTables,
 } from "./support/schema.ts";
 
-// Fixture tables for testing the checkers themselves. They are not part of the
-// schema, so they never reach a migration.
 const conforming = pgTable("conforming_fixture", {
   id: id(),
   happenedAt: timestamptz(),
@@ -67,9 +65,6 @@ describe("schemaConventionViolations", () => {
 });
 
 describe("table names and Project ownership", () => {
-  // The M2 coordination tables (issue #12) and M4's ADR tables (issue #19).
-  // Each stores the Project it belongs to, so composite foreign keys can keep
-  // references within it.
   const coordinationTables = [
     "adr",
     "adr_content",
@@ -84,7 +79,6 @@ describe("table names and Project ownership", () => {
   it("names every table in singular snake_case", () => {
     const names = schemaTables().map((table) => describeTable(table).name.replace(/^public\./, ""));
     expect(names.filter((name) => !/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(name))).toEqual([]);
-    // Plural names end in "s"; no table name here legitimately does.
     expect(names.filter((name) => name.endsWith("s"))).toEqual([]);
     expect(names).toEqual(expect.arrayContaining(coordinationTables));
   });
@@ -104,7 +98,6 @@ describe("table names and Project ownership", () => {
   });
 
   it("keeps every reference between Project-owned tables inside one Project", () => {
-    // References to project itself and to user carry no project_id.
     const references = schemaTables()
       .map((table) => getTableConfig(table))
       .filter((config) => coordinationTables.includes(config.name))

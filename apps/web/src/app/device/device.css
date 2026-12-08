@@ -1,11 +1,3 @@
-/* The CLI's device approval page (page.tsx), framed like sign-in. The page
-   root, top bar and footer are the site frame's (apps/web/src/site/site.css),
-   and the element defaults come from the design system's baseline
-   (ADR-0019). Every rule is scoped under .hm-device: Next keeps global
-   stylesheets loaded after client navigation, and Cache Components keeps a
-   visited page mounted but hidden, so an unscoped rule would reach the other
-   pages. */
-
 :where(.hm-device) :where(h1, p) {
   margin: 0;
 }
@@ -32,7 +24,6 @@
   color: var(--ink-muted);
   text-wrap: pretty;
 }
-/* The code to compare with the terminal: large enough to read at a glance. */
 .hm-device .dv-code strong {
   display: inline-block;
   padding: var(--space-1) var(--space-3);
@@ -58,7 +49,6 @@
   }
 }
 
-/* Touch targets: at least 44px tall on small screens and on any touch screen. */
 @media (max-width: 720px), (pointer: coarse) {
   .hm-device .dv-card .hm-btn {
     height: 44px;

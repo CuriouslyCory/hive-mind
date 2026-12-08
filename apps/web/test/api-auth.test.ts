@@ -43,8 +43,6 @@ describe("bearerToken", () => {
 });
 
 describe("createApiHandler without runtime configuration", () => {
-  // The app's deps read the environment; requests that need neither the
-  // database nor auth must not reach them (as at build time, or with no env).
   const handle = createApiHandler(() => {
     throw new Error("deps were created");
   });
@@ -90,7 +88,6 @@ describeDb("/api/v1 authentication", () => {
     await api?.drop();
   });
 
-  /** A cookie header for a real browser login session of `user`. */
   async function browserCookie(userId: string): Promise<string> {
     const headers = await api.test.getAuthHeaders({ userId });
     return headers.get("cookie") ?? "";
@@ -126,9 +123,6 @@ describeDb("/api/v1 authentication", () => {
       expect(response.status).toBe(401);
     });
 
-    // The bearer plugin skips a token with a `.` whose signature does not
-    // verify, and better-auth then reads the cookie instead; these must not
-    // reach it.
     it.each([
       ["an unknown token", () => "invalid-token"],
       ["a forged signed token", () => "forged.signature"],
@@ -187,7 +181,6 @@ describeDb("/api/v1 authentication", () => {
         }),
       );
       expect(opened.status).toBe(200);
-      // Approval is the /device page's server action; its HTTP route is disabled.
       const browser = new Headers({ cookie, origin: ORIGIN, host: new URL(ORIGIN).host });
       expect(await decideDeviceRequest(api.auth, browser, String(user_code), "approve")).toEqual({
         kind: "approved",
@@ -267,8 +260,6 @@ describeDb("/api/v1 authentication", () => {
     });
 
     it("fails for an unknown key with the key prefix, without trying a login session", async () => {
-      // A login session token that starts with the prefix still goes to key
-      // verification, so it fails: the prefix decides the verifier.
       await api.testDb.pool.query("update session set token = $1 where token = $2", [
         `${PROJECT_KEY_PREFIX}${owner.token}`,
         owner.token,
@@ -311,8 +302,6 @@ describeDb("/api/v1 authentication", () => {
     });
 
     it("fails without a Project binding", async () => {
-      // A valid organization key the plugin created, as a failed issuance or
-      // a direct server call could leave behind.
       const headers = new Headers({ host: new URL(ORIGIN).host });
       const unbound = await api.auth.api.createApiKey({
         headers,
@@ -358,10 +347,6 @@ describeDb("/api/v1 authentication", () => {
     });
   });
 
-  // The api-key plugin answers "invalid key" for any exception during
-  // verification, database errors included. A key that could not be checked
-  // must be a 500, as for a login session, not a 401 that tells the CLI and
-  // its operator that the key is bad.
   describe("a Project key when verification cannot run", () => {
     it("answers 500, not 401, while the key table cannot be read", async () => {
       const key = await api.createKey(owner, projectId);
@@ -384,8 +369,6 @@ describeDb("/api/v1 authentication", () => {
     });
 
     it("answers 500 when the plugin fails on a live key and the database recovers", async () => {
-      // The plugin reads the key, then fails to record its use; the lookup
-      // after that succeeds and finds the key live, so no verdict was reached.
       const key = await api.createKey(owner, projectId);
       await api.testDb.pool.query(`
         create function fail_apikey_update() returns trigger language plpgsql

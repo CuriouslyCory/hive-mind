@@ -22,63 +22,41 @@ import { agentSession, plan, task } from "./schema/coordination.ts";
 import { type Scope, scope } from "./schema/scope.ts";
 import { type ScopeOverlapItem, summarizeProjectOverlaps } from "./scope-store.ts";
 
-// The Project status read (issue #12, "Project status"): every section is
-// computed in one read transaction from one database `now`, so liveness,
-// usable claims and overlaps agree with each other, and nothing is written.
-// Each section holds at most `sectionLimit` records and says whether that was
-// all of them.
-
-/** A bounded section: `complete` is false when more records exist. */
 export interface StatusSection<T> {
   items: T[];
   complete: boolean;
 }
 
-/** A Session with the PLAN-N number of its attached Plan, for the Session DTO. */
 export interface SessionView {
   session: SessionState;
   attachedPlanNumber: number | null;
 }
 
 export interface LiveSessionView extends SessionView {
-  /** All declared Scopes (at most 32), oldest first. */
   declaredScopes: Scope[];
   touchedScopeCount: number;
-  /** Usable claims (unexpired leases; the Session is live). */
   claimCount: number;
 }
 
 export interface ProjectStatus {
   asOf: Date;
   selectedSessionId: string | null;
-  /** `active` Plans with progress, newest first. */
   activePlans: StatusSection<PlanView>;
-  /** Live Sessions, most recent heartbeat first. */
   liveSessions: StatusSection<LiveSessionView>;
-  /** The selected Session's usable claims, oldest claim first; empty without one. */
   myClaims: StatusSection<TaskView>;
-  /** Ended or abandoned Sessions, most recent heartbeat first. */
   recentTerminalSessions: StatusSection<SessionView>;
-  /**
-   * Overlaps among live Sessions (with a selected Session, only its own,
-   * oriented with it as `sessionId`). `complete` is false whenever one could
-   * be missing: a capped list, an exhausted budget or incomplete coverage.
-   */
   overlaps: StatusSection<ScopeOverlapItem>;
 }
 
 export interface ProjectStatusInput {
   projectId: string;
-  /** Any Session of the Project; another Project's or an absent one is `not_found`. */
   sessionId?: string;
   sectionLimit: number;
 }
 
-/** Live Sessions and overlap pairs the status overlap summary compares at most. */
 const OVERLAP_SESSION_LIMIT = 100;
 const OVERLAP_ITEM_LIMIT = 100;
 
-/** Reads the Project status at one database time. Never writes. */
 export async function projectStatus(
   db: Db,
   input: ProjectStatusInput,
@@ -86,11 +64,6 @@ export async function projectStatus(
   return withCoordinationRead(db, (context) => readProjectStatus(context, input));
 }
 
-/**
- * `projectStatus` inside the caller's read transaction (`withCoordinationRead`
- * or another READ ONLY REPEATABLE READ snapshot), so it can be combined with
- * other reads of the same snapshot.
- */
 export async function readProjectStatus(
   context: CoordinationContext,
   input: ProjectStatusInput,
@@ -247,7 +220,6 @@ function emptyProgress() {
   return { total: 0, todo: 0, inProgress: 0, blocked: 0, done: 0 };
 }
 
-/** The overlap seen from `sessionId`'s side, or nothing if it is not one of the pair. */
 function orientTo(item: ScopeOverlapItem, sessionId: string): ScopeOverlapItem[] {
   if (item.sessionId === sessionId) return [item];
   if (item.otherSessionId !== sessionId) return [];
@@ -262,11 +234,6 @@ function orientTo(item: ScopeOverlapItem, sessionId: string): ScopeOverlapItem[]
   ];
 }
 
-/**
- * Sessions as `SessionView`s: each with its attached Plan's number, read
- * after the Session (a Plan's number never changes, so a separate read
- * cannot disagree with the Session it decorates).
- */
 export async function sessionViews(
   db: Db,
   projectId: string,

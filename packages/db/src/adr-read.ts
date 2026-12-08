@@ -13,12 +13,6 @@ import {
 } from "./schema/adr.ts";
 import { project } from "./schema/project.ts";
 
-// Reads of a Project's ADRs (issue #19): the list, one ADR with its
-// supersedes chain, recent ADRs for the overview, and the last sync. Each
-// `get`/`list` function reads one snapshot; the `read*` forms run inside the
-// caller's read transaction (the dashboard's snapshot). Never writes.
-
-/** The reservation behind an ADR number, if it was reserved with `adr new`. */
 export interface AdrReservation {
   title: string;
   slug: string;
@@ -28,51 +22,40 @@ export interface AdrReservation {
   reservedAt: Date;
 }
 
-/** An ADR number as readers see it. Content is never included in lists. */
 export interface AdrView {
   id: string;
   projectId: string;
   number: number;
   state: AdrState;
   slug: string;
-  /** The synced file's path; null while only reserved. */
   path: string | null;
-  /** The file's H1, or the reserved title while no file was synced. */
   title: string;
-  /** From the synced file; null while only reserved. A removed row keeps its last copy's. */
   status: AdrStatus | null;
   date: string | null;
   supersedes: number[];
   warnings: AdrContentWarning[];
   contentSha256: string | null;
-  /** The sync head commit at which the content last changed. */
   commitSha: string | null;
-  /** When a sync last changed the row. */
   syncedAt: Date | null;
   reservation: AdrReservation | null;
-  /** A file took this number though it was reserved for another ADR, which needs a new number. */
   reservationTaken: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
 
-/** One ADR with its file, frontmatter included; null while only reserved. */
 export interface AdrDetail extends AdrView {
   contentMd: string | null;
 }
 
-/** An ADR named by a supersedes link, `depth` links from the ADR read. */
 export interface AdrLink {
   number: number;
   depth: number;
-  /** False when no synced file has this number ("not found"). */
   found: boolean;
   title: string | null;
   status: AdrStatus | null;
   state: AdrState | null;
 }
 
-/** How many links `readAdr` follows in each direction. */
 export const MAX_ADR_CHAIN_DEPTH = 10;
 
 const adrViewColumns = {
@@ -103,7 +86,6 @@ function reservationOf(row: Adr): AdrReservation | null {
       : row.reservedByKind === "project_key" && row.reservedByKeyId
         ? { kind: "project_key", keyId: row.reservedByKeyId }
         : null;
-  // adr_reservation_check rules this out.
   if (!principal) throw new Error(`adr ${row.id} has a reservation without a principal`);
   return {
     title: row.reservedTitle,
@@ -138,7 +120,6 @@ function toAdrView({ row, title, status, date, supersedes, warnings }: AdrViewRo
   };
 }
 
-/** The Project's last ADR sync, or null if it was never synced. */
 export async function readAdrSyncState(
   tx: Db | Transaction,
   projectId: string,
@@ -158,36 +139,27 @@ export async function readAdrSyncState(
 
 export interface ListAdrsInput {
   projectId: string;
-  /** The synced file's status; reserved-only numbers have none and never match. */
   status?: AdrStatus;
   state?: AdrState;
   limit: number;
-  /** Continues after the previous page's last (lowest) number. */
   beforeNumber?: number;
 }
 
 export interface AdrPage {
-  /** Highest number first. */
   items: AdrView[];
   hasMore: boolean;
   sync: AdrSyncState | null;
 }
 
-/** A page of the Project's ADR numbers, highest first, with the last sync. */
 export async function listAdrs(db: Db, input: ListAdrsInput): Promise<AdrPage> {
   return withReadSnapshot(db, (tx) => readAdrs(tx, input));
 }
 
-/** `listAdrs` inside the caller's read transaction. */
 export async function readAdrs(tx: Db | Transaction, input: ListAdrsInput): Promise<AdrPage> {
   const page = await readAdrItems(tx, input);
   return { ...page, sync: await readAdrSyncState(tx, input.projectId) };
 }
 
-/**
- * `readAdrs` without the last sync, for a caller that reads several pages
- * and the sync state once (`readAdrSyncState`).
- */
 export async function readAdrItems(
   tx: Db | Transaction,
   input: ListAdrsInput,
@@ -207,16 +179,12 @@ export async function readAdrItems(
 
 export interface AdrWithChain {
   adr: AdrDetail;
-  /** ADRs this one supersedes, then the ones they supersede, up to `MAX_ADR_CHAIN_DEPTH`. */
   supersedes: AdrLink[];
-  /** Published ADRs that supersede this one, then their successors, up to the same depth. */
   supersededBy: AdrLink[];
-  /** Links continue past the depth limit in at least one direction. */
   chainTruncated: boolean;
   sync: AdrSyncState | null;
 }
 
-/** One ADR by number with its file and supersedes links, or undefined. */
 export async function getAdr(
   db: Db,
   input: { projectId: string; number: number },
@@ -224,7 +192,6 @@ export async function getAdr(
   return withReadSnapshot(db, (tx) => readAdr(tx, input));
 }
 
-/** `getAdr` inside the caller's read transaction. */
 export async function readAdr(
   tx: Db | Transaction,
   input: { projectId: string; number: number },
@@ -261,14 +228,12 @@ async function viewsByNumber(
 }
 
 function linkOf(number: number, depth: number, view: AdrView | undefined): AdrLink {
-  // A reserved number has no file, so as a link target it is not found.
   if (!view || view.state === "reserved") {
     return { number, depth, found: false, title: null, status: null, state: view?.state ?? null };
   }
   return { number, depth, found: true, title: view.title, status: view.status, state: view.state };
 }
 
-/** Follows `supersedes` from `start`, breadth first, each number once. */
 async function supersedesChain(
   tx: Db | Transaction,
   projectId: string,
@@ -294,7 +259,6 @@ async function supersedesChain(
   return { links, truncated: false };
 }
 
-/** Published ADRs whose file supersedes `number`, and their successors, breadth first. */
 async function supersededByChain(
   tx: Db | Transaction,
   projectId: string,
@@ -328,10 +292,6 @@ async function supersededByChain(
   return { links, truncated: false };
 }
 
-/**
- * The Project's published ADRs that a sync changed most recently, newest
- * first (then highest number first), for the overview.
- */
 export async function recentAdrs(
   db: Db,
   input: { projectId: string; limit: number },
@@ -339,7 +299,6 @@ export async function recentAdrs(
   return withReadSnapshot(db, (tx) => readRecentAdrs(tx, input));
 }
 
-/** `recentAdrs` inside the caller's read transaction. */
 export async function readRecentAdrs(
   tx: Db | Transaction,
   input: { projectId: string; limit: number },
