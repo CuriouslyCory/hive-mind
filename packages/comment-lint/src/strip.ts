@@ -59,7 +59,9 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
     return removeWholeLines(source, lineStart, lineEnd);
   }
   if (after.trim() === "") {
-    return source.slice(0, start).trimEnd() + source.slice(end);
+    const kept = source.slice(0, start).trimEnd();
+    const escaped = shell && continuesOntoNextLine(kept) ? (source[kept.length] ?? "") : "";
+    return kept + escaped + source.slice(end);
   }
   if (before.trim() === "") {
     return source.slice(0, start) + source.slice(end).trimStart();

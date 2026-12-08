@@ -72,6 +72,11 @@ describe("stripComments", () => {
     );
   });
 
+  it("keeps an escaped space before a trailing shell comment", () => {
+    const source = "printf '<%s>\\n' foo\\  # note\nprintf 'bar\\n'\n";
+    expect(stripComments("a.sh", source)).toBe("printf '<%s>\\n' foo\\ \nprintf 'bar\\n'\n");
+  });
+
   it("keeps directives", () => {
     const source = "// biome-ignore lint/style: reason\nconst a = 1; // gone\n";
     expect(stripComments("a.ts", source)).toBe(
