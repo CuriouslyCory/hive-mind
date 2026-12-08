@@ -172,6 +172,12 @@ function removeRange(source: string, { start, end }: Range, language: Language):
     if (shell && continuesOntoNextLine(source.slice(0, Math.max(lineStart - 1, 0)))) {
       return source.slice(0, lineStart) + source.slice(lineEnd);
     }
+    if (
+      css &&
+      endsWithOpenCssHexEscape(source.slice(0, lineStart).replace(/(?:\r\n|[\n\r\f])$/, ""))
+    ) {
+      return source.slice(0, lineStart) + source.slice(lineEnd);
+    }
     return removeWholeLines(source, lineStart, lineEnd, blank);
   }
   if (isBlank(after, blank)) {

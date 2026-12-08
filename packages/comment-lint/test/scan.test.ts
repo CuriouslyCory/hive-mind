@@ -261,6 +261,17 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "escaped", "word", "after"]);
   });
 
+  it("closes an empty case statement whose discriminant is a quoted word", () => {
+    const source = [
+      `printf '%s\\n' "$(case "a b" in esac)" "hello # world" # real`,
+      `printf '%s\\n' "$(case $(echo in) in esac)" "hello # world" # nested`,
+      `printf '%s\\n' "$(case in in esac)" "hello # world" # keyword`,
+      "case x",
+      "in esac # newline",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "nested", "keyword", "newline"]);
+  });
+
   it("reads a heredoc declared in a case arm after esac closes it", () => {
     const source = [
       "case x in x) cat <<EOF;; esac",
