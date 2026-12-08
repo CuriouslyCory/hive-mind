@@ -108,6 +108,17 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["after semicolon", "after escape"]);
   });
 
+  it("reads a hash inside a parameter expansion as data", () => {
+    const source = [
+      "printf '<%s>\\n' ${value:-hello # world} # real",
+      "echo ${outer:-${inner:-a # b}} done # after",
+      "echo ${multi:-first",
+      "# still inside}",
+      "# comment",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after", "comment"]);
+  });
+
   it("keeps the word boundary across an escaped newline", () => {
     const source = [
       "printf '%s\\n' foo\\",

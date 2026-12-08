@@ -154,6 +154,7 @@ function shellComments(source: string): RawComment[] {
   const lines = source.split("\n");
   let boundary = true;
   let continued = false;
+  let expansionDepth = 0;
   for (const [lineIndex, line] of lines.entries()) {
     const lineOffset = offset;
     offset += line.length + 1;
@@ -183,6 +184,17 @@ function shellComments(source: string): RawComment[] {
       }
       if (char === '"' || char === "'") {
         quote = char;
+        boundary = false;
+        continue;
+      }
+      if (char === "$" && line[index + 1] === "{") {
+        expansionDepth++;
+        index++;
+        boundary = false;
+        continue;
+      }
+      if (expansionDepth > 0) {
+        if (char === "}") expansionDepth--;
         boundary = false;
         continue;
       }
