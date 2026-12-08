@@ -180,7 +180,7 @@ interface Heredoc {
   delimiter: string;
   indented: boolean;
   quoted: boolean;
-  depth: number;
+  parser: number;
 }
 
 const HEREDOC_OPERATOR =
@@ -217,12 +217,16 @@ function shellComments(source: string): RawComment[] {
       context === "backtick" ||
       context === "caseStatement" ||
       context === "conditional";
-    if (char === "\n" && commandLevel && heredocs.some(({ depth }) => depth === stack.length)) {
-      const ready = heredocs.filter(({ depth }) => depth === stack.length);
+    if (
+      char === "\n" &&
+      commandLevel &&
+      heredocs.some(({ parser }) => parser === parserDepth(stack))
+    ) {
+      const ready = heredocs.filter(({ parser }) => parser === parserDepth(stack));
       heredocs.splice(
         0,
         heredocs.length,
-        ...heredocs.filter(({ depth }) => depth !== stack.length),
+        ...heredocs.filter(({ parser }) => parser !== parserDepth(stack)),
       );
       index = skipHeredocs(source, index + 1, ready);
       boundary = true;
@@ -372,7 +376,7 @@ function shellComments(source: string): RawComment[] {
       HEREDOC_OPERATOR.lastIndex = index;
       const match = HEREDOC_OPERATOR.exec(source);
       if (match !== null) {
-        heredocs.push({ ...heredocOf(match), depth: stack.length });
+        heredocs.push({ ...heredocOf(match), parser: parserDepth(stack) });
         index += match[0].length;
         boundary = false;
         continue;
@@ -449,12 +453,18 @@ function decodeAnsiC(body: string): string {
   );
 }
 
+const NESTED_PARSERS = new Set<ShellContext>(["substitution", "backtick", "processSubstitution"]);
+
+function parserDepth(stack: ShellContext[]): number {
+  return stack.filter((context) => NESTED_PARSERS.has(context)).length;
+}
+
 function insideQuotedBacktick(stack: ShellContext[]): boolean {
   const double = stack.lastIndexOf("double");
   return double >= 0 && stack.lastIndexOf("backtick") > double;
 }
 
-function heredocOf(match: RegExpExecArray): Omit<Heredoc, "depth"> {
+function heredocOf(match: RegExpExecArray): Omit<Heredoc, "parser"> {
   const word = match[2] ?? "";
   const delimiter = word.replace(
     /\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,

@@ -243,6 +243,19 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
+  it("reads a heredoc declared in a case arm after esac closes it", () => {
+    const source = [
+      "case x in x) cat <<EOF;; esac",
+      "# payload",
+      "EOF",
+      "( cat <<END )",
+      "# more",
+      "END",
+      "echo done # real",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("decodes an ANSI-C quoted heredoc delimiter", () => {
     const source = [
       "cat <<$'EOF'",
