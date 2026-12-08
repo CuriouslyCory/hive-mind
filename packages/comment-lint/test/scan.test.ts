@@ -108,6 +108,18 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["after semicolon", "after escape"]);
   });
 
+  it("keeps the word boundary across an escaped newline", () => {
+    const source = [
+      "printf '%s\\n' foo\\",
+      "#joined",
+      "printf '%s\\n' foo \\",
+      "#after space",
+      "echo done # real \\",
+      "#next line",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["after space", "real \\", "next line"]);
+  });
+
   it("skips heredoc bodies whatever their delimiter, but not here-strings or shifts", () => {
     const source = [
       "cat <<123",

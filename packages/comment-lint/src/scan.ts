@@ -152,6 +152,8 @@ function shellComments(source: string): RawComment[] {
   const heredocs: Heredoc[] = [];
   let offset = 0;
   const lines = source.split("\n");
+  let boundary = true;
+  let continued = false;
   for (const [lineIndex, line] of lines.entries()) {
     const lineOffset = offset;
     offset += line.length + 1;
@@ -164,7 +166,8 @@ function shellComments(source: string): RawComment[] {
     if (lineIndex === 0 && line.startsWith("#!")) continue;
     const startQuote = quote;
     let commentAt = -1;
-    let boundary = true;
+    if (!continued) boundary = true;
+    continued = false;
     for (let index = 0; index < line.length; index++) {
       const char = line[index] ?? "";
       if (quote !== null) {
@@ -173,8 +176,9 @@ function shellComments(source: string): RawComment[] {
         continue;
       }
       if (char === "\\") {
+        continued = index === line.length - 1;
+        if (!continued) boundary = false;
         index++;
-        boundary = false;
         continue;
       }
       if (char === '"' || char === "'") {
