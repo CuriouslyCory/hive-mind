@@ -47,8 +47,8 @@ export function findComments(path: string, source: string): SourceComment[] {
   let raw: RawComment[];
   if (SCRIPT_EXTENSIONS.has(extension)) raw = scriptComments(path, source);
   else if (extension === "css") raw = cssComments(source);
-  else if (extension === "sh") raw = hashComments(source, true);
-  else if (HASH_EXTENSIONS.has(extension)) raw = hashComments(source, false);
+  else if (extension === "sh") raw = shellComments(source);
+  else if (HASH_EXTENSIONS.has(extension)) raw = yamlComments(source);
   else return [];
   const lineStarts = lineStartsOf(source);
   return raw.map((comment) => ({
@@ -146,7 +146,7 @@ function cssComments(source: string): RawComment[] {
   return comments;
 }
 
-function hashComments(source: string, shell: boolean): RawComment[] {
+function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
   let quote: string | null = null;
   let heredoc: { delimiter: string; indented: boolean } | null = null;
@@ -168,11 +168,11 @@ function hashComments(source: string, shell: boolean): RawComment[] {
         else if (char === quote) quote = null;
         continue;
       }
-      if (char === "\\" && shell) {
+      if (char === "\\") {
         index++;
         continue;
       }
-      if ((char === '"' || char === "'") && (shell || !/[A-Za-z0-9]/.test(line[index - 1] ?? ""))) {
+      if (char === '"' || char === "'") {
         quote = char;
         continue;
       }
@@ -186,13 +186,84 @@ function hashComments(source: string, shell: boolean): RawComment[] {
         break;
       }
     }
-    if (shell && quote === null) {
+    if (quote === null) {
       const match = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/.exec(line);
       if (match?.[3] !== undefined) heredoc = { delimiter: match[3], indented: match[1] === "-" };
     }
-    if (!shell) quote = null;
   }
   return comments;
+}
+
+const YAML_BLOCK_SCALAR = /(?:^|:\s+|-\s+)[|>][-+1-9]{0,2}\s*$/;
+
+function yamlComments(source: string): RawComment[] {
+  const comments: RawComment[] = [];
+  let quote: string | null = null;
+  let blockParentColumn: number | null = null;
+  let offset = 0;
+  for (const line of source.split("\n")) {
+    const lineOffset = offset;
+    offset += line.length + 1;
+    const indent = line.length - line.trimStart().length;
+    if (blockParentColumn !== null) {
+      if (line.trim() === "" || indent > blockParentColumn) continue;
+      blockParentColumn = null;
+    }
+    let valueStart = quote === null;
+    let commentAt = -1;
+    for (let index = 0; index < line.length; index++) {
+      const char = line[index] ?? "";
+      if (quote === "'") {
+        if (char === "'" && line[index + 1] === "'") index++;
+        else if (char === "'") quote = null;
+        continue;
+      }
+      if (quote === '"') {
+        if (char === "\\") index++;
+        else if (char === '"') quote = null;
+        continue;
+      }
+      if (/\s/.test(char)) continue;
+      if (char === "#" && (index === 0 || /\s/.test(line[index - 1] ?? ""))) {
+        commentAt = index;
+        break;
+      }
+      if (valueStart && (char === '"' || char === "'")) {
+        quote = char;
+        valueStart = false;
+        continue;
+      }
+      const next = line[index + 1] ?? "";
+      valueStart =
+        ((char === "-" || char === ":" || char === "?") && (next === "" || /\s/.test(next))) ||
+        char === "[" ||
+        char === "{" ||
+        char === ",";
+    }
+    if (commentAt >= 0) {
+      comments.push({
+        kind: "hash",
+        start: lineOffset + commentAt,
+        end: lineOffset + line.length,
+        text: line.slice(commentAt + 1),
+      });
+    }
+    const code = commentAt >= 0 ? line.slice(0, commentAt) : line;
+    if (quote === null && YAML_BLOCK_SCALAR.test(code)) {
+      blockParentColumn = blockScalarParentColumn(line, indent);
+    }
+  }
+  return comments;
+}
+
+function blockScalarParentColumn(line: string, indent: number): number {
+  let column = indent;
+  while (line.startsWith("- ", column)) {
+    column += 2;
+    while (line[column] === " ") column++;
+  }
+  const rest = line.slice(column);
+  return rest.startsWith("|") || rest.startsWith(">") ? indent : column;
 }
 
 function lineStartsOf(source: string): number[] {

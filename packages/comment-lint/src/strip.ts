@@ -1,4 +1,4 @@
-import { emptyJsxContainers, findComments, parseScript, type Range } from "./scan.ts";
+import { emptyJsxContainers, extensionOf, findComments, parseScript, type Range } from "./scan.ts";
 
 export function stripComments(path: string, source: string): string {
   const removable = findComments(path, source).filter((comment) => !comment.directive);
@@ -13,15 +13,16 @@ export function stripComments(path: string, source: string): string {
   const unique = ranges.filter(
     (range, index) => ranges.findIndex((other) => other.start === range.start) === index,
   );
+  const css = extensionOf(path) === "css";
   let result = source;
   for (const range of unique.toReversed()) {
-    result = removeRange(result, range);
+    result = removeRange(result, range, css);
   }
   parseScript(path, result);
   return result;
 }
 
-function removeRange(source: string, { start, end }: Range): string {
+function removeRange(source: string, { start, end }: Range, css: boolean): string {
   const lineStart = source.lastIndexOf("\n", start - 1) + 1;
   const lineEnd = lineEndAt(source, end);
   const before = source.slice(lineStart, start);
@@ -34,6 +35,10 @@ function removeRange(source: string, { start, end }: Range): string {
   }
   if (before.trim() === "") {
     return source.slice(0, start) + source.slice(end).trimStart();
+  }
+  if (css) {
+    const spaced = /\s$/.test(before);
+    return source.slice(0, start) + (spaced ? source.slice(end).trimStart() : source.slice(end));
   }
   const joined = source.slice(0, start).trimEnd();
   const rest = source.slice(end).trimStart();

@@ -37,6 +37,25 @@ describe("findComments", () => {
     expect(texts("a.yml", source)).toEqual(["top", "yes"]);
   });
 
+  it("leaves hashes inside YAML block scalars and multi-line quoted scalars alone", () => {
+    const source = [
+      "message: |",
+      "  # Welcome",
+      "  hello # world",
+      "",
+      "folded: >-",
+      "  a # b",
+      "steps:",
+      "  - run: |",
+      "      # shell, not YAML",
+      "    env: { A: '#' } # after the block",
+      'quoted: "first',
+      '  # still the string" # real',
+      'plain: echo "a # cut"',
+    ].join("\n");
+    expect(texts("a.yml", source)).toEqual(["after the block", "real", 'cut"']);
+  });
+
   it("skips the shebang, parameter expansions and heredoc bodies in shell", () => {
     const source = [
       "#!/bin/sh",

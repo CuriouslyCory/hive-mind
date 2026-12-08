@@ -30,6 +30,22 @@ describe("stripComments", () => {
     expect(stripComments("a.tsx", source)).toBe("try {\n  run();\n} catch {}\n");
   });
 
+  it("keeps CSS tokens joined or spaced as they were around an inline comment", () => {
+    expect(stripComments("a.css", ".card/* reason */.active { color: red; }\n")).toBe(
+      ".card.active { color: red; }\n",
+    );
+    expect(stripComments("a.css", ".a /* x */ .b { color: red; }\n")).toBe(
+      ".a .b { color: red; }\n",
+    );
+  });
+
+  it("keeps the contents of a YAML block scalar", () => {
+    const source = "message: |\n  # Welcome\n  hello # world\nnext: 1 # gone\n";
+    expect(stripComments("a.yml", source)).toBe(
+      "message: |\n  # Welcome\n  hello # world\nnext: 1\n",
+    );
+  });
+
   it("keeps directives", () => {
     const source = "// biome-ignore lint/style: reason\nconst a = 1; // gone\n";
     expect(stripComments("a.ts", source)).toBe(
