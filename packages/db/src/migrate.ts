@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createClient } from "./connection.ts";
 
-// This file runs directly under Node (`node src/migrate.ts`, using Node 24's
+// This file runs directly under Node (`node src/migrate.ts`, using Node's
 // type stripping), so it imports only packages, Node builtins and
 // connection.ts (which follows the same rules), and uses no TypeScript syntax
 // that needs transforming (such as enums).

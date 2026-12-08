@@ -16,7 +16,7 @@ The M0 plan ([#2](https://github.com/CuriouslyCory/hive-mind/issues/2)) had to s
 - **Neon:** Postgres 18, added through the Vercel Marketplace, with preview branching on and Neon Auth off (ADR-0006).
 - **Driver:** a `pg` Pool with `drizzle-orm/node-postgres`, wrapped by `createDb(pool)` in `@hivemind/db`. `apps/web/src/server/db.ts` creates the pool on first use and registers it with `attachDatabasePool` from `@vercel/functions`, which is Neon's documented setup for Vercel Fluid compute.
 - **URLs:** the runtime uses the pooled `DATABASE_URL`. Migrations use `DATABASE_URL_UNPOOLED`.
-- **Migrations:** `drizzle-kit generate` writes SQL that is committed. `drizzle-kit push` is never used against a shared database. `packages/db/src/migrate.ts` applies them under a session-level `pg_advisory_lock` (fixed key `7264193851066320745`) on one unpooled client. It runs under plain `node` using Node 24 type stripping.
+- **Migrations:** `drizzle-kit generate` writes SQL that is committed. `drizzle-kit push` is never used against a shared database. `packages/db/src/migrate.ts` applies them under a session-level `pg_advisory_lock` (fixed key `7264193851066320745`) on one unpooled client. It runs under plain `node` using Node's type stripping.
 - **Where they run:** `apps/web/vercel.json` sets `buildCommand` to `cd ../.. && pnpm --filter @hivemind/db db:migrate && pnpm exec turbo run build --filter=@hivemind/web`, which runs for every Vercel environment. `pnpm build` has no side effects, so CI never migrates anything.
 - **Expand/contract:** every schema change must be backward-compatible with the code currently deployed.
 - **Pins:** drizzle-orm 0.45 and drizzle-kit 0.31 until Drizzle 1.0 is stable.
