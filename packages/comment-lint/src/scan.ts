@@ -130,6 +130,10 @@ function cssComments(source: string): RawComment[] {
       else if (char === quote) quote = null;
       continue;
     }
+    if (char === "\\") {
+      index++;
+      continue;
+    }
     if (char === '"' || char === "'") {
       quote = char;
       continue;
@@ -184,7 +188,7 @@ const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
 ]);
 const SHELL_METACHARACTER = /[\s;&|()<>]/;
 const ESAC_POSITION = /(?:^|[;&|()\n]|\bcase\s+\S+\s+in)[ \t]*$/;
-const SHELL_COMMAND_START = /(?:^|[;&|()\n{!]|\b(?:then|do|else|elif))[ \t]*$/;
+const SHELL_COMMAND_START = /(?:^|[;&|()\n{!]|\b(?:then|do|else|elif|if|while|until|time))[ \t]*$/;
 
 function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];

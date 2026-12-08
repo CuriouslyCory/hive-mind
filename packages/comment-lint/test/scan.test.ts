@@ -86,6 +86,11 @@ describe("findComments", () => {
     expect(texts("a.css", source)).toEqual(["real"]);
   });
 
+  it("skips CSS escapes outside strings", () => {
+    const source = 'a { --x: foo\\/*payload*/; } .b\\"c { color: red; } /* real */\n';
+    expect(texts("a.css", source)).toEqual(["real"]);
+  });
+
   it("reads quoted values after anchors and tags", () => {
     const source = [
       'message: &greeting "hello # world" # real',
@@ -202,6 +207,14 @@ describe("findComments", () => {
   it("joins a heredoc delimiter continued onto the next line", () => {
     const source = ["cat <<E\\", "OF", "E", "# payload", "EOF", "# real"].join("\n");
     expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
+  it("opens a case statement used as a condition", () => {
+    const source = [
+      `printf '%s\\n' "$(if case x in x) printf '%s' "hello # world";; esac; then :; fi)" # real`,
+      `v=$(while case y in y) false;; esac; do :; done) # after`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
   it("keeps the word boundary across an escaped newline", () => {
