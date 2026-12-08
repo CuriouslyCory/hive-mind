@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { type CommentCounts, compareCounts, parseBaseline, serializeBaseline } from "./ratchet.ts";
 import { findComments, isScanned } from "./scan.ts";
@@ -17,7 +17,9 @@ ${BASELINE_PATH} caps the comments each file may still have, and it only ratchet
   update [--allow-increase]    Rewrite the baseline from the current counts. Refuses to raise
                                a count unless --allow-increase is given.
   list [path...]               Print every non-directive comment as JSON (default: all files).
-  strip <path...>              Delete every non-directive comment from the named files.
+                               A directory stands for the scanned files under it.
+  strip <path...>              Delete every non-directive comment from the named files or
+                               directories.
 
 Directives (biome-ignore, @ts-expect-error, triple-slash references, ...) are exempt.`;
 
@@ -51,8 +53,14 @@ function readBaseline(root: string): CommentCounts {
   return existsSync(path) ? parseBaseline(readFileSync(path, "utf8")) : {};
 }
 
-function toRepoPaths(root: string, paths: string[]): string[] {
-  return paths.map((path) => relative(root, resolve(path)));
+function filesInScope(root: string, paths: string[]): string[] {
+  const scanned = scannedFiles(root);
+  const files = paths.flatMap((argument) => {
+    const path = relative(root, resolve(argument));
+    if (!statSync(join(root, path)).isDirectory()) return [path];
+    return scanned.filter((file) => path === "" || file.startsWith(`${path}/`));
+  });
+  return [...new Set(files)];
 }
 
 function check(root: string): number {
@@ -102,7 +110,7 @@ function update(root: string, allowIncrease: boolean): number {
 }
 
 function list(root: string, paths: string[]): number {
-  const files = paths.length > 0 ? toRepoPaths(root, paths) : scannedFiles(root);
+  const files = paths.length > 0 ? filesInScope(root, paths) : scannedFiles(root);
   const comments = files.flatMap((path) =>
     findComments(path, readFileSync(join(root, path), "utf8"))
       .filter((comment) => !comment.directive)
@@ -117,7 +125,7 @@ function strip(root: string, paths: string[]): number {
     process.stderr.write("strip needs at least one path\n");
     return 2;
   }
-  for (const path of toRepoPaths(root, paths)) {
+  for (const path of filesInScope(root, paths)) {
     if (!isScanned(path)) continue;
     const absolute = join(root, path);
     const source = readFileSync(absolute, "utf8");

@@ -75,8 +75,11 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
     return source.slice(0, start) + source.slice(end).trimStart();
   }
   if (css) {
-    const spaced = /\s$/.test(before);
-    return source.slice(0, start) + (spaced ? source.slice(end).trimStart() : source.slice(end));
+    const rest = source.slice(end);
+    if (/\s$/.test(before)) return source.slice(0, start) + rest.trimStart();
+    const merges =
+      CSS_NAME_CHARACTER.test(before.at(-1) ?? "") && CSS_NAME_CHARACTER.test(rest[0] ?? "");
+    return source.slice(0, start) + (merges ? " " : "") + rest;
   }
   const joined = source.slice(0, start).trimEnd();
   const rest = source.slice(end).trimStart();
@@ -85,6 +88,8 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
     /[([]$/.test(joined) || /^[)\],;]/.test(rest) || (joined.endsWith("{") && rest.startsWith("}"));
   return tight ? joined + rest : `${joined} ${rest}`;
 }
+
+const CSS_NAME_CHARACTER = /[\w\-\\\u0080-\uffff]/;
 
 function continuesOntoNextLine(textBeforeNewline: string): boolean {
   const backslashes = /\\*$/.exec(textBeforeNewline)?.[0].length ?? 0;

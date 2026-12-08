@@ -57,6 +57,12 @@ describe("stripComments", () => {
     );
   });
 
+  it("separates CSS name tokens that a comment kept apart", () => {
+    expect(stripComments("a.css", "@media/* note */screen { .a { margin: 1px/**/2px; } }\n")).toBe(
+      "@media screen { .a { margin: 1px 2px; } }\n",
+    );
+  });
+
   it("keeps the contents of a YAML block scalar", () => {
     const source = "message: |\n  # Welcome\n  hello # world\nnext: 1 # gone\n";
     expect(stripComments("a.yml", source)).toBe(

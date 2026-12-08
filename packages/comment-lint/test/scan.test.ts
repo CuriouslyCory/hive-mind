@@ -137,6 +137,18 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "ansi", "inner", "outer", "end"]);
   });
 
+  it("keeps a substitution open past the patterns of a case statement", () => {
+    const source = [
+      `printf '%s\\n' "$(case x in x) printf '%s' "hello # world";; esac)" # real`,
+      "out=$(case $1 in",
+      "  a) echo a ;; # pattern a",
+      "  (b) echo b ;;",
+      "esac) # after",
+      "echo case # word",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "pattern a", "after", "word"]);
+  });
+
   it("keeps the word boundary across an escaped newline", () => {
     const source = [
       "printf '%s\\n' foo\\",

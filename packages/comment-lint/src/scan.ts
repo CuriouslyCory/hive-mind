@@ -151,6 +151,7 @@ type ShellContext =
   | "command"
   | "substitution"
   | "group"
+  | "caseStatement"
   | "double"
   | "single"
   | "ansi"
@@ -166,6 +167,7 @@ interface Heredoc {
 
 const HEREDOC_OPERATOR = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)/y;
 const SHELL_METACHARACTER = /[\s;&|()<>]/;
+const SHELL_COMMAND_START = /(?:^|[;&|()\n{!]|\b(?:then|do|else|elif))[ \t]*$/;
 
 function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
@@ -181,7 +183,11 @@ function shellComments(source: string): RawComment[] {
     const char = source[index] ?? "";
     const next = source[index + 1] ?? "";
     const context = stack[stack.length - 1] ?? "command";
-    const commandLevel = context === "command" || context === "substitution" || context === "group";
+    const commandLevel =
+      context === "command" ||
+      context === "substitution" ||
+      context === "group" ||
+      context === "caseStatement";
     if (char === "\n" && commandLevel && heredocs.length > 0) {
       index = skipHeredocs(source, index + 1, heredocs.splice(0));
       boundary = true;
@@ -262,6 +268,19 @@ function shellComments(source: string): RawComment[] {
       index = end;
       continue;
     }
+    if (boundary && startsShellWord(source, index, "case")) {
+      if (SHELL_COMMAND_START.test(source.slice(0, index))) {
+        push("caseStatement", 4);
+        boundary = false;
+        continue;
+      }
+    }
+    if (boundary && context === "caseStatement" && startsShellWord(source, index, "esac")) {
+      stack.pop();
+      index += 4;
+      boundary = false;
+      continue;
+    }
     if (boundary && char === "(" && next === "(") {
       push("arithmetic", 2);
       continue;
@@ -286,7 +305,7 @@ function shellComments(source: string): RawComment[] {
       boundary = true;
       continue;
     }
-    if (char === ")" && context !== "command") {
+    if (char === ")" && context !== "command" && context !== "caseStatement") {
       stack.pop();
       index++;
       boundary = context === "group";
@@ -296,6 +315,11 @@ function shellComments(source: string): RawComment[] {
     index++;
   }
   return comments;
+}
+
+function startsShellWord(source: string, index: number, word: string): boolean {
+  const after = source[index + word.length];
+  return source.startsWith(word, index) && (after === undefined || SHELL_METACHARACTER.test(after));
 }
 
 function heredocOf(match: RegExpExecArray): Heredoc {
