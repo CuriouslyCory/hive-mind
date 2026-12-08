@@ -184,7 +184,7 @@ interface Heredoc {
 }
 
 const HEREDOC_OPERATOR =
-  /<<(-?)[ \t]*((?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s;&|<>()'"\\])+)/y;
+  /<<(-?)[ \t]*((?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s;&|<>()'"\\])+)/y;
 const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
   "substitution",
   "group",
@@ -426,6 +426,29 @@ function atCommandStart(prefix: string): boolean {
   return reserved !== null && atCommandStart(prefix.slice(0, reserved.index));
 }
 
+const ANSI_C_ESCAPES: Record<string, string> = {
+  a: "\x07",
+  b: "\b",
+  e: "\x1b",
+  E: "\x1b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+};
+
+function decodeAnsiC(body: string): string {
+  return body.replace(
+    /\\(?:x([0-9a-fA-F]{1,2})|([0-7]{1,3})|([\s\S]))/g,
+    (_, hex?: string, octal?: string, character?: string) => {
+      if (hex !== undefined) return String.fromCharCode(Number.parseInt(hex, 16));
+      if (octal !== undefined) return String.fromCharCode(Number.parseInt(octal, 8));
+      return ANSI_C_ESCAPES[character ?? ""] ?? character ?? "";
+    },
+  );
+}
+
 function insideQuotedBacktick(stack: ShellContext[]): boolean {
   const double = stack.lastIndexOf("double");
   return double >= 0 && stack.lastIndexOf("backtick") > double;
@@ -434,8 +457,9 @@ function insideQuotedBacktick(stack: ShellContext[]): boolean {
 function heredocOf(match: RegExpExecArray): Omit<Heredoc, "depth"> {
   const word = match[2] ?? "";
   const delimiter = word.replace(
-    /'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
-    (_, single?: string, double?: string, escaped?: string) =>
+    /\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
+    (_, ansi?: string, single?: string, double?: string, escaped?: string) =>
+      (ansi === undefined ? undefined : decodeAnsiC(ansi)) ??
       single ??
       double?.replace(/\\([\\$"`\n])/g, (__, character: string) =>
         character === "\n" ? "" : character,

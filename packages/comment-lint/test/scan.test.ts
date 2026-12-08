@@ -243,6 +243,19 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
+  it("decodes an ANSI-C quoted heredoc delimiter", () => {
+    const source = [
+      "cat <<$'EOF'",
+      "# data",
+      "EOF",
+      "cat <<$'E\\x4fF'",
+      "# more",
+      "EOF",
+      "# real",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("applies double-quote escapes to a heredoc delimiter", () => {
     const source = ['cat <<"E\\\\OF"', "hello", "E\\OF", "# real", "echo done"].join("\n");
     expect(texts("a.sh", source)).toEqual(["real"]);
