@@ -70,6 +70,24 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "trailing"]);
   });
 
+  it("skips heredoc bodies whatever their delimiter, but not here-strings or shifts", () => {
+    const source = [
+      "cat <<123",
+      "# numeric delimiter body",
+      "123",
+      "cat <<'END-OF-TEXT' # opener",
+      "# quoted punctuated body",
+      "END-OF-TEXT",
+      'jq . <<<"$x" # here-string',
+      "echo $((1 << 2)) # shift",
+      "cat <<-E\\OF",
+      "\t# tab-indented body",
+      "\tEOF",
+      "# after",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["opener", "here-string", "shift", "after"]);
+  });
+
   it("marks directives", () => {
     const comments = findComments(
       "a.ts",

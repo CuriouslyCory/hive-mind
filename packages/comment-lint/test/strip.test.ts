@@ -25,6 +25,17 @@ describe("stripComments", () => {
     );
   });
 
+  it("removes an inline JSX comment without changing the text around it", () => {
+    const source = "export const A = () => <p>hello{/* reason */}world</p>;\n";
+    expect(stripComments("a.tsx", source)).toBe("export const A = () => <p>helloworld</p>;\n");
+  });
+
+  it("refuses to drop an own-line JSX comment that separates two pieces of text", () => {
+    const source =
+      "export const A = () => (\n  <p>\n    hello\n    {/* reason */}\n    world\n  </p>\n);\n";
+    expect(() => stripComments("a.tsx", source)).toThrow(/line 4: .*by hand/);
+  });
+
   it("keeps the braces of an empty block that held a comment", () => {
     const source = "try {\n  run();\n} catch { /* ignored */ }\n";
     expect(stripComments("a.tsx", source)).toBe("try {\n  run();\n} catch {}\n");

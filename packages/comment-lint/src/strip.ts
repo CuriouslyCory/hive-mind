@@ -4,11 +4,13 @@ export function stripComments(path: string, source: string): string {
   const removable = findComments(path, source).filter((comment) => !comment.directive);
   if (removable.length === 0) return source;
   const containers = emptyJsxContainers(path, source);
-  const ranges = removable.map((comment) => {
+  const ranges: Removal[] = removable.map((comment) => {
     const container = containers.find(
       (candidate) => candidate.start <= comment.start && comment.end <= candidate.end,
     );
-    return container ?? { start: comment.start, end: comment.end };
+    return container === undefined
+      ? { start: comment.start, end: comment.end, jsx: false }
+      : { ...container, jsx: true };
   });
   const unique = ranges.filter(
     (range, index) => ranges.findIndex((other) => other.start === range.start) === index,
@@ -16,10 +18,31 @@ export function stripComments(path: string, source: string): string {
   const css = extensionOf(path) === "css";
   let result = source;
   for (const range of unique.toReversed()) {
-    result = removeRange(result, range, css);
+    result = range.jsx ? removeJsxContainer(result, range) : removeRange(result, range, css);
   }
   parseScript(path, result);
   return result;
+}
+
+interface Removal extends Range {
+  jsx: boolean;
+}
+
+function removeJsxContainer(source: string, { start, end }: Range): string {
+  const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+  const lineEnd = lineEndAt(source, end);
+  if (source.slice(lineStart, start).trim() !== "" || source.slice(end, lineEnd).trim() !== "") {
+    return source.slice(0, start) + source.slice(end);
+  }
+  const previous = source.slice(0, lineStart).trimEnd().at(-1) ?? "";
+  const next = source.slice(lineEnd).trimStart().at(0) ?? "";
+  if (!/[>}(]/.test(previous) && !/[<{)]/.test(next)) {
+    const line = source.slice(0, start).split("\n").length;
+    throw new Error(
+      `line ${line}: removing this JSX comment would join the text around it; remove it by hand`,
+    );
+  }
+  return removeWholeLines(source, lineStart, lineEnd);
 }
 
 function removeRange(source: string, { start, end }: Range, css: boolean): string {

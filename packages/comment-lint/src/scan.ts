@@ -149,18 +149,21 @@ function cssComments(source: string): RawComment[] {
 function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
   let quote: string | null = null;
-  let heredoc: { delimiter: string; indented: boolean } | null = null;
+  const heredocs: Heredoc[] = [];
   let offset = 0;
   const lines = source.split("\n");
   for (const [lineIndex, line] of lines.entries()) {
     const lineOffset = offset;
     offset += line.length + 1;
-    if (heredoc !== null) {
+    const heredoc = heredocs[0];
+    if (heredoc !== undefined) {
       const candidate = heredoc.indented ? line.replace(/^\t+/, "") : line;
-      if (candidate === heredoc.delimiter) heredoc = null;
+      if (candidate === heredoc.delimiter) heredocs.shift();
       continue;
     }
     if (lineIndex === 0 && line.startsWith("#!")) continue;
+    const startQuote = quote;
+    let commentAt = -1;
     for (let index = 0; index < line.length; index++) {
       const char = line[index];
       if (quote !== null) {
@@ -177,6 +180,7 @@ function shellComments(source: string): RawComment[] {
         continue;
       }
       if (char === "#" && (index === 0 || /\s/.test(line[index - 1] ?? ""))) {
+        commentAt = index;
         comments.push({
           kind: "hash",
           start: lineOffset + index,
@@ -186,12 +190,46 @@ function shellComments(source: string): RawComment[] {
         break;
       }
     }
-    if (quote === null) {
-      const match = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/.exec(line);
-      if (match?.[3] !== undefined) heredoc = { delimiter: match[3], indented: match[1] === "-" };
+    if (startQuote === null) {
+      heredocs.push(...heredocsOpenedBy(commentAt >= 0 ? line.slice(0, commentAt) : line));
     }
   }
   return comments;
+}
+
+interface Heredoc {
+  delimiter: string;
+  indented: boolean;
+}
+
+const HEREDOC_OPERATOR = /(?<!<)<<(?!<)(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)/g;
+
+function heredocsOpenedBy(code: string): Heredoc[] {
+  const opened: Heredoc[] = [];
+  for (const match of code.matchAll(HEREDOC_OPERATOR)) {
+    const prefix = code.slice(0, match.index);
+    const arithmetic = (prefix.match(/\(\(/g)?.length ?? 0) > (prefix.match(/\)\)/g)?.length ?? 0);
+    if (arithmetic || insideQuotes(prefix)) continue;
+    const word = match[2] ?? "";
+    const delimiter = word.replace(
+      /'([^']*)'|"([^"]*)"|\\(.)/g,
+      (_, single?: string, double?: string, escaped?: string) => single ?? double ?? escaped ?? "",
+    );
+    opened.push({ delimiter, indented: match[1] === "-" });
+  }
+  return opened;
+}
+
+function insideQuotes(code: string): boolean {
+  let quote: string | null = null;
+  for (let index = 0; index < code.length; index++) {
+    const char = code[index];
+    if (quote === null && char === "\\") index++;
+    else if (quote === '"' && char === "\\") index++;
+    else if (quote === null && (char === '"' || char === "'")) quote = char;
+    else if (char === quote) quote = null;
+  }
+  return quote !== null;
 }
 
 const YAML_BLOCK_SCALAR = /(?:^|:\s+|-\s+)[|>][-+1-9]{0,2}\s*$/;
