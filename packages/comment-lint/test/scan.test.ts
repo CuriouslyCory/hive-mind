@@ -96,6 +96,13 @@ describe("findComments", () => {
     expect(texts("a.css", source)).toEqual(["real"]);
   });
 
+  it("scans url( followed by long whitespace in linear time", () => {
+    const source = `a { b: url(${" ".repeat(200_000)}`;
+    const started = performance.now();
+    expect(texts("a.css", source)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("parses .cjs files as CommonJS", () => {
     expect(texts("a.cjs", "if (require.main !== module) return;\n// real\n")).toEqual(["real"]);
   });
@@ -345,11 +352,22 @@ describe("findComments", () => {
   it("treats the version tag after a pinned GitHub Action as a directive", () => {
     const source = [
       "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+      "- name: node",
+      "  uses: actions/setup-node@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.0.0",
       "- uses: actions/checkout@v7 # v7.0.1",
+      "- not-uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
       "# v7.0.1",
       "",
     ].join("\n");
-    expect(findComments("a.yml", source).map((c) => c.directive)).toEqual([true, false, false]);
+    expect(findComments("a.yml", source).map((c) => c.directive)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    const shell = "echo uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n";
+    expect(findComments("a.sh", shell).map((c) => c.directive)).toEqual([false]);
   });
 });
 

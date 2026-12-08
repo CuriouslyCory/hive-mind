@@ -22,7 +22,7 @@ const DIRECTIVE =
   /^[\s*]*(?:biome-ignore|@ts-(?:expect-error|ignore|nocheck|check)\b|\/\s*<reference\b|@vitest-environment\b|@jsxImportSource\b|webpack[A-Z]|[#@]__PURE__|shellcheck\b|yaml-language-server:)/;
 
 const VERSION_TAG = /^\s*v\d+(?:\.\d+)*\s*$/;
-const PINNED_ACTION = /\buses:[ \t]*[^\s#]+@[0-9a-f]{40}[ \t]+$/;
+const PINNED_ACTION = /^[ \t]*(?:-[ \t]+)?uses:[ \t]*[^\s#]+@[0-9a-f]{40}[ \t]+$/;
 
 export function extensionOf(path: string): string {
   return /\.([^./]+)$/.exec(path)?.[1] ?? "";
@@ -57,7 +57,9 @@ export function findComments(path: string, source: string): SourceComment[] {
     const line = lineAt(lineStarts, comment.start);
     const codeBefore = source.slice(lineStarts[line - 1] ?? 0, comment.start);
     const pinnedActionTag =
-      comment.kind === "hash" && VERSION_TAG.test(comment.text) && PINNED_ACTION.test(codeBefore);
+      (extension === "yml" || extension === "yaml") &&
+      VERSION_TAG.test(comment.text) &&
+      PINNED_ACTION.test(codeBefore);
     return {
       ...comment,
       line,
@@ -127,7 +129,7 @@ function scriptComments(path: string, source: string): RawComment[] {
 
 const CSS_IDENTIFIER_BEFORE =
   /(?:[\w-]|\P{ASCII}|\\[0-9a-fA-F]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-fA-F])+$/u;
-const CSS_UNQUOTED_URL_BODY = /[ \t\n\r\f]*(?!["'])(?:\\[\s\S]|[^)\\ \t\n\r\f"'(])*[ \t\n\r\f]*\)/y;
+const CSS_WHITESPACE = /[ \t\n\r\f]/;
 
 function isCssUrlFunction(source: string, openParenthesis: number): boolean {
   const name = CSS_IDENTIFIER_BEFORE.exec(
@@ -142,6 +144,27 @@ function isCssUrlFunction(source: string, openParenthesis: number): boolean {
         : String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)),
   );
   return decoded.toLowerCase() === "url";
+}
+
+function unquotedUrlClose(source: string, from: number): number | null {
+  let index = from;
+  while (CSS_WHITESPACE.test(source[index] ?? "")) index++;
+  if (source[index] === '"' || source[index] === "'") return null;
+  while (index < source.length) {
+    const char = source[index] ?? "";
+    if (char === ")") return index;
+    if (char === "\\") {
+      index += 2;
+      continue;
+    }
+    if (CSS_WHITESPACE.test(char)) {
+      while (CSS_WHITESPACE.test(source[index] ?? "")) index++;
+      return source[index] === ")" ? index : null;
+    }
+    if (char === '"' || char === "'" || char === "(") return null;
+    index++;
+  }
+  return null;
 }
 
 function cssComments(source: string): RawComment[] {
@@ -163,9 +186,9 @@ function cssComments(source: string): RawComment[] {
       continue;
     }
     if (char === "(" && isCssUrlFunction(source, index)) {
-      CSS_UNQUOTED_URL_BODY.lastIndex = index + 1;
-      if (CSS_UNQUOTED_URL_BODY.exec(source) !== null) {
-        index = CSS_UNQUOTED_URL_BODY.lastIndex - 1;
+      const close = unquotedUrlClose(source, index + 1);
+      if (close !== null) {
+        index = close;
         continue;
       }
     }
