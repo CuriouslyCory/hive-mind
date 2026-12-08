@@ -160,6 +160,7 @@ type ShellContext =
   | "substitution"
   | "group"
   | "processSubstitution"
+  | "extendedGlob"
   | "caseStatement"
   | "double"
   | "single"
@@ -175,7 +176,7 @@ interface Heredoc {
   quoted: boolean;
 }
 
-const HEREDOC_OPERATOR = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)/y;
+const HEREDOC_OPERATOR = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\[\s\S]|[^\s;&|<>()'"\\])+)/y;
 const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
   "substitution",
   "group",
@@ -270,6 +271,14 @@ function shellComments(source: string): RawComment[] {
       boundary = false;
       continue;
     }
+    if (context === "extendedGlob") {
+      if (char === "(") push("extendedGlob", 1);
+      else {
+        if (char === ")") stack.pop();
+        index++;
+      }
+      continue;
+    }
     if (context === "parameter") {
       if (char === "}") stack.pop();
       index++;
@@ -334,6 +343,10 @@ function shellComments(source: string): RawComment[] {
       boundary = true;
       continue;
     }
+    if (char === "(" && /[@!?*+]/.test(source[index - 1] ?? "") && !boundary) {
+      push("extendedGlob", 1);
+      continue;
+    }
     if (char === "(") {
       push("group", 1);
       boundary = true;
@@ -369,10 +382,11 @@ function startsShellWord(source: string, index: number, word: string): boolean {
 function heredocOf(match: RegExpExecArray): Heredoc {
   const word = match[2] ?? "";
   const delimiter = word.replace(
-    /'([^']*)'|"([^"]*)"|\\(.)/g,
-    (_, single?: string, double?: string, escaped?: string) => single ?? double ?? escaped ?? "",
+    /'([^']*)'|"([^"]*)"|\\([\s\S])/g,
+    (_, single?: string, double?: string, escaped?: string) =>
+      single ?? double ?? (escaped === "\n" ? "" : escaped) ?? "",
   );
-  return { delimiter, indented: match[1] === "-", quoted: /['"\\]/.test(word) };
+  return { delimiter, indented: match[1] === "-", quoted: /['"]|\\[^\n]/.test(word) };
 }
 
 function skipHeredocs(source: string, start: number, heredocs: Heredoc[]): number {

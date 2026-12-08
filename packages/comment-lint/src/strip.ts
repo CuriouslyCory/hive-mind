@@ -107,11 +107,17 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
   if (css) {
     const rest = source.slice(end);
     if (/\s$/.test(before)) return source.slice(0, start) + rest.trimStart();
-    const last = before.at(-1) ?? "";
-    const merges =
-      (CSS_NAME_CHARACTER.test(last) && CSS_NAME_CHARACTER.test(rest[0] ?? "")) ||
-      (/\d/.test(last) && /^\.\d/.test(rest));
-    return source.slice(0, start) + (merges ? " " : "") + rest;
+    if (
+      /^\s/.test(rest) ||
+      CSS_SAFE_BEFORE.test(before.at(-1) ?? "") ||
+      CSS_SAFE_AFTER.test(rest[0] ?? "")
+    ) {
+      return source.slice(0, start) + rest;
+    }
+    const line = source.slice(0, start).split("\n").length;
+    throw new Error(
+      `line ${line}: removing this CSS comment could join the tokens around it; remove it by hand`,
+    );
   }
   const joined = source.slice(0, start).trimEnd();
   const rest = source.slice(end).trimStart();
@@ -121,7 +127,8 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
   return tight ? joined + rest : `${joined} ${rest}`;
 }
 
-const CSS_NAME_CHARACTER = /[\w\-\\\u0080-\uffff]/;
+const CSS_SAFE_BEFORE = /[{};,()[\]:]/;
+const CSS_SAFE_AFTER = /[{};,)[\]:]/;
 
 function continuesOntoNextLine(textBeforeNewline: string): boolean {
   const backslashes = /\\*$/.exec(textBeforeNewline)?.[0].length ?? 0;

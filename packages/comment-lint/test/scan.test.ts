@@ -192,6 +192,18 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real"]);
   });
 
+  it("reads a hash inside an extended glob as data", () => {
+    const source = ["printf '<%s>\\n' @(foo|#bar) !(a|#b) # real", "ls +(x|*(#y)) # after"].join(
+      "\n",
+    );
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("joins a heredoc delimiter continued onto the next line", () => {
+    const source = ["cat <<E\\", "OF", "E", "# payload", "EOF", "# real"].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("keeps the word boundary across an escaped newline", () => {
     const source = [
       "printf '%s\\n' foo\\",

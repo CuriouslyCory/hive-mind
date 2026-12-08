@@ -60,19 +60,21 @@ describe("stripComments", () => {
     expect(new Function(`${stripped}; return f();`)()).toBeUndefined();
   });
 
-  it("keeps CSS tokens joined or spaced as they were around an inline comment", () => {
-    expect(stripComments("a.css", ".card/* reason */.active { color: red; }\n")).toBe(
-      ".card.active { color: red; }\n",
-    );
-    expect(stripComments("a.css", ".a /* x */ .b { color: red; }\n")).toBe(
-      ".a .b { color: red; }\n",
-    );
+  it("removes an inline CSS comment next to whitespace or a token that cannot merge", () => {
+    expect(
+      stripComments("a.css", ".a /* x */ .b { color: red/* y */; margin: 0/* z */ 1px; }\n"),
+    ).toBe(".a .b { color: red; margin: 0 1px; }\n");
   });
 
-  it("separates CSS name tokens that a comment kept apart", () => {
-    expect(
-      stripComments("a.css", "@media/* note */screen { .a { margin: 1px/**/2px 0/**/.5px; } }\n"),
-    ).toBe("@media screen { .a { margin: 1px 2px 0 .5px; } }\n");
+  it("refuses an inline CSS comment whose removal could join or split tokens", () => {
+    for (const source of [
+      ".card/* reason */.active { color: red; }\n",
+      "@media/* note */screen { .a { color: red; } }\n",
+      ".a { margin: 0/**/.5px; color: #/**/fff; }\n",
+      "div/**/span { color: red; }\n",
+    ]) {
+      expect(() => stripComments("a.css", source)).toThrow(/remove it by hand/);
+    }
   });
 
   it("keeps the contents of a YAML block scalar", () => {
