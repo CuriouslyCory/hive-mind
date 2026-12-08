@@ -256,6 +256,18 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real"]);
   });
 
+  it("treats a non-breaking space as word content", () => {
+    expect(texts("a.sh", "printf '<%s>\\n' foo\u00a0#bar # real")).toEqual(["real"]);
+  });
+
+  it("opens a case statement inside a function body", () => {
+    const source = [
+      `printf '%s\\n' "$(function f { case x in x) printf '%s' "hello # world";; esac; }; f)" # real`,
+      "g() { case y in y) :;; esac; } # after",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
   it("decodes an ANSI-C quoted heredoc delimiter", () => {
     const source = [
       "cat <<$'EOF'",

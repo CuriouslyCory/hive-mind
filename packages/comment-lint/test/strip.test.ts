@@ -94,6 +94,15 @@ describe("stripComments", () => {
     expect(stripComments("a.css", ".a { color: red /* note */; }\n")).toBe(".a { color: red ; }\n");
   });
 
+  it("terminates a CSS hex escape that a comment ended", () => {
+    expect(stripComments("a.css", ".\\78/* note */ a { color: red; }\n")).toBe(
+      ".\\78  a { color: red; }\n",
+    );
+    expect(stripComments("a.css", ".\\78/* note */\na { color: red; }\n")).toBe(
+      ".\\78 \na { color: red; }\n",
+    );
+  });
+
   it("refuses an inline CSS comment whose removal could join or split tokens", () => {
     for (const source of [
       ".card/* reason */.active { color: red; }\n",

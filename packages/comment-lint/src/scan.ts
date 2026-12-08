@@ -184,16 +184,18 @@ interface Heredoc {
 }
 
 const HEREDOC_OPERATOR =
-  /<<(-?)[ \t]*((?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s;&|<>()'"\\])+)/y;
+  /<<(-?)[ \t]*((?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^ \t\n;&|<>()'"\\])+)/y;
 const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
   "substitution",
   "group",
   "processSubstitution",
 ]);
-const SHELL_METACHARACTER = /[\s;&|()<>]/;
+const SHELL_METACHARACTER = /[ \t\n;&|()<>]/;
 const ESAC_POSITION = /(?:^|[;&|()\n]|\bcase\s+\S+\s+in)[ \t]*$/;
 const SHELL_RESERVED_PREFIX =
-  /(?:^|(?<=[\s;&|()]))(?:then|do|else|elif|if|while|until|time|!|\{)[ \t]*$/;
+  /(?:^|(?<=[ \t\n;&|()]))(?:then|do|else|elif|if|while|until|time|!|\{)[ \t]*$/;
+const SHELL_FUNCTION_HEADER =
+  /(?:^|(?<=[ \t\n;&|()]))function[ \t]+[^ \t\n;&|()<>]+[ \t]*(?:\(\)[ \t]*)?$/;
 
 function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
@@ -424,10 +426,15 @@ function startsShellWord(source: string, index: number, word: string): boolean {
 }
 
 function atCommandStart(prefix: string): boolean {
-  const code = prefix.trimEnd();
-  if (code === "" || /[;&|()\n]$/.test(prefix.replace(/[ \t]+$/, ""))) return true;
+  if (/^[ \t\n]*$/.test(prefix) || /[;&|()\n]$/.test(prefix.replace(/[ \t]+$/, ""))) return true;
   const reserved = SHELL_RESERVED_PREFIX.exec(prefix);
-  return reserved !== null && atCommandStart(prefix.slice(0, reserved.index));
+  if (reserved === null) return false;
+  const beforeReserved = prefix.slice(0, reserved.index);
+  if (atCommandStart(beforeReserved)) return true;
+  const header = reserved[0].trimStart().startsWith("{")
+    ? SHELL_FUNCTION_HEADER.exec(beforeReserved)
+    : null;
+  return header !== null && atCommandStart(beforeReserved.slice(0, header.index));
 }
 
 const ANSI_C_ESCAPES: Record<string, string> = {

@@ -142,7 +142,12 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
       ? kept.length < prefix.length &&
         cssWhitespaceBelongsToEscape(prefix.slice(0, kept.length + 1))
       : shell && continuesOntoNextLine(kept);
-    return kept + (owned ? (prefix[kept.length] ?? "") : "") + source.slice(end);
+    const terminator = owned
+      ? (prefix[kept.length] ?? "")
+      : css && endsWithOpenCssHexEscape(kept)
+        ? " "
+        : "";
+    return kept + terminator + source.slice(end);
   }
   if (before.trim() === "") {
     return source.slice(0, start) + source.slice(end).trimStart();
@@ -151,6 +156,9 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
     const rest = source.slice(end);
     const unescapedSpaceBefore = /\s$/.test(before) && !cssWhitespaceBelongsToEscape(before);
     if (unescapedSpaceBefore) return source.slice(0, start) + rest.trimStart();
+    if (/^\s/.test(rest) && endsWithOpenCssHexEscape(before)) {
+      return `${source.slice(0, start)} ${rest}`;
+    }
     if (
       /^\s/.test(rest) ||
       CSS_SAFE_BEFORE.test(before.at(-1) ?? "") ||
@@ -176,8 +184,11 @@ const CSS_SAFE_AFTER = /[{};,)[\]:]/;
 
 function cssWhitespaceBelongsToEscape(textEndingInWhitespace: string): boolean {
   const body = textEndingInWhitespace.slice(0, -1);
-  if (continuesOntoNextLine(body)) return true;
-  const hexEscape = /(\\+)[0-9a-fA-F]{1,6}$/.exec(body);
+  return continuesOntoNextLine(body) || endsWithOpenCssHexEscape(body);
+}
+
+function endsWithOpenCssHexEscape(text: string): boolean {
+  const hexEscape = /(\\+)[0-9a-fA-F]{1,6}$/.exec(text);
   return hexEscape !== null && (hexEscape[1]?.length ?? 0) % 2 === 1;
 }
 
