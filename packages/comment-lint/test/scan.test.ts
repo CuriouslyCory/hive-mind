@@ -169,6 +169,29 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["explanation", "inner", "after"]);
   });
 
+  it("ends a case statement only at esac in reserved-word position", () => {
+    const source = [
+      `printf '%s\\n' "$(case y in x) echo esac;; y) printf '%s' "hello # world";; esac)" # real`,
+      "v=$(case z in esac) # empty",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "empty"]);
+  });
+
+  it("joins continued lines before matching an unquoted heredoc terminator", () => {
+    const source = [
+      "cat <<EOF",
+      "hello\\",
+      "EOF",
+      "# payload",
+      "EOF",
+      "cat <<'END'",
+      "line\\",
+      "END",
+      "# real",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("keeps the word boundary across an escaped newline", () => {
     const source = [
       "printf '%s\\n' foo\\",

@@ -107,8 +107,10 @@ function removeRange(source: string, { start, end }: Range, css: boolean, shell:
   if (css) {
     const rest = source.slice(end);
     if (/\s$/.test(before)) return source.slice(0, start) + rest.trimStart();
+    const last = before.at(-1) ?? "";
     const merges =
-      CSS_NAME_CHARACTER.test(before.at(-1) ?? "") && CSS_NAME_CHARACTER.test(rest[0] ?? "");
+      (CSS_NAME_CHARACTER.test(last) && CSS_NAME_CHARACTER.test(rest[0] ?? "")) ||
+      (/\d/.test(last) && /^\.\d/.test(rest));
     return source.slice(0, start) + (merges ? " " : "") + rest;
   }
   const joined = source.slice(0, start).trimEnd();

@@ -70,9 +70,9 @@ describe("stripComments", () => {
   });
 
   it("separates CSS name tokens that a comment kept apart", () => {
-    expect(stripComments("a.css", "@media/* note */screen { .a { margin: 1px/**/2px; } }\n")).toBe(
-      "@media screen { .a { margin: 1px 2px; } }\n",
-    );
+    expect(
+      stripComments("a.css", "@media/* note */screen { .a { margin: 1px/**/2px 0/**/.5px; } }\n"),
+    ).toBe("@media screen { .a { margin: 1px 2px 0 .5px; } }\n");
   });
 
   it("keeps the contents of a YAML block scalar", () => {

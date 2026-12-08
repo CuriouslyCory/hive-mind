@@ -172,6 +172,7 @@ type ShellContext =
 interface Heredoc {
   delimiter: string;
   indented: boolean;
+  quoted: boolean;
 }
 
 const HEREDOC_OPERATOR = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)/y;
@@ -181,6 +182,7 @@ const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
   "processSubstitution",
 ]);
 const SHELL_METACHARACTER = /[\s;&|()<>]/;
+const ESAC_POSITION = /(?:^|[;&|()\n]|\bcase\s+\S+\s+in)[ \t]*$/;
 const SHELL_COMMAND_START = /(?:^|[;&|()\n{!]|\b(?:then|do|else|elif))[ \t]*$/;
 
 function shellComments(source: string): RawComment[] {
@@ -297,7 +299,12 @@ function shellComments(source: string): RawComment[] {
         continue;
       }
     }
-    if (boundary && context === "caseStatement" && startsShellWord(source, index, "esac")) {
+    if (
+      boundary &&
+      context === "caseStatement" &&
+      startsShellWord(source, index, "esac") &&
+      ESAC_POSITION.test(source.slice(0, index))
+    ) {
       stack.pop();
       index += 4;
       boundary = false;
@@ -360,21 +367,29 @@ function startsShellWord(source: string, index: number, word: string): boolean {
 }
 
 function heredocOf(match: RegExpExecArray): Heredoc {
-  const delimiter = (match[2] ?? "").replace(
+  const word = match[2] ?? "";
+  const delimiter = word.replace(
     /'([^']*)'|"([^"]*)"|\\(.)/g,
     (_, single?: string, double?: string, escaped?: string) => single ?? double ?? escaped ?? "",
   );
-  return { delimiter, indented: match[1] === "-" };
+  return { delimiter, indented: match[1] === "-", quoted: /['"\\]/.test(word) };
 }
 
 function skipHeredocs(source: string, start: number, heredocs: Heredoc[]): number {
   let position = start;
   for (const heredoc of heredocs) {
+    let logicalLine = "";
     while (position < source.length) {
       const end = lineEndAt(source, position);
       const line = source.slice(position, end);
       position = end + 1;
-      if ((heredoc.indented ? line.replace(/^\t+/, "") : line) === heredoc.delimiter) break;
+      logicalLine += heredoc.indented ? line.replace(/^\t+/, "") : line;
+      if (!heredoc.quoted && (/\\*$/.exec(logicalLine)?.[0].length ?? 0) % 2 === 1) {
+        logicalLine = logicalLine.slice(0, -1);
+        continue;
+      }
+      if (logicalLine === heredoc.delimiter) break;
+      logicalLine = "";
     }
   }
   return position;
