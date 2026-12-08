@@ -80,6 +80,12 @@ describe("findComments", () => {
     expect(texts("a.yml", source)).toEqual(["real"]);
   });
 
+  it("skips unquoted CSS url tokens", () => {
+    const source =
+      'a { background: url(/images/*icon*/hero.png); } /* real */\nb { c: url( "/*x*/" ); }\n';
+    expect(texts("a.css", source)).toEqual(["real"]);
+  });
+
   it("reads quoted values after anchors and tags", () => {
     const source = [
       'message: &greeting "hello # world" # real',
@@ -134,7 +140,7 @@ describe("findComments", () => {
       ") # outer",
       "echo $(( 16#ff )) `echo b # tick` # end",
     ].join("\n");
-    expect(texts("a.sh", source)).toEqual(["real", "ansi", "inner", "outer", "end"]);
+    expect(texts("a.sh", source)).toEqual(["real", "ansi", "inner", "outer", "tick", "end"]);
   });
 
   it("keeps a substitution open past the patterns of a case statement", () => {
@@ -147,6 +153,20 @@ describe("findComments", () => {
       "echo case # word",
     ].join("\n");
     expect(texts("a.sh", source)).toEqual(["real", "pattern a", "after", "word"]);
+  });
+
+  it("keeps a process substitution inside its word", () => {
+    const source = ["printf '<%s>\\n' <(printf ok)#suffix", "diff <(a) >(b) # real"].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
+  it("finds comments inside backtick substitutions", () => {
+    const source = [
+      "printf '%s\\n' `echo ok # explanation",
+      "`",
+      "x=`echo ok # inner` # after",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["explanation", "inner", "after"]);
   });
 
   it("keeps the word boundary across an escaped newline", () => {

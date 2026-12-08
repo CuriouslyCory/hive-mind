@@ -36,6 +36,18 @@ describe("stripComments", () => {
     expect(() => stripComments("a.tsx", source)).toThrow(/line 4: .*by hand/);
   });
 
+  it("refuses to drop an inline JSX comment that joins text across a line break", () => {
+    expect(() => stripComments("a.tsx", "const a = <p>hello{/* note */}\nworld</p>;\n")).toThrow(
+      /remove it by hand/,
+    );
+    expect(() => stripComments("a.tsx", "const a = <p>hello\n{/* note */}world</p>;\n")).toThrow(
+      /remove it by hand/,
+    );
+    expect(stripComments("a.tsx", "const a = <p>hello {/* note */}\nworld</p>;\n")).toBe(
+      "const a = <p>hello \nworld</p>;\n",
+    );
+  });
+
   it("keeps the braces of an empty block that held a comment", () => {
     const source = "try {\n  run();\n} catch { /* ignored */ }\n";
     expect(stripComments("a.tsx", source)).toBe("try {\n  run();\n} catch {}\n");

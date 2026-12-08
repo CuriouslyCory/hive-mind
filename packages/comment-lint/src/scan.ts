@@ -118,6 +118,8 @@ function scriptComments(path: string, source: string): RawComment[] {
   return comments;
 }
 
+const CSS_UNQUOTED_URL = /url\(\s*(?!["'\s])(?:\\.|[^)\\])*\)/iy;
+
 function cssComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
   let quote: string | null = null;
@@ -130,6 +132,12 @@ function cssComments(source: string): RawComment[] {
     }
     if (char === '"' || char === "'") {
       quote = char;
+      continue;
+    }
+    CSS_UNQUOTED_URL.lastIndex = index;
+    const url = CSS_UNQUOTED_URL.exec(source);
+    if (url !== null && !/[\w-]/.test(source[index - 1] ?? "")) {
+      index += url[0].length - 1;
       continue;
     }
     if (char === "/" && source[index + 1] === "*") {
@@ -151,6 +159,7 @@ type ShellContext =
   | "command"
   | "substitution"
   | "group"
+  | "processSubstitution"
   | "caseStatement"
   | "double"
   | "single"
@@ -166,6 +175,11 @@ interface Heredoc {
 }
 
 const HEREDOC_OPERATOR = /<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)/y;
+const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
+  "substitution",
+  "group",
+  "processSubstitution",
+]);
 const SHELL_METACHARACTER = /[\s;&|()<>]/;
 const SHELL_COMMAND_START = /(?:^|[;&|()\n{!]|\b(?:then|do|else|elif))[ \t]*$/;
 
@@ -187,6 +201,8 @@ function shellComments(source: string): RawComment[] {
       context === "command" ||
       context === "substitution" ||
       context === "group" ||
+      context === "processSubstitution" ||
+      context === "backtick" ||
       context === "caseStatement";
     if (char === "\n" && commandLevel && heredocs.length > 0) {
       index = skipHeredocs(source, index + 1, heredocs.splice(0));
@@ -198,12 +214,18 @@ function shellComments(source: string): RawComment[] {
       index++;
       continue;
     }
-    if (context === "ansi" || context === "backtick") {
+    if (context === "ansi") {
       if (char === "\\") index += 2;
       else {
-        if (char === (context === "ansi" ? "'" : "`")) stack.pop();
+        if (char === "'") stack.pop();
         index++;
       }
+      continue;
+    }
+    if (char === "`" && context === "backtick") {
+      stack.pop();
+      index++;
+      boundary = false;
       continue;
     }
     if (char === "\\") {
@@ -263,7 +285,7 @@ function shellComments(source: string): RawComment[] {
       continue;
     }
     if (char === "#" && boundary) {
-      const end = lineEndAt(source, index);
+      const end = commentEndAt(source, index, stack.includes("backtick"));
       comments.push({ kind: "hash", start: index, end, text: source.slice(index + 1, end) });
       index = end;
       continue;
@@ -300,12 +322,17 @@ function shellComments(source: string): RawComment[] {
         continue;
       }
     }
+    if ((char === "<" || char === ">") && next === "(") {
+      push("processSubstitution", 2);
+      boundary = true;
+      continue;
+    }
     if (char === "(") {
       push("group", 1);
       boundary = true;
       continue;
     }
-    if (char === ")" && context !== "command" && context !== "caseStatement") {
+    if (char === ")" && CLOSED_BY_PARENTHESIS.has(context)) {
       stack.pop();
       index++;
       boundary = context === "group";
@@ -315,6 +342,16 @@ function shellComments(source: string): RawComment[] {
     index++;
   }
   return comments;
+}
+
+function commentEndAt(source: string, start: number, insideBacktick: boolean): number {
+  const lineEnd = lineEndAt(source, start);
+  if (!insideBacktick) return lineEnd;
+  for (let index = start; index < lineEnd; index++) {
+    if (source[index] === "\\") index++;
+    else if (source[index] === "`") return index;
+  }
+  return lineEnd;
 }
 
 function startsShellWord(source: string, index: number, word: string): boolean {

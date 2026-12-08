@@ -43,6 +43,12 @@ function assertSameYamlData(original: string, stripped: string): void {
   }
 }
 
+function isJsxText(before: string | undefined, after: string | undefined): boolean {
+  return (
+    before !== undefined && after !== undefined && !/[\s>}]/.test(before) && !/[<{]/.test(after)
+  );
+}
+
 interface Removal extends Range {
   jsx: boolean;
 }
@@ -50,7 +56,22 @@ interface Removal extends Range {
 function removeJsxContainer(source: string, { start, end }: Range): string {
   const lineStart = source.lastIndexOf("\n", start - 1) + 1;
   const lineEnd = lineEndAt(source, end);
-  if (source.slice(lineStart, start).trim() !== "" || source.slice(end, lineEnd).trim() !== "") {
+  const startsLine = source.slice(lineStart, start).trim() === "";
+  const endsLine = source.slice(end, lineEnd).trim() === "";
+  if (!startsLine || !endsLine) {
+    const joinsTextAcrossLines =
+      (endsLine &&
+        lineEnd < source.length &&
+        isJsxText(source[start - 1], source.slice(lineEnd).trimStart()[0])) ||
+      (startsLine &&
+        lineStart > 0 &&
+        isJsxText(source.slice(0, lineStart).trimEnd().at(-1), source[end]));
+    if (joinsTextAcrossLines) {
+      const line = source.slice(0, start).split("\n").length;
+      throw new Error(
+        `line ${line}: removing this JSX comment would add a space between the text around it; remove it by hand`,
+      );
+    }
     return source.slice(0, start) + source.slice(end);
   }
   const previous = source.slice(0, lineStart).trimEnd().at(-1) ?? "";
