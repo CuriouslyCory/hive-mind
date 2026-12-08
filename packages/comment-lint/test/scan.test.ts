@@ -254,9 +254,11 @@ describe("findComments", () => {
   it("opens a case statement only when its keyword is in command position", () => {
     const source = [
       `printf '%s\\n' "$(echo if case)" "hello # world" # real`,
+      `printf '%s\\n' "$(echo \\; case)" "hello # world" # escaped`,
+      `printf '%s\\n' "$(echo \\;if case)" "hello # world" # word`,
       "if ! case x in x) :;; esac; then :; fi # after",
     ].join("\n");
-    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+    expect(texts("a.sh", source)).toEqual(["real", "escaped", "word", "after"]);
   });
 
   it("reads a heredoc declared in a case arm after esac closes it", () => {

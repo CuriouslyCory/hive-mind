@@ -239,7 +239,7 @@ const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
   "processSubstitution",
 ]);
 const SHELL_METACHARACTER = /[ \t\n;&|()<>]/;
-const ESAC_POSITION = /(?:^|[;&|()\n]|\bcase\s+\S+\s+in)[ \t]*$/;
+const AFTER_CASE_WORD = /\bcase\s+\S+\s+in[ \t]*$/;
 const SHELL_RESERVED_PREFIX =
   /(?:^|(?<=[ \t\n;&|()]))(?:then|do|else|elif|if|while|until|time|!|\{)[ \t]*$/;
 const SHELL_FUNCTION_HEADER =
@@ -406,7 +406,7 @@ function shellComments(source: string): RawComment[] {
       boundary &&
       context === "caseStatement" &&
       startsShellWord(source, index, "esac") &&
-      ESAC_POSITION.test(source.slice(0, index))
+      atEsacPosition(source.slice(0, index))
     ) {
       stack.pop();
       index += 4;
@@ -473,8 +473,20 @@ function startsShellWord(source: string, index: number, word: string): boolean {
   return source.startsWith(word, index) && (after === undefined || SHELL_METACHARACTER.test(after));
 }
 
+function endsWithUnescapedOperator(prefix: string): boolean {
+  const trimmed = prefix.replace(/[ \t]+$/, "");
+  if (trimmed === "") return true;
+  if (!/[;&|()\n]$/.test(trimmed)) return false;
+  const backslashes = /\\*$/.exec(trimmed.slice(0, -1))?.[0].length ?? 0;
+  return backslashes % 2 === 0;
+}
+
+function atEsacPosition(prefix: string): boolean {
+  return endsWithUnescapedOperator(prefix) || AFTER_CASE_WORD.test(prefix);
+}
+
 function atCommandStart(prefix: string): boolean {
-  if (/^[ \t\n]*$/.test(prefix) || /[;&|()\n]$/.test(prefix.replace(/[ \t]+$/, ""))) return true;
+  if (/^[ \t\n]*$/.test(prefix) || endsWithUnescapedOperator(prefix)) return true;
   const reserved = SHELL_RESERVED_PREFIX.exec(prefix);
   if (reserved === null) return false;
   const beforeReserved = prefix.slice(0, reserved.index);

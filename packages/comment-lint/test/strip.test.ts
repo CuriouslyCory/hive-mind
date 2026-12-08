@@ -166,6 +166,13 @@ describe("stripComments", () => {
     }
   });
 
+  it("keeps an ECMAScript line terminator that ends a line comment", () => {
+    for (const terminator of ["\r", "\u2028", "\u2029"]) {
+      const source = `function f() { return // reason${terminator}42; }\n`;
+      expect(stripComments("a.ts", source)).toBe("function f() { return\n42; }\n");
+    }
+  });
+
   it("refuses a YAML strip that changes a value hidden by a colliding key", () => {
     expect(() => stripComments("a.yml", '1: |+\n  hello\n# note\n\n"1": overwrite\n')).toThrow(
       /change the YAML's data/,
