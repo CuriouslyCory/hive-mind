@@ -19,7 +19,7 @@ ${BASELINE_PATH} caps the comments each file may still have, and it only ratchet
   list [path...]               Print every non-directive comment as JSON (default: all files).
                                A directory stands for the scanned files under it.
   strip <path...>              Delete every non-directive comment from the named files or
-                               directories.
+                               directories. Writes nothing if any file is refused.
   same-yaml <path...>          Fail if a named YAML file's data differs from its committed
                                version, as after deleting its comments by hand.
 
@@ -122,26 +122,26 @@ function list(root: string, paths: string[]): number {
   return 0;
 }
 
-function stripWithPath(path: string, source: string): string {
-  try {
-    return stripComments(path, source);
-  } catch (error) {
-    throw new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
 function strip(root: string, paths: string[]): number {
   if (paths.length === 0) {
     process.stderr.write("strip needs at least one path\n");
     return 2;
   }
+  const changes: { absolute: string; stripped: string }[] = [];
   for (const path of filesInScope(root, paths)) {
     if (!isScanned(path)) continue;
     const absolute = join(root, path);
     const source = readFileSync(absolute, "utf8");
-    const stripped = stripWithPath(path, source);
-    if (stripped !== source) writeFileSync(absolute, stripped);
+    try {
+      const stripped = stripComments(path, source);
+      if (stripped !== source) changes.push({ absolute, stripped });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`${path}: ${message}\nNo files were changed.\n`);
+      return 1;
+    }
   }
+  for (const { absolute, stripped } of changes) writeFileSync(absolute, stripped);
   return 0;
 }
 
