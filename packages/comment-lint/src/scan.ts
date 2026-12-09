@@ -341,7 +341,6 @@ function shellComments(source: string): RawComment[] {
         word.text === "esac"
       ) {
         stack.pop();
-        caseHeaderWords.pop();
         index = word.end;
         boundary = false;
         continue;

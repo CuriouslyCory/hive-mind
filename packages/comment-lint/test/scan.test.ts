@@ -342,6 +342,14 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["explanation", "another", "inner", "math", "command"]);
   });
 
+  it("keeps the outer case header when a case in its discriminant closes", () => {
+    const source = [
+      `printf '%s\\n' "$(case "$(case x in esac)" in esac)" "hello # world" # real`,
+      `printf '%s\\n' "$(case $(case y in y) :;; esac) in esac)" "hello # world" # after`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
   it("opens a conditional timed with time -p", () => {
     const source = `time -p [[ "x#suffix" =~ (x)#suffix ]] && echo match # real`;
     expect(texts("a.sh", source)).toEqual(["real"]);
