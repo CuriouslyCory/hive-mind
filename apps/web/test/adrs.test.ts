@@ -1345,7 +1345,8 @@ describeDb("/api/v1 ADRs", () => {
           contentSha256: file.sha256,
         });
       }
-      expect((await reserved(owner.token, projectId)).adr.number).toBe(files.length + 1);
+      const highest = Math.max(...files.map((file) => Number(file.fileName.slice(0, 4))));
+      expect((await reserved(owner.token, projectId)).adr.number).toBe(highest + 1);
     });
   });
 });
