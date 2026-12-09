@@ -22,6 +22,9 @@ ${BASELINE_PATH} caps the comments each file may still have, and it only ratchet
                                directories. Writes nothing if any file is refused.
   same-yaml <path...>          Fail if a named YAML file's data differs from its committed
                                version, as after deleting its comments by hand.
+  same-yaml --before <copy> <path>
+                               Compare against a copy saved before editing instead, for a
+                               file with no committed version.
 
 Directives (biome-ignore, @ts-expect-error, triple-slash references, ...) are exempt.`;
 
@@ -145,22 +148,37 @@ function strip(root: string, paths: string[]): number {
   return 0;
 }
 
-function sameYaml(root: string, paths: string[]): number {
-  if (paths.length === 0) {
-    process.stderr.write("same-yaml needs at least one path\n");
+function sameYaml(root: string, argv: string[]): number {
+  const beforeFlag = argv.indexOf("--before");
+  const before = beforeFlag === -1 ? null : argv[beforeFlag + 1];
+  const paths =
+    beforeFlag === -1 ? argv : argv.filter((_, i) => i !== beforeFlag && i !== beforeFlag + 1);
+  if (before === undefined || paths.length === 0 || (before !== null && paths.length !== 1)) {
+    process.stderr.write("usage: same-yaml <path...> | same-yaml --before <copy> <path>\n");
     return 2;
   }
-  let changed = 0;
-  for (const path of filesInScope(root, paths)) {
-    if (!/\.ya?ml$/.test(path)) continue;
-    const committed = committedSource(root, path);
-    if (committed === null) continue;
-    if (!sameYamlData(committed, readFileSync(join(root, path), "utf8"))) {
-      process.stderr.write(`${path}: its YAML data differs from the committed version\n`);
-      changed++;
+  const files = filesInScope(root, paths).filter((path) => /\.ya?ml$/.test(path));
+  if (files.length === 0) {
+    process.stderr.write("same-yaml found no YAML file in the given paths\n");
+    return 2;
+  }
+  let failed = 0;
+  for (const path of files) {
+    const original =
+      before === null ? committedSource(root, path) : readFileSync(resolve(before), "utf8");
+    if (original === null) {
+      process.stderr.write(
+        `${path}: has no committed version; save a copy before editing and run same-yaml --before <copy> ${path}\n`,
+      );
+      failed++;
+    } else if (!sameYamlData(original, readFileSync(join(root, path), "utf8"))) {
+      process.stderr.write(
+        `${path}: its YAML data differs from ${before ?? "the committed version"}\n`,
+      );
+      failed++;
     }
   }
-  return changed === 0 ? 0 : 1;
+  return failed === 0 ? 0 : 1;
 }
 
 function committedSource(root: string, path: string): string | null {
