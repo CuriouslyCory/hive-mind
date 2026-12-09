@@ -395,7 +395,12 @@ function shellComments(source: string): RawComment[] {
       index += 2;
       continue;
     }
-    if (char === "$" && next === "(" && source[index + 2] === "(") {
+    if (
+      char === "$" &&
+      next === "(" &&
+      source[index + 2] === "(" &&
+      closesAsArithmetic(source, index + 3)
+    ) {
       push("arithmetic", 3);
       boundary = false;
       continue;
@@ -474,7 +479,7 @@ function shellComments(source: string): RawComment[] {
       boundary = false;
       continue;
     }
-    if (boundary && char === "(" && next === "(") {
+    if (boundary && char === "(" && next === "(" && closesAsArithmetic(source, index + 2)) {
       push("arithmetic", 2);
       command = false;
       continue;
@@ -539,6 +544,24 @@ function commentEndAt(source: string, start: number, insideBacktick: boolean): n
     else if (source[index] === "`") return index;
   }
   return lineEnd;
+}
+
+function closesAsArithmetic(source: string, start: number): boolean {
+  let depth = 0;
+  for (let index = start; index < source.length; index++) {
+    const char = source[index];
+    if (char === "\\") index++;
+    else if (char === "'" || char === '"') {
+      const close = source.indexOf(char, index + 1);
+      if (close === -1) return false;
+      index = close;
+    } else if (char === "(") depth++;
+    else if (char === ")") {
+      if (depth > 0) depth--;
+      else return source[index + 1] === ")";
+    }
+  }
+  return false;
 }
 
 function plainWordAt(source: string, start: number): { text: string | null; end: number } {

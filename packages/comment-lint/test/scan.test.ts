@@ -329,6 +329,19 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
+  it("reads $(( and (( that open a subshell rather than arithmetic", () => {
+    const source = [
+      "echo $((echo hi) # explanation",
+      ")",
+      "# another",
+      "( (echo ok) # inner",
+      ")",
+      "echo $(( (1 + 2) * 3 )) # math",
+      "(( x = (1) )) # command",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["explanation", "another", "inner", "math", "command"]);
+  });
+
   it("opens a conditional timed with time -p", () => {
     const source = `time -p [[ "x#suffix" =~ (x)#suffix ]] && echo match # real`;
     expect(texts("a.sh", source)).toEqual(["real"]);
