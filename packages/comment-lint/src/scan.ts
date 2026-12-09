@@ -241,7 +241,7 @@ const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
 ]);
 const SHELL_METACHARACTER = /[ \t\n;&|()<>]/;
 const SHELL_RESERVED_PREFIX =
-  /(?:^|(?<=[ \t\n;&|()]))(?:then|do|else|elif|if|while|until|time|!|\{)[ \t]*$/;
+  /(?:^|(?<=[ \t\n;&|()]))(?:then|do|else|elif|if|while|until|time(?:[ \t]+-p)?|!|\{)[ \t]*$/;
 const SHELL_FUNCTION_HEADER =
   /(?:^|(?<=[ \t\n;&|()]))function[ \t]+[^ \t\n;&|()<>]+[ \t]*(?:\(\)[ \t]*)?$/;
 
@@ -289,7 +289,8 @@ function shellComments(source: string): RawComment[] {
       context === "caseHeader" &&
       currentCase !== undefined &&
       boundary &&
-      !/[ \t\n#]/.test(char)
+      !/[ \t\n#]/.test(char) &&
+      !(char === "\\" && next === "\n")
     ) {
       if (currentCase.words === 1 && startsShellWord(source, index, "in")) {
         stack.pop();

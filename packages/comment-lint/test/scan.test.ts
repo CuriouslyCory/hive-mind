@@ -282,6 +282,21 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
+  it("skips line continuations between the words of a case header", () => {
+    const source = [
+      `printf '%s\\n' "$(case x \\`,
+      `in esac)" "hello # world" # real`,
+      `printf '%s\\n' "$(case \\`,
+      `y in esac)" "hello # world" # after`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("opens a conditional timed with time -p", () => {
+    const source = `time -p [[ "x#suffix" =~ (x)#suffix ]] && echo match # real`;
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("keeps an unparenthesized regex alternation inside a conditional word", () => {
     const source = [
       `[[ "#bar" =~ foo|#bar ]] && echo match # real`,
