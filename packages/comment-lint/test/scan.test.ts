@@ -386,8 +386,9 @@ describe("findComments", () => {
     const source = [
       `echo "$(case x in $(case y in y) printf x;; esac)|case) printf "%s" "hello # world";; esac)" # real`,
       `echo "$(case x in x|esac) printf "%s" "hello # world";; esac)" # after`,
+      `printf '%s\\n' "$(case y in "$(case x in esac)"|case) :;; y) printf '%s' ok;; esac)" "hello # world" # quoted`,
     ].join("\n");
-    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+    expect(texts("a.sh", source)).toEqual(["real", "after", "quoted"]);
   });
 
   it("keeps || inside a regex operand of a conditional", () => {
