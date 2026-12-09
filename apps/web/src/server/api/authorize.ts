@@ -5,27 +5,8 @@ import { ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import type { ApiPrincipal, ProjectKeyPrincipal, UserPrincipal } from "./principal";
 
-// Request-level authorization for `/api/v1`. Every procedure calls one of
-// these before touching data; `proxy.ts` is not an access check.
-//
-// Rules (issue #3):
-// - Project keys may read their own principal and their bound Project only.
-//   Anything else they try is a known forbidden operation: 403.
-// - Users act through organization membership, read from `member` on every
-//   request; the login session's `activeOrganizationId` is never consulted.
-// - Any member may create and read the organization's Projects. Only owners
-//   manage Project keys: other members get 403 for a Project they can see.
-// - A Project or organization the caller cannot see is 404, the same answer
-//   as one that does not exist, so its existence does not leak.
-
-/** The organization role that may manage Project keys (the plugin's creator role). */
 export const KEY_MANAGER_ROLE = "owner";
 
-/**
- * An error in the contract's vocabulary, with the contract's status and
- * default message. `defined` matches errors raised through the contract's
- * error map, so every error body has the same shape.
- */
 export function apiError(code: ApiErrorCode, message?: string): ORPCError<ApiErrorCode, undefined> {
   return new ORPCError(code, {
     defined: true,
@@ -34,7 +15,6 @@ export function apiError(code: ApiErrorCode, message?: string): ORPCError<ApiErr
   });
 }
 
-/** The caller as a user, or 403 for a Project key. */
 export function requireUser(principal: ApiPrincipal): UserPrincipal {
   if (principal.kind !== "user") {
     throw apiError("FORBIDDEN", "Project keys cannot perform this operation.");
@@ -42,7 +22,6 @@ export function requireUser(principal: ApiPrincipal): UserPrincipal {
   return principal;
 }
 
-/** The user's role in the organization, or `null` if they are not a member. */
 export async function membershipRole(
   db: Db,
   userId: string,
@@ -56,7 +35,6 @@ export async function membershipRole(
   return row?.role ?? null;
 }
 
-/** 404 unless the user is a member of the organization. */
 export async function requireMembership(
   db: Db,
   user: UserPrincipal,
@@ -69,10 +47,6 @@ export async function requireMembership(
 
 type ProjectRow = typeof project.$inferSelect;
 
-/**
- * The Project if the caller may read it: a member of its organization, or
- * the Project key bound to it. Otherwise 404.
- */
 export async function requireReadableProject(
   db: DbOrTransaction,
   principal: ApiPrincipal,
@@ -92,11 +66,6 @@ export async function requireReadableProject(
   return row.project;
 }
 
-/**
- * The Project if the caller owns its organization. Project keys get 403
- * whatever the Project; a member who is not an owner gets 403 for a Project
- * they can read; anyone else gets 404.
- */
 export async function requireKeyManager(
   db: Db,
   principal: ApiPrincipal,
@@ -134,7 +103,6 @@ async function requireBoundProject(
   return row;
 }
 
-/** The 404 for a Project that is absent or not accessible to the caller. */
 export function projectNotFound() {
   return apiError("NOT_FOUND", "Project not found.");
 }

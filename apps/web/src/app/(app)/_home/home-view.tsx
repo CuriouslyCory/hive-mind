@@ -13,13 +13,6 @@ import { Activity, Agents, Decisions, HotPaths, Throughput } from "./insights";
 import { NavTabs } from "./nav-tabs";
 import { NeedsAttention, PlansSection, SessionsSection } from "./sections";
 
-// The signed-in home page, `/` (docs/dashboard.md): every Project the User can
-// read, or one of them, with the list views `view=plans` and
-// `view=sessions`, inside the app shell. Server components, except the
-// filter, the tabs and the freshness line. All page state is in the URL, so
-// every control is a link to `homeHref(...)` or navigates to one.
-
-/** The content of the home page's root for `dashboard`. */
 export function HomeView({ dashboard }: { dashboard: HomeDashboard }) {
   const { params } = dashboard;
   return (
@@ -68,11 +61,8 @@ export function HomeView({ dashboard }: { dashboard: HomeDashboard }) {
   );
 }
 
-// --- Breadcrumb -------------------------------------------------------------------
-
 const LIST_NAMES = { plans: "Plans", sessions: "Sessions" } as const;
 
-/** The Dashboard, then the list view when one is open. */
 export function HomeBreadcrumb({ params }: { params: HomeParams }) {
   return (
     <Breadcrumb
@@ -87,8 +77,6 @@ export function HomeBreadcrumb({ params }: { params: HomeParams }) {
     />
   );
 }
-
-// --- Projects rail ------------------------------------------------------------------
 
 function RailLink({
   to,
@@ -131,8 +119,6 @@ function RailLink({
 export function ProjectsRail({ dashboard }: { dashboard: HomeDashboard }) {
   const { params, projects } = dashboard;
   return (
-    // One landmark: the navigation, named by the heading. The rail's notes
-    // need none of their own.
     <div className="home-rail">
       <h2 id="home-rail-heading" className="home-eyebrow home-rail-heading">
         Projects
@@ -169,8 +155,6 @@ export function ProjectsRail({ dashboard }: { dashboard: HomeDashboard }) {
     </div>
   );
 }
-
-// --- Heading, filters ----------------------------------------------------------------
 
 function MainHeading({ dashboard }: { dashboard: HomeDashboard }) {
   const { params, selected } = dashboard;
@@ -224,7 +208,6 @@ function hasFilters(params: HomeParams): boolean {
   );
 }
 
-/** The sections whose content the History range changes (`HomeCard` region ids). */
 const RANGE_REGIONS = "home-throughput home-agents home-hot-paths";
 
 function FilterRow({ params }: { params: HomeParams }) {
@@ -281,8 +264,6 @@ function NoProjects() {
     </section>
   );
 }
-
-// --- Summary cells and overlaps ----------------------------------------------------------
 
 function SummaryCells({ dashboard }: { dashboard: HomeDashboard }) {
   const { params, counts } = dashboard;

@@ -29,10 +29,6 @@ import { status } from "./status.ts";
 import { taskAdd, taskBlock, taskClaim, taskDone, taskRelease, taskStart } from "./task.ts";
 import { whoami } from "./whoami.ts";
 
-/**
- * Every command the shipped binary knows, in the order `--help` lists them.
- * Each lives in its own module under src/commands/.
- */
 export const COMMANDS: readonly CommandDefinition[] = [
   login,
   logout,

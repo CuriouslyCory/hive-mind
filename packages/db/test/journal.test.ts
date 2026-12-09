@@ -9,12 +9,6 @@ interface JournalEntry {
   tag: string;
 }
 
-/**
- * Drizzle 0.x applies a migration only if its `when` is later than the last
- * applied migration's, so a migration that sorts before one already deployed is
- * silently skipped. This happens when two branches each generate a migration
- * and the journal is merged by hand instead of regenerated after a rebase.
- */
 function journalOrderErrors(entries: JournalEntry[]): string[] {
   const errors: string[] = [];
   for (const [i, entry] of entries.entries()) {

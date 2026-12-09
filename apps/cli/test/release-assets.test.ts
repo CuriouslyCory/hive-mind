@@ -16,29 +16,24 @@ import {
   writeChecksums,
 } from "../scripts/release-assets.ts";
 
-// The release directory a release run assembles from the four native jobs,
-// built here from minimal ELF and Mach-O headers (a host builds only its own
-// target), then broken one way at a time.
-
 const root = mkdtempSync(join(tmpdir(), "hivemind-assets-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-/** Just enough of an executable header for inspectBinary, plus a body marker. */
 function fakeBinary(target: Target, marker: string = target): Buffer {
   const body = Buffer.from(`fake ${marker}`);
   if (target.startsWith("bun-linux")) {
     const header = Buffer.alloc(64);
     header.writeUInt32BE(0x7f454c46, 0);
-    header[4] = 2; // 64-bit
-    header[5] = 1; // little-endian
+    header[4] = 2;
+    header[5] = 1;
     header.writeUInt16LE(target.endsWith("x64") ? 0x3e : 0xb7, 18);
     return Buffer.concat([header, body]);
   }
   const header = Buffer.alloc(48);
   header.writeUInt32LE(0xfeedfacf, 0);
   header.writeUInt32LE(target.endsWith("x64") ? 0x01000007 : 0x0100000c, 4);
-  header.writeUInt32LE(1, 16); // one load command
-  header.writeUInt32LE(0x1d, 32); // LC_CODE_SIGNATURE
+  header.writeUInt32LE(1, 16);
+  header.writeUInt32LE(0x1d, 32);
   header.writeUInt32LE(16, 36);
   return Buffer.concat([header, body]);
 }
@@ -107,7 +102,7 @@ describe("inspectBinary", () => {
 
   it("flags an unsigned Mach-O, the napi-rs loader and a missing addon", () => {
     const unsigned = fakeBinary("bun-darwin-arm64");
-    unsigned.writeUInt32LE(0x19, 32); // LC_SEGMENT_64 instead of LC_CODE_SIGNATURE
+    unsigned.writeUInt32LE(0x19, 32);
     expect(inspectBinary(unsigned, "bun-darwin-arm64")).toEqual([
       "no LC_CODE_SIGNATURE load command",
     ]);

@@ -6,11 +6,6 @@ import { writeProjectConfig } from "../../src/config.ts";
 import { CliError } from "../../src/errors.ts";
 import { findProjectConfig } from "../../src/project-resolution.ts";
 
-// Commands that exercise the shell and its helpers, for in-process tests
-// (runCli with fake streams) and for test/fixtures/shell-entry.ts, which is
-// compiled into a binary. They are not part of the shipped CLI.
-
-/** Control characters a hostile server or repository could send. */
 export const HOSTILE = "name\u001b]0;pwned\u0007\u001b[2J\r\nforged line‮";
 
 export const TEST_COMMANDS: readonly CommandDefinition[] = [
@@ -99,7 +94,6 @@ export const TEST_COMMANDS: readonly CommandDefinition[] = [
     name: "cred save",
     summary: "Store the token from TEST_TOKEN or stdin for the resolved origin",
     async run(context) {
-      // TEST_TOKEN lets a test run this under a PTY, where stdin is the terminal.
       const token = context.env.TEST_TOKEN ?? (await text(process.stdin)).trim();
       const result = await context.credentials().save(context.origin().origin, token);
       return { data: result, human: [result.store] };
@@ -144,8 +138,6 @@ export const TEST_COMMANDS: readonly CommandDefinition[] = [
       },
     },
     async run(context) {
-      // Lets a test release several processes into the write at once, so a
-      // read-then-write race shows up whatever their start-up times.
       const barrier = context.options.barrier;
       if (typeof barrier === "string") await waitAtBarrier(barrier);
       const result = await writeProjectConfig({

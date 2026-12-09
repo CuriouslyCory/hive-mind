@@ -6,11 +6,6 @@ import { getDb } from "../../server/db";
 import { requireFreshLoginSession } from "../../server/login-session";
 import { HomeView } from "./_home/home-view";
 
-// `/` signed in: the Dashboard across every Project the User can read, or
-// one of them (docs/dashboard.md), inside the app shell. The page's root is
-// the static shell; the login session and the dashboard are read at request
-// time, inside Suspense (ADR-0003). A signed-out `/` is the landing page
-// (ADR-0016). Every rule of home.css is scoped under .hm-home.
 export default function HomePage({ searchParams }: PageProps<"/">) {
   return (
     <div className="hm-home">

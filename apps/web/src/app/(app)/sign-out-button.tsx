@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "../../lib/auth-client";
 
-/** Signs out and goes to `/sign-in`. `className` styles the button. */
 export function SignOutButton({ className }: { className?: string } = {}) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -13,7 +12,6 @@ export function SignOutButton({ className }: { className?: string } = {}) {
   async function signOut() {
     setPending(true);
     setFailed(false);
-    // An error response resolves with `error`; a network failure rejects.
     const signedOut = await authClient.signOut().then(
       ({ error }) => !error,
       () => false,

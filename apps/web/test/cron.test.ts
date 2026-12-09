@@ -16,7 +16,6 @@ function get(authorization?: string): Request {
   return new Request(URL, { headers });
 }
 
-/** A database dependency that fails the test if the handler touches it. */
 const untouchedDb = () => {
   throw new Error("The handler must not touch the database here.");
 };
@@ -135,7 +134,6 @@ describeDb("cron route sweep", () => {
       .where(eq(schema.agentSession.id, session.id));
     expect(row?.status).toBe("stale");
 
-    // A duplicate delivery changes nothing.
     const again = await handle(get(`Bearer ${SECRET}`));
     expect(await again.json()).toMatchObject({ projectsSwept: 0, sessionsStale: 0 });
   });

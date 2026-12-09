@@ -8,10 +8,6 @@ import {
 } from "../src/connection.ts";
 import { createTestDatabase, describeDb, type TestDatabase } from "../src/testing/harness.ts";
 
-// Without the `error` listeners these tests do not fail an assertion: the
-// terminated connection's `error` event is thrown as an uncaughtException,
-// which Vitest reports as an unhandled error and fails the run.
-
 describe("describeConnectionError", () => {
   it("keeps the code and message", () => {
     const error = Object.assign(new Error("terminating connection due to administrator command"), {
@@ -65,12 +61,10 @@ describeDb("connections the server closes", () => {
     return pid;
   }
 
-  /** What pg_terminate_backend does to idle connections when Neon or PgBouncer drops them. */
   async function terminate(pid: number): Promise<void> {
     await testDb.pool.query("select pg_terminate_backend($1)", [pid]);
   }
 
-  /** Every console.error call so far, joined; asserts each argument was a string. */
   function loggedText(): string {
     const args = logged.mock.calls.flat();
     for (const arg of args) expect(typeof arg).toBe("string");

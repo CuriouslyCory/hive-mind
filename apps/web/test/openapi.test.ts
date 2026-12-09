@@ -24,12 +24,6 @@ import {
   type SignedInUser,
 } from "./support/api";
 
-// The OpenAPI document is generated from the contract the server implements.
-// These tests pin it to the contract's golden route tables (the M1 routes, the
-// coordination routes of #12, the Event stream of #11 and the ADR routes of
-// #19) and check that the running handler answers each documented operation
-// with its documented success status.
-
 const ROUTE_FIXTURES = [
   "routes.json",
   "routes.coordination.json",
@@ -118,7 +112,6 @@ describe("the OpenAPI document", () => {
     const content = (operation?.responses?.["200"] as { content?: Record<string, unknown> })
       ?.content;
     expect(Object.keys(content ?? {})).toEqual(["text/event-stream"]);
-    // The message data is the frame union, discriminated by `type`.
     const text = JSON.stringify(content);
     for (const type of ["event", "heartbeat", "access_lost"]) {
       expect(text).toContain(JSON.stringify(type));
@@ -157,7 +150,6 @@ describeDb("the served API", () => {
       await stream(),
       await stream(`?cursor=${valid}`),
       await stream("", { "last-event-id": valid }),
-      // Last-Event-ID wins over the query cursor.
       await stream(`?cursor=${foreign}`, { "last-event-id": valid }),
     ]) {
       expect(response.status).toBe(200);
@@ -200,9 +192,7 @@ describeDb("the served API", () => {
       expect([path, response.status]).toEqual([path, 200]);
       return (await response.json()) as Record<string, unknown>;
     };
-    // PLAN-1, which the Plan routes below address; active, so its Tasks can be claimed.
     await call("/plans", { planId: crypto.randomUUID(), title: "Addressed", status: "active" });
-    // A Session whose history the Session event route reads.
     const [readSession] = await api.testDb.db
       .insert(agentSession)
       .values({
@@ -227,14 +217,12 @@ describeDb("the served API", () => {
       await call("/plans/PLAN-1/tasks", { taskId, title: "OpenAPI" });
       return taskId;
     };
-    // A Task claimed by a new Session, for the actions that need a claim.
     const claimed = async () => {
       const sessionId = await newSession();
       const taskId = await newTask();
       await call(`/tasks/${taskId}/claim`, { sessionId });
       return { ids: { "{taskId}": taskId }, body: { sessionId } };
     };
-    // A new Session's current collection, optionally with a registered manifest.
     const collection = async (paths?: string[]) => {
       const sessionId = await newSession();
       const { collectionId } = await call(`/sessions/${sessionId}/heartbeat`, {});
@@ -248,7 +236,6 @@ describeDb("the served API", () => {
       }
       return { "{sessionId}": sessionId, "{collectionId}": String(collectionId) };
     };
-    // A new valid ADR file, uploaded when `store` is set.
     const adrUpload = async (store: boolean) => {
       const rendered = renderAdrTemplate({
         title: `OpenAPI ${crypto.randomUUID()}`,
@@ -263,12 +250,9 @@ describeDb("the served API", () => {
       return file;
     };
 
-    // The shared Session most Session routes address; the startSession
-    // operation below replays its start (`created: false`).
     const sessionId = crypto.randomUUID();
     await call("/sessions", { sessionId, ...startBody });
 
-    // A valid request for each operation, as the owner.
     const bodies: Record<string, unknown> = {
       createProject: { organizationId: owner.organizationId, slug: "openapi", name: "OpenAPI" },
       createProjectKey: { name: "openapi" },
@@ -293,8 +277,6 @@ describeDb("the served API", () => {
       finalizeCollection: {},
       reserveAdr: { adrId: crypto.randomUUID(), title: "OpenAPI", slug: "openapi" },
     };
-    // Operations that change what they address get records of their own, so
-    // the document's operation order does not matter.
     const prepare: Record<string, () => Promise<{ ids?: Record<string, string>; body?: unknown }>> =
       {
         listSessionEvents: async () => ({ ids: { "{sessionId}": readSession.id } }),

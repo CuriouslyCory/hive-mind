@@ -25,7 +25,6 @@ import {
   validateAdrSet,
 } from "../src/index.ts";
 
-// fileURLToPath, not URL.pathname: pathname keeps percent-encoding.
 const adrDirectory = fileURLToPath(new URL("../../../docs/adr/", import.meta.url));
 
 const encoder = new TextEncoder();
@@ -50,12 +49,10 @@ const BODY = [
 ].join("\n");
 const VALID = FRONTMATTER + BODY;
 
-/** A file with the given frontmatter lines and the standard body. */
 function withFrontmatter(...lines: string[]): string {
   return `---\n${lines.map((line) => `${line}\n`).join("")}---\n${BODY}`;
 }
 
-/** A file with the standard frontmatter and the given body lines. */
 function withBody(...lines: string[]): string {
   return FRONTMATTER + lines.join("\n");
 }
@@ -408,8 +405,6 @@ describe("parseAdrContent", () => {
       expect(errorCodes(withBody(line, ""))).toEqual(["ADR_TITLE_MISSING"]);
     });
 
-    // A blank title, as nameSchema in common.ts defines it with String.trim(),
-    // is no title: @hivemind/db refuses to store one.
     it.each([
       ["spaces", "#    "],
       ["an ideographic space", "# \u3000"],
@@ -490,7 +485,6 @@ describe("parseAdrContent", () => {
     });
 
     it("rejects control characters in the title", () => {
-      // C0 controls other than tab are refused for the whole file first.
       expect(errorCodes(withBody("# Ring \u0007 bell"))).toEqual(["ADR_CONTROL_CHARACTER"]);
       expect(errorCodes(withBody("# Escape \u001b[31m red"))).toEqual(["ADR_CONTROL_CHARACTER"]);
       expect(errorCodes(withBody("# Tab\tinside"))).toEqual(["ADR_TITLE_INVALID"]);
@@ -608,8 +602,6 @@ describe("parseAdrContent", () => {
     it("still accepts tabs, LF, CRLF and a lone CR in the body", () => {
       expect(parsed(withBody("# Title", "a\tb", "c\rd")).title).toBe("Title");
       expect(parseAdrContent(VALID.replaceAll("\n", "\r\n")).ok).toBe(true);
-      // Format characters, separators and the characters on either side of
-      // the C1 range are text.
       expect(parseAdrContent(withBody("# Title", "~\u00a0   ‮")).ok).toBe(true);
     });
 
@@ -726,7 +718,6 @@ describe("ADR identifiers", () => {
 });
 
 describe("renderAdrTemplate", () => {
-  // The template as ADR-0001 prints it, inside its ```markdown fence.
   const adr0001 = readFileSync(join(adrDirectory, "0001-record-architecture-decisions.md"), "utf8");
   const template = /\n```markdown\n([\s\S]*?\n)```\n/.exec(adr0001)?.[1] ?? "";
 
@@ -798,7 +789,6 @@ describe("renderAdrTemplate", () => {
 });
 
 describe("rewriteAdrFrontmatter", () => {
-  /** Rewrites `prefix + BODY` and checks the result is `expected + BODY`, byte for byte. */
   function expectRewrite(
     original: Uint8Array,
     body: string,
@@ -809,10 +799,8 @@ describe("rewriteAdrFrontmatter", () => {
     if (!result.ok) throw new Error(JSON.stringify(result.errors));
     const rewritten = encoder.encode(result.contents);
     const bodyBytes = encoder.encode(body);
-    // The body is the same bytes as the original's tail...
     expect(Buffer.compare(rewritten.slice(-bodyBytes.length), bodyBytes)).toBe(0);
     expect(Buffer.compare(original.slice(-bodyBytes.length), bodyBytes)).toBe(0);
-    // ...and only the frontmatter before it changed.
     expect(new TextDecoder().decode(rewritten.slice(0, -bodyBytes.length))).toBe(
       expectedFrontmatter,
     );

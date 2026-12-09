@@ -2,10 +2,6 @@
 
 import { Button } from "../../../design-system/button";
 
-// The error boundary of the dashboard's pages, inside the app shell. Server
-// errors reach the browser only as a digest (Next.js hides their messages in
-// production), so nothing from the failed read is shown beyond that
-// reference.
 export function DashboardError({
   error,
   retry,

@@ -2,15 +2,6 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
 import * as schema from "./schema/index.ts";
 
-/**
- * Creates the Drizzle client for a `pg` pool. The pool owns the connections;
- * the caller creates it (with `createPool`, on the pooled `DATABASE_URL` at
- * runtime) and ends it.
- *
- * node-postgres supports interactive transactions:
- * `db.transaction(async (tx) => { ... })` runs on one connection checked out of
- * the pool and rolls back if the callback throws.
- */
 export function createDb(pool: pg.Pool) {
   return drizzle({ client: pool, schema, casing: "snake_case" });
 }

@@ -17,55 +17,19 @@ import {
   type SetResult,
 } from "./types.ts";
 
-/**
- * Private-file credential store, and the index of where each origin's login
- * lives.
- *
- * Layout: `<config dir>/credentials.json` in a 0700 directory, file 0600:
- *
- *     { "version": 1, "credentials": {
- *         "https://hive.example": { "token": "..." },     // login kept in this file
- *         "http://localhost:3000": { "store": "keychain" } // login kept in an OS store
- *     } }
- *
- * The `store` entries (no secret) make this file the single record of the
- * current login per origin, which is what stops an old token from coming back
- * when OS store availability changes: a token in the Keychain or Secret
- * Service only counts while the index points at it, and saving anywhere
- * replaces the entry, which deletes the file copy in the same atomic write.
- * See `manager.ts`.
- *
- * Hardening (issue #3 step 7): the directory must be a real directory owned
- * by this user (permissive modes are tightened to 0700); the file is opened
- * without following symlinks, must be a regular file owned by this user, and
- * is refused for reading a secret if group/others can read it; writes are
- * atomic (temp file, fsync, rename); every read-modify-write runs under a
- * lock file so concurrent login/logout cannot write back a deleted token; a
- * corrupt or unknown-version file is refused, never overwritten.
- */
-
 export interface FileStoreOptions {
-  /** Directory holding credentials.json. Defaults to `configDir()`. */
   dir?: string;
-  /** Lock wait bound; tests shorten it. */
   lockTimeoutMs?: number;
 }
 
 export type OsStoreId = "keychain" | "libsecret";
 
-/** One origin's entry in the index. */
 export type FileEntry = { token: string } | { store: OsStoreId };
 
 const FILE_NAME = "credentials.json";
 const LOCK_NAME = "credentials.lock";
-// Far above any realistic number of origins; a bigger file is not ours.
 const MAX_FILE_BYTES = 1024 * 1024;
 
-/**
- * `$XDG_CONFIG_HOME/hivemind`, or `~/.config/hivemind`. A relative
- * XDG_CONFIG_HOME is ignored, as the XDG Base Directory spec requires, so a
- * hostile working directory cannot redirect the credential file.
- */
 export function configDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const xdg = env.XDG_CONFIG_HOME;
   const base = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".config");
@@ -85,7 +49,6 @@ function parseEntry(value: unknown): FileEntry | null {
   return null;
 }
 
-/** Entries live in a Map so an origin string can never reach Object.prototype. */
 function parseDocument(text: string): Map<string, FileEntry> | null {
   let parsed: unknown;
   try {
@@ -114,19 +77,10 @@ function serializeDocument(entries: Map<string, FileEntry>): string {
 export interface FileCredentialStore extends CredentialStore {
   readonly id: "file";
   readonly path: string;
-  /**
-   * The index entry for `origin`, or null. Pass `forSecret` when the caller
-   * will use a token entry: a file readable by others is then refused.
-   */
   readEntry(
     origin: string,
     options?: { forSecret?: boolean },
   ): Promise<{ ok: true; entry: FileEntry | null } | CredentialFailure>;
-  /**
-   * Runs `fn` while holding the credentials lock. `fn` receives the current
-   * entry and a writer that replaces it (null deletes it). Used by the
-   * manager so an OS-store call and the index update are one critical section.
-   */
   transact<T>(
     origin: string,
     fn: (
@@ -189,8 +143,6 @@ export function createFileStore(options: FileStoreOptions = {}): FileCredentialS
       return await withLock(
         lockPath,
         async () => {
-          // A permissive file is still rewritten (0600), so only ownership and
-          // symlinks block a write.
           const entries = await readAll(false);
           if (!(entries instanceof Map)) return entries;
           const write = (next: FileEntry | null) => {
@@ -208,8 +160,6 @@ export function createFileStore(options: FileStoreOptions = {}): FileCredentialS
   };
 
   const readEntry: FileCredentialStore["readEntry"] = async (origin, readOptions = {}) => {
-    // Reads take no lock: writes are atomic renames, so a reader sees either
-    // the old or the new file.
     const entries = await readAll(readOptions.forSecret ?? false);
     if (!(entries instanceof Map)) return entries;
     return { ok: true, entry: entries.get(origin) ?? null };

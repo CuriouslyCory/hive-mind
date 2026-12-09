@@ -6,7 +6,6 @@ import { apiError, requireMembership, requireReadableProject, requireUser } from
 import { api } from "./implementer";
 import { after, decodeCursor, pageLimit, positionOf, toPage } from "./pagination";
 
-/** A Project row as the contract's JSON. */
 export function toProjectDto(row: typeof project.$inferSelect): Project {
   return {
     id: row.id,
@@ -19,11 +18,6 @@ export function toProjectDto(row: typeof project.$inferSelect): Project {
   };
 }
 
-/**
- * `GET /projects`: Projects in the user's organizations, optionally one
- * organization. Users only; a Project key reads its Project with `GET
- * /projects/{id}`.
- */
 export const listProjects = api.projects.list.handler(
   async ({ input, context: { principal, db } }) => {
     const user = requireUser(principal);
@@ -49,18 +43,11 @@ export const listProjects = api.projects.list.handler(
   },
 );
 
-/**
- * `POST /projects`: create a Project, or return the existing one with the
- * same organization and slug when its name and repo URL are equal too. Any
- * member of the organization may; different data under the slug is 409.
- */
 export const createProject = api.projects.create.handler(
   async ({ input, context: { principal, db } }) => {
     const user = requireUser(principal);
     await requireMembership(db, user, input.organizationId);
 
-    // The contract has already bounded and validated each field; they are
-    // stored and compared exactly as sent.
     const result = await createOrReuseProject(db, {
       organizationId: input.organizationId,
       slug: input.slug,
@@ -77,7 +64,6 @@ export const createProject = api.projects.create.handler(
   },
 );
 
-/** `GET /projects/{id}`: for members of its organization and its own Project keys. */
 export const getProject = api.projects.get.handler(async ({ input, context: { principal, db } }) =>
   toProjectDto(await requireReadableProject(db, principal, input.id)),
 );

@@ -14,12 +14,6 @@ import {
 } from "../src/server/device-approval";
 import { authPathVariants } from "./support/auth-paths";
 
-// The device login (RFC 8628) end to end against a real database: the
-// protocol the CLI speaks (/device/code, /device/token), and the browser
-// approval that the /device page's server action performs. The page's server
-// action is a thin wrapper around decideDeviceRequest, which is what these
-// tests call; Next.js's own origin check is covered by the Playwright spec.
-
 const HOST = "localhost:3000";
 const ORIGIN = `http://${HOST}`;
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
@@ -52,7 +46,6 @@ describe("isSameOriginRequest", () => {
   it("accepts a same-origin POST", () => {
     expect(request({ host: HOST, origin: ORIGIN, "sec-fetch-site": "same-origin" })).toBe(true);
     expect(request({ host: "hive.example", origin: "https://hive.example" })).toBe(true);
-    // Behind Vercel's proxy, the forwarded host is the public one.
     expect(
       request({
         host: "internal:3000",
@@ -107,7 +100,6 @@ describeDb("device authorization", () => {
     return test.saveUser(test.createUser());
   }
 
-  /** What the browser sends with a same-origin POST, signed in as `userId`. */
   async function browserHeaders(userId: string) {
     const headers = await test.getAuthHeaders({ userId });
     headers.set("host", HOST);
@@ -116,7 +108,6 @@ describeDb("device authorization", () => {
     return headers;
   }
 
-  /** POST /device/code as the CLI. */
   async function startDeviceFlow(body: Record<string, unknown> = { client_id: CLI_CLIENT_ID }) {
     const response = await auth.handler(
       new Request(`${ORIGIN}/api/auth/device/code`, {
@@ -133,7 +124,6 @@ describeDb("device authorization", () => {
     return { deviceCode: String(body.device_code), userCode: String(body.user_code) };
   }
 
-  /** POST /device/token as the CLI. */
   async function poll(
     code: string,
     { clientId = CLI_CLIENT_ID, via = auth }: { clientId?: string; via?: typeof auth } = {},
@@ -152,7 +142,6 @@ describeDb("device authorization", () => {
     };
   }
 
-  /** Lets the next poll through the polling interval without waiting for it. */
   async function waitOutInterval(code: string) {
     await testDb.pool.query(
       "update device_code set last_polled_at = now() - interval '1 minute' where device_code = $1",
@@ -211,7 +200,6 @@ describeDb("device authorization", () => {
         body: { error: "authorization_pending" },
       });
       expect(await poll(code)).toMatchObject({ status: 400, body: { error: "slow_down" } });
-      // slow_down does not restart the interval; a poll after it is pending again.
       await waitOutInterval(code);
       expect(await poll(code)).toMatchObject({
         status: 400,
@@ -226,9 +214,6 @@ describeDb("device authorization", () => {
         status: 400,
         body: { error: "invalid_grant" },
       });
-      // The token endpoint runs validateClient before it looks up the code, so
-      // a client ID outside DEVICE_CLIENT_IDS is rejected as the client, not
-      // the grant.
       expect(await poll(code, { clientId: "not-the-cli" })).toMatchObject({
         status: 400,
         body: { error: "invalid_client" },
@@ -276,7 +261,6 @@ describeDb("device authorization", () => {
       );
       expect(await loginSession.json()).toMatchObject({ user: { id: user.id } });
 
-      // The code is consumed: polling again finds nothing.
       await waitOutInterval(code);
       expect(await poll(code)).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
       expect(await row(code)).toBeUndefined();
@@ -305,8 +289,6 @@ describeDb("device authorization", () => {
     });
 
     it("redeems an approved code at most once under concurrent polling on separate connections", async () => {
-      // Two app instances, each with its own pool, as two serverless
-      // instances would be. Every request polls at once.
       const pools = [0, 1].map(() => new pg.Pool({ connectionString: testDb.url, max: 4 }));
       const instances = pools.map((pool) => instance(createDb(pool)));
       try {
@@ -448,8 +430,6 @@ describeDb("device authorization", () => {
     });
 
     it("shows the request in both of one User's views opening a code at once", async () => {
-      // Two tabs (or the CLI's link and a click on the printed one) on two
-      // app instances with their own pools, so the binding writes race.
       const pools = [0, 1].map(() => new pg.Pool({ connectionString: testDb.url, max: 2 }));
       const instances = pools.map((pool) => instance(createDb(pool)));
       try {
@@ -545,7 +525,6 @@ describeDb("device authorization", () => {
         authorization: `Bearer ${token}`,
       });
 
-      // Viewing with only a bearer token does not bind the code.
       expect(await viewDeviceRequest(auth, bearerOnly, userCode)).toEqual({
         kind: "unavailable",
       });
@@ -559,8 +538,6 @@ describeDb("device authorization", () => {
       expect((await row(code))?.status).toBe("pending");
     });
 
-    // better-auth on its own, without the route handler's isClosedAuthPath:
-    // `disabledPaths` and the router must not match any spelling either.
     it.each(DEVICE_DECISION_PATHS_DISABLED.flatMap(authPathVariants))(
       "answers 404 for %s over HTTP, with a bearer token or a cookie login session",
       async (path) => {
@@ -607,9 +584,6 @@ describeDb("device authorization", () => {
       expect(await getSessionWith({ cookie, authorization: "Bearer not-a-real-token" })).toBeNull();
     });
 
-    // Recorded for /api/v1, which removes cookies before resolving a bearer
-    // principal: on better-auth's own routes, a bearer token whose signature
-    // does not verify is ignored, and the request's cookie still counts.
     it("falls back to the cookie for a signed-format bearer token that does not verify", async () => {
       const user = await newUser();
       const cookie = (await test.getAuthHeaders({ userId: user.id })).get("cookie") ?? "";

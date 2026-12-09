@@ -87,20 +87,13 @@ const PROJECT_ID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 const SESSION_ID = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
 const UUID = "6f1d2c3b-4a59-4e8f-9a0b-1c2d3e4f5a6b";
 
-/** The installed CLI reads at most this much of a response (apps/cli/src/client.ts). */
 const CLI_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
-// Worst cases for encoded size. "€" is 3 bytes of UTF-8 per UTF-16 code unit,
-// the most a single-line field can take; `"` doubles when JSON escapes it,
-// the most markdown can grow; a control character, allowed only in touched
-// paths, becomes a 6-byte `\u0001` escape.
 const WIDE = "€";
 const QUOTE = '"';
 const CONTROL = "\u0001";
 
 describe("M1 fixtures", () => {
-  // Released CLIs depend on these bytes (ADR-0009). New behavior gets a new
-  // fixture file; these hashes never change.
   const M1_FIXTURES: Record<string, string> = {
     "cli.error.config-unsupported-version.json":
       "186a57637d6541d29e8aa7ffa1fef3f930dd6fc181276884d0f7d139018f1ee5",
@@ -131,8 +124,6 @@ describe("M1 fixtures", () => {
   });
 });
 
-// Every coordination route's response is pinned by a fixture that its own
-// output schema parses unchanged.
 const RESPONSE_FIXTURES: Record<string, string> = {
   listPlans: "plan-page.json",
   createPlan: "create-plan.json",
@@ -204,7 +195,6 @@ describe("coordination response fixtures", () => {
       expect(typeof event.seq).toBe("string");
       expect(typeof event.writerXid).toBe("string");
     }
-    // Above 2^53, where a JavaScript number would round.
     expect(page.items.some((event) => BigInt(event.writerXid) > 2n ** 53n)).toBe(true);
   });
 });
@@ -528,7 +518,6 @@ describe("Scopes", () => {
   });
 
   it("orders paths by code point, the UTF-8 byte order", () => {
-    // U+FF5E sorts before U+1F600 by code point, after it by UTF-16 code unit.
     const paths = ["b", "\u{1F600}", "a/b", "～", "a"];
     expect([...paths].sort(compareTouchedPaths)).toEqual(["a", "a/b", "b", "～", "\u{1F600}"]);
     expect(compareTouchedPaths("a", "a")).toBe(0);
@@ -583,8 +572,6 @@ describe("claim conflict message", () => {
   });
 });
 
-// Maximal Events: the largest value each field allows, encoded the most
-// expensive way. Keyed by type so a new Event type needs an entry here.
 const MAX_DECIMAL = "18446744073709551615";
 const LONG_TIME = "2026-10-01T12:00:00.000000+05:30";
 const markdown = QUOTE.repeat(MAX_MARKDOWN_BYTES);
@@ -685,8 +672,6 @@ describe("Events", () => {
     expect(jsonBytes(event)).toBeLessThanOrEqual(MAX_EVENT_BYTES);
   });
 
-  // The writers' vocabulary and the readable union are both strict: the
-  // tolerance for newer Events lives in the server's projection, not here.
   it.each([
     ["known", knownEventSchema],
     ["readable", eventSchema],
@@ -737,14 +722,12 @@ describe("Events", () => {
       true,
     );
     expect(one({ number: 1, change: "renamed", statusFrom: null, statusTo: null })).toBe(false);
-    // Every listed kind has a variant.
     for (const change of ADR_SYNC_CHANGE_KINDS) {
       const statusFrom = change === "added" || change === "restored" ? null : "accepted";
       const statusTo = change === "removed" ? null : "accepted";
       expect(one({ number: 1, change, statusFrom, statusTo })).toBe(true);
     }
     expect(one({ number: 1, change: "added", statusFrom: null, statusTo: "draft" })).toBe(false);
-    // No titles or content in a sync Event.
     expect(
       one({ number: 1, change: "added", statusFrom: null, statusTo: "accepted", title: "x" }),
     ).toBe(false);
@@ -832,8 +815,6 @@ describe("Events", () => {
   });
 });
 
-// The CLI rejects a response over 4 MiB, so the largest valid page or status
-// must fit with room to spare.
 describe("response sizes", () => {
   const plan: PlanSummary = {
     ...((fixture("plan-page.json") as { items: PlanSummary[] }).items[0] as PlanSummary),

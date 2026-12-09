@@ -1,6 +1,3 @@
-// Bundling check for @orpc/client 1.x inside a compiled binary: one RPCLink call
-// with a bearer header. Not the real API client (cli-core builds that from
-// packages/contract); this only proves the library compiles and runs under Bun.
 import { type Client, createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 

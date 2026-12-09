@@ -4,12 +4,6 @@ import pg from "pg";
 import { E2E_BASE_URL, E2E_SERVES_BUILD, e2eDatabaseUrl } from "./e2e-env";
 import { signedInPage, testUsers } from "./support";
 
-// The dev tracker page (docs/tracker.md). Under `next dev` a signed-in User
-// works the Backlog (Up next, copying a prompt completes its step) and the
-// Changelog, and the selected tab lives in `?tab=`. Under `next start`
-// (E2E_SERVER=start) the page is a 404, with that HTTP status, even when
-// signed in.
-
 let pool: pg.Pool;
 let users: TestHelpers;
 
@@ -39,7 +33,6 @@ test("under next dev, a signed-in User works the Backlog and the Changelog", asy
   const upNext = backlog.getByRole("region", { name: "Up next" });
   await expect(upNext).toContainText("No unfinished step in an open issue.");
 
-  // A phase, then an issue in it, which gets the two default steps.
   await backlog.getByRole("button", { name: "Add phase" }).click();
   await expect(backlog.getByLabel("Phase title")).toBeFocused();
   await backlog.getByLabel("Phase title").fill("M4: ADRs");
@@ -63,7 +56,6 @@ test("under next dev, a signed-in User works the Backlog and the Changelog", asy
   await expect(plan).not.toBeChecked();
   await expect(issue.getByRole("checkbox", { name: "Step 2 · Implement + PR" })).not.toBeChecked();
 
-  // Up next is step 1; copying its prompt completes it, and Up next moves on.
   await expect(upNext).toContainText("#4242 Write the ADR index");
   await expect(upNext).toContainText("Step 1 · Plan");
   await upNext.getByRole("button", { name: "Copy prompt for Step 1 · Plan" }).click();
@@ -77,8 +69,6 @@ test("under next dev, a signed-in User works the Backlog and the Changelog", asy
   await expect(plan).toBeChecked();
   await expect(issue).toContainText("1 of 2 steps complete");
 
-  // With completed issues hidden, completing the last step hides the issue
-  // and its checkbox; focus moves to Up next rather than to <body>.
   await backlog.getByLabel("Hide completed issues").check();
   await issue.getByRole("checkbox", { name: "Step 2 · Implement + PR" }).check();
   await expect(status).toHaveText("Marked Step 2 · Implement + PR complete.");
@@ -86,7 +76,6 @@ test("under next dev, a signed-in User works the Backlog and the Changelog", asy
   await expect(upNext.getByRole("heading", { name: "Up next" })).toBeFocused();
   await expect(upNext).toContainText("No unfinished step in an open issue.");
 
-  // The tabs by keyboard: ArrowRight from Backlog selects Changelog.
   await backlogTab.focus();
   await page.keyboard.press("ArrowRight");
   const changelogTab = page.getByRole("tab", { name: "Changelog" });
@@ -117,7 +106,6 @@ test("under next dev, a signed-in User works the Backlog and the Changelog", asy
   );
   await expect(entry.getByRole("link", { name: "PR #17" })).toBeVisible();
 
-  // A reload keeps the tab from the URL.
   await page.reload();
   await expect(page.getByRole("tab", { name: "Changelog" })).toHaveAttribute(
     "aria-selected",

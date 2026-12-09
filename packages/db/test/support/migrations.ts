@@ -15,10 +15,6 @@ export const journal = JSON.parse(
   readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8"),
 ) as { entries: JournalEntry[] };
 
-/**
- * A copy of the migrations folder whose journal lists only `tags`, so Drizzle
- * applies just those. Remove it with `rmSync(folder, { recursive: true })`.
- */
 export function migrationsFolderWith(tags: string[]): string {
   const folder = mkdtempSync(path.join(tmpdir(), "hivemind-migrations-"));
   cpSync(migrationsFolder, folder, { recursive: true });
@@ -31,7 +27,6 @@ export function migrationsFolderWith(tags: string[]): string {
   return folder;
 }
 
-/** Applies the migrations in `folder` to the database at `url`, without the migrator's lock. */
 export async function migrateFrom(url: string, folder: string): Promise<void> {
   const client = new pg.Client({ connectionString: url });
   await client.connect();

@@ -88,35 +88,10 @@ import { likePattern } from "./like-pattern";
 import type { Attribution, SessionLabel, TaskRef } from "./queries";
 import { runDashboardSnapshot } from "./snapshot";
 
-// The signed-in home page's read (./home-types.ts). Like the Project pages
-// (./queries.ts, docs/dashboard.md):
-//
-// - Everything is read in one snapshot (`runDashboardSnapshot`), and
-//   liveness, usable claims and overlaps are M2's (`sessionState`,
-//   `effectiveSessionStatusSql`, `liveSessionCondition`, `isClaimUsable`,
-//   `summarizeProjectOverlaps`), judged at the snapshot's database `now`.
-// - The readable Projects are those of the Organizations the User is a
-//   current Member of, read from `member` inside the snapshot. Every other
-//   read is limited to them (or to the selected one), so another
-//   Organization's data is never read.
-// - Lists are set-based across the Projects in scope and bounded; only the
-//   overlap summary runs per Project, because M2 computes it per Project.
-// - The filter text `q` is a case-insensitive substring, matched in SQL with
-//   its LIKE wildcards escaped, except for Events, whose text exists only
-//   once they are described (a bounded window is filtered in memory).
-
-/**
- * How recently a claim must have lapsed to show as "Claim lapsed": an
- * expired lease or a holder that stopped being live, not yet reconciled, or
- * a time-driven `task.released` (`lease_expired`, `session_stale`,
- * `session_abandoned`) of a Task that is still unclaimed and not done.
- */
 export const LAPSED_CLAIM_WINDOW_SECONDS = 60 * 60;
 
-/** The newest Events in scope that the activity list filters; it shows at most `HOME_EVENT_LIMIT`. */
 export const HOME_EVENT_WINDOW = 200;
 
-/** Live Sessions and overlap pairs compared per Project, the bounds of M2's status read. */
 const OVERLAP_SESSION_LIMIT = MAX_PAGE_LIMIT;
 const OVERLAP_ITEM_LIMIT = MAX_PAGE_LIMIT;
 
@@ -133,14 +108,6 @@ interface ScopeProject {
 
 type Context = FeedSnapshotContext;
 
-/**
- * `/`: the signed-in home page's data, read in one snapshot across every
- * Project the User can read, or within the selected one. A selected Project
- * the User cannot read is treated as none (`params.projectId` comes back
- * null). The list views (`plans`, `sessions`) skip Events, attention,
- * analytics and decisions, which return empty; their `counts.blockedTasks`
- * and `counts.tasksDone` are then 0.
- */
 export async function loadHomeDashboard(
   db: Db,
   viewer: { id: string; name: string },
@@ -168,8 +135,6 @@ async function readHomeDashboard(
   const rowLimit = isHome ? HOME_TABLE_ROWS : LIST_TABLE_ROWS;
   const pattern = params.q === "" ? null : likePattern(params.q);
 
-  // Effectively live (active or idle) and buzzing (active) Sessions per
-  // readable Project, for the rail and to find Projects that can overlap.
   const liveness = await readLiveness(context, readable);
   const toHomeProject = (item: ScopeProject): HomeProject => ({
     ...item,
@@ -221,7 +186,6 @@ async function readHomeDashboard(
     };
   }
 
-  // --- Overlaps (M2's summary, per Project with at least two live Sessions)
   const overlapProjects = scope
     .filter((item) => (liveness.get(item.id)?.live ?? 0) >= 2)
     .slice(0, HOME_PROJECT_LIMIT);
@@ -241,7 +205,6 @@ async function readHomeDashboard(
   );
   const shownOverlaps = overlapItems.slice(0, HOME_OVERLAP_LIMIT);
 
-  // --- Sessions and Plans tables
   const sessions = await readSessionsSection(context, {
     scopeIds,
     pattern,
@@ -256,7 +219,6 @@ async function readHomeDashboard(
     limit: rowLimit,
   });
 
-  // --- Home-only sections
   let attention: AttentionRead = { items: [], total: 0, blockedTotal: 0, holderIds: [] };
   let eventRows: EventCandidate[] = [];
   let analytics = emptyAnalytics(applied.range);
@@ -282,7 +244,6 @@ async function readHomeDashboard(
     });
   }
 
-  // --- Records other records name: Sessions as labels, Plan keys, Tasks
   const labelRows = await readSessionRows(tx, scopeIds, [
     ...shownOverlaps.flatMap(({ item }) => [item.sessionId, item.otherSessionId]),
     ...attention.holderIds,
@@ -297,7 +258,6 @@ async function readHomeDashboard(
     ...eventRows.map(({ row }) => row.planId),
   ]);
 
-  // --- Names, once for every Attribution on the page
   const names = await loadHomeNames(tx, {
     userIds: [
       ...sessions.rows.map((row) => row.userId),
@@ -438,9 +398,6 @@ async function readHomeDashboard(
   };
 }
 
-// --- Projects -----------------------------------------------------------------
-
-/** The Projects of every Organization `userId` is a current Member of, by name. */
 async function readableProjects(tx: Transaction, userId: string): Promise<ScopeProject[]> {
   return tx
     .select({
@@ -487,13 +444,10 @@ async function readLiveness(
   return new Map(rows.map((row) => [row.projectId, { live: row.live, buzzing: row.buzzing }]));
 }
 
-// --- Filter text ----------------------------------------------------------------
-
 function planKeyLike(pattern: string): SQL {
   return sql`('PLAN-' || ${plan.number}) ilike ${pattern}`;
 }
 
-/** `column` names a Project in scope whose name matches. */
 function projectNameLike(
   tx: Transaction,
   column: AnyColumn,
@@ -509,7 +463,6 @@ function projectNameLike(
   );
 }
 
-/** The User named by `userId` matches. */
 function userNameLike(tx: Transaction, userId: AnyColumn, pattern: string): SQL {
   return exists(
     tx
@@ -519,7 +472,6 @@ function userNameLike(tx: Transaction, userId: AnyColumn, pattern: string): SQL 
   );
 }
 
-/** The Project key `keyId`, through its binding to `projectId`, has a matching name. */
 function keyNameLike(
   tx: Transaction,
   projectId: AnyColumn,
@@ -541,15 +493,12 @@ function keyNameLike(
   );
 }
 
-// --- Sessions -------------------------------------------------------------------
-
 function homeSessionState(status: SessionStatus): HomeSessionState {
   if (status === "active") return "buzzing";
   if (status === "ended" || status === "abandoned") return "ended";
   return "resting";
 }
 
-/** The requested tab, or `active` when it is `overlap` and no Session overlaps. */
 function tabOrActive(tab: SessionTab, overlapping: number): SessionTab {
   return tab === "overlap" && overlapping === 0 ? "active" : tab;
 }
@@ -563,11 +512,9 @@ function sessionKey(row: AgentSession): { projectId: string; keyId: string } | n
 function sessionOwner(row: AgentSession, names: HomeNames): Attribution {
   if (row.ownerKind === "key" && row.keyId) return names.key(row.projectId, row.keyId);
   if (row.userId) return names.user(row.userId);
-  // agent_session's owner check constraint rules this out.
   throw new Error(`Session ${row.id} has no owner.`);
 }
 
-/** Sessions matching `pattern` on intent, agent, owner, machine, branch, Plan key or Project name. */
 function sessionMatches(tx: Transaction, scopeIds: string[], pattern: string): SQL {
   return or(
     ilike(agentSession.intent, pattern),
@@ -638,12 +585,6 @@ async function readSessionsSection(
   };
   const tab = tabOrActive(input.tab, counts.overlap);
 
-  // Rows: live (not effectively ended) first, by last heartbeat; then ended,
-  // by end time. Each part is its own query ordered by a stored column, not
-  // by the effective status, so the order can come from an index (live and
-  // unrecorded-abandoned Sessions by `last_heartbeat_at`) or a top-N sort of
-  // the Projects' terminal Sessions (by `ended_at`). The effective status
-  // rule is `effectiveSessionStatusSql`'s, written as plain conditions.
   const condition = and(where, tab === "overlap" ? overlapping : undefined);
   const abandonedBefore = new Date(now.getTime() - SESSION_ABANDONED_AFTER_MS);
   const live =
@@ -669,12 +610,6 @@ async function readSessionsSection(
   return { counts, buzzing: row?.buzzing ?? 0, tab, rows: [...live, ...endedRows] };
 }
 
-/**
- * Effectively ended Sessions matching `condition`, newest end first: those
- * stored as ended or abandoned (by `ended_at`, which the status check
- * requires for them) merged with those whose heartbeat crossed the abandoned
- * threshold before the sweep recorded it (by `last_heartbeat_at`).
- */
 async function readEndedSessions(
   tx: Transaction,
   input: { condition: SQL | undefined; abandonedBefore: Date; limit: number },
@@ -703,7 +638,6 @@ async function readEndedSessions(
     .slice(0, input.limit);
 }
 
-/** Sessions of the Projects in scope by id. */
 async function readSessionRows(
   tx: Transaction,
   scopeIds: string[],
@@ -718,8 +652,6 @@ async function readSessionRows(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-// --- Plans ----------------------------------------------------------------------
-
 function planCreator(row: PlanRow, names: HomeNames): Attribution {
   if (row.createdByKind === "project_key" && row.createdByKeyId) {
     return names.key(row.projectId, row.createdByKeyId);
@@ -728,7 +660,6 @@ function planCreator(row: PlanRow, names: HomeNames): Attribution {
   return { kind: "system" };
 }
 
-/** Plans matching `pattern` on key, title, Project name, creator name or status. */
 function planMatches(tx: Transaction, scopeIds: string[], pattern: string): SQL {
   return or(
     planKeyLike(pattern),
@@ -799,7 +730,6 @@ async function readPlansSection(
   return { counts, openTasks: open?.count ?? 0, rows, progress };
 }
 
-/** PLAN-N numbers of Plans in scope, by id. */
 async function readPlanNumbers(
   tx: Transaction,
   scopeIds: string[],
@@ -814,7 +744,6 @@ async function readPlanNumbers(
   return new Map(rows.map((row) => [row.id, row.number]));
 }
 
-/** Tasks of the Projects in scope by id, with their Plan's key. */
 async function readTaskRefs(
   tx: Transaction,
   scopeIds: string[],
@@ -835,35 +764,23 @@ async function readTaskRefs(
   );
 }
 
-// --- Needs attention ------------------------------------------------------------
-
-/** An attention item before its holder's label (and so its owner's name) is known. */
 interface PendingAttention {
   build(label: (sessionId: string | null) => SessionLabel | null): AttentionItem;
 }
 
 interface AttentionRead {
-  /** At most `HOME_ATTENTION_LIMIT`, most urgent first. */
   items: PendingAttention[];
   total: number;
-  /** Blocked Tasks matching the filter, for the summary cell. */
   blockedTotal: number;
   holderIds: (string | null)[];
 }
 
 const totalOver = sql<number>`(count(*) over ())::int`;
 
-/**
- * Advisory items, most urgent kind first (lease ending, claim lapsed,
- * blocked Task, unclaimed Plan, paused Plan). Within a kind: leases ending
- * soonest first, everything else most recent first. Each kind is one
- * bounded query that also counts all its matches.
- */
 async function readAttention(
   context: Context,
   input: {
     scopeIds: string[];
-    /** The filter; an item matches on its subject or on its kind's label. */
     q: string;
     projectName: (id: string) => string;
   },
@@ -871,8 +788,6 @@ async function readAttention(
   const { tx, now } = context;
   const { scopeIds, q, projectName } = input;
   const pattern = q === "" ? null : likePattern(q);
-  // Every item of a kind whose label contains the filter matches, as the
-  // design's filter does (it searches the label with the item's fields).
   const labelMatches = (kind: AttentionKind) =>
     ATTENTION_LABELS[kind].toLowerCase().includes(q.toLowerCase());
   const limit = HOME_ATTENTION_LIMIT;
@@ -902,7 +817,6 @@ async function readAttention(
         );
   const openPlan = notInArray(plan.status, [...TERMINAL_PLAN_STATUSES]);
 
-  // Usable claims whose lease ends within LEASE_ENDING_SECONDS.
   const leaseEndingRows = await tx
     .select({
       task,
@@ -933,8 +847,6 @@ async function readAttention(
     ),
   );
 
-  // Claims that stopped being usable (expired lease, or a holder no longer
-  // live) and that nothing has reconciled yet.
   const expiredRows = await tx
     .select({
       task,
@@ -961,11 +873,8 @@ async function readAttention(
     (row) => !isClaimUsable(row.task, row.holder, now) && row.task.leaseExpiresAt !== null,
   );
 
-  // Tasks whose latest claim change in the window is a time-driven release,
-  // and that are still unclaimed and not done.
   const latest = tx
     .selectDistinctOn([event.taskId], {
-      // The joined Task's id, equal to `event.task_id` but never null.
       taskId: task.id,
       planId: task.planId,
       sessionId: event.sessionId,
@@ -1038,11 +947,6 @@ async function readAttention(
       .from(task)
       .where(and(eq(task.planId, plan.id), ne(task.status, "done"))),
   );
-  // When the Plan was last worked on: the latest of its last update, its
-  // last claim, release or finished Task, and the last moment any of its Tasks still held a
-  // usable claim (a lapsed claim nothing has released yet stopped being
-  // usable when its lease expired or its holder stopped being live). So a
-  // long-held claim that just lapsed does not also make the Plan unclaimed.
   const idleSince = sql`greatest(
     ${plan.updatedAt},
     (select max(${event.effectiveAt}) from ${event}
@@ -1058,9 +962,6 @@ async function readAttention(
   const unclaimedRows = await tx
     .select({
       plan,
-      // Wrapped, so its columns keep their table qualifiers: Drizzle drops
-      // them only from the top level of a single-table select list, which
-      // would break the correlated subqueries.
       idleSince: sql<Date>`${idleSince}`.mapWith(plan.updatedAt),
       total: totalOver,
     })
@@ -1070,8 +971,6 @@ async function readAttention(
         inArray(plan.projectId, scopeIds),
         eq(plan.status, "active"),
         hasOpenTask,
-        // No Task of the Plan has a usable claim: an unexpired lease held by
-        // an effectively live Session.
         not(
           exists(
             tx
@@ -1108,7 +1007,6 @@ async function readAttention(
     .orderBy(sql`${plan.pausedAt} desc nulls last`, desc(plan.id))
     .limit(limit);
 
-  // Open Task counts (M2's progress) of the Plans shown.
   const shownPlanIds = [...unclaimedRows, ...pausedRows].map((row) => row.plan.id);
   const progress = await progressOf(tx, shownPlanIds);
   const openTasks = (planId: string) => {
@@ -1208,11 +1106,6 @@ async function readAttention(
   };
 }
 
-/**
- * When an unreconciled claim stopped being usable: its lease's expiry, or
- * earlier, when its holder stopped being live (ended, or its heartbeat
- * crossed the stale threshold).
- */
 function lapsedAt(leaseExpiresAt: Date, holder: AgentSession, now: Date): Date {
   if (leaseExpiresAt.getTime() <= now.getTime()) return leaseExpiresAt;
   const notLiveSince =
@@ -1224,8 +1117,6 @@ function mergeLapsed<T extends { at: Date }>(a: T[], b: T[]): T[] {
   return [...a, ...b].sort((x, y) => y.at.getTime() - x.at.getTime());
 }
 
-// --- Events ---------------------------------------------------------------------
-
 interface EventCandidate {
   row: EventRow;
   projected: ReturnType<typeof projectEvent>;
@@ -1233,17 +1124,6 @@ interface EventCandidate {
   actorAgent: string | null;
 }
 
-/**
- * The newest Events in scope matching `q` on their described text, type,
- * actor agent or Project name: the newest `HOME_EVENT_WINDOW` are read and
- * filtered here, because their text exists only once described. Without a
- * filter, only the `HOME_EVENT_LIMIT` shown are read.
- *
- * The newest are found per Project, each through `event_project_id_seq_idx`
- * (at most `limit` index entries per Project), and merged by `seq`. A single
- * `project_id in (…) order by seq desc` could instead walk the global
- * `event_seq_unique` index through every tenant's newer Events.
- */
 async function readEvents(
   tx: Transaction,
   input: { scopeIds: string[]; q: string; projectName: (id: string) => string },
@@ -1283,8 +1163,6 @@ async function readEvents(
   const needle = input.q.toLowerCase();
   const shown: EventCandidate[] = [];
   for (const row of rows) {
-    // Through the shared projection, so an Event this build cannot read
-    // shows as unavailable and its stored payload never reaches the page.
     const projected = projectEvent(row);
     const text = describeEvent(projected.type, projected.payload);
     const actorAgent = row.actorSessionId ? (agentOf.get(row.actorSessionId) ?? null) : null;
@@ -1309,8 +1187,6 @@ function eventActor(row: EventRow, names: HomeNames): Attribution {
   return { kind: "system" };
 }
 
-// --- Empty values ---------------------------------------------------------------
-
 function unique(values: Iterable<string | null>): string[] {
   return [...new Set([...values].filter((value): value is string => value !== null))];
 }
@@ -1319,7 +1195,6 @@ function emptyProgress() {
   return { total: 0, todo: 0, inProgress: 0, blocked: 0, done: 0 };
 }
 
-/** Analytics with nothing in them, for the list views and a User with no Projects. */
 function emptyAnalytics(range: HomeRange): HomeAnalytics {
   const none = { value: 0, previous: 0 };
   return {

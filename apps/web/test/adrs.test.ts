@@ -9,6 +9,7 @@ import {
   adrPageSchema,
   eventPageSchema,
   getAdrOutputSchema,
+  MAX_ADR_CONTENT_BATCH_FILES,
   MAX_ADR_FILE_BYTES,
   MAX_ADR_FLOOR_ADVANCE,
   MAX_ADR_NUMBER,
@@ -57,12 +58,6 @@ import {
   type SignedInUser,
 } from "./support/api";
 
-// The ADR routes of #19 (ADR-0017): the authorization matrix, nested
-// isolation, the route-scoped body limits, server-side parsing of uploads,
-// ADR sync's compare-and-set and refusals, replay, sync notices, and which
-// routes write Events. Every success body is parsed with the contract's
-// output schema.
-
 const ADR_DIRECTORY = new URL("../../../docs/adr/", import.meta.url);
 
 const uuid = () => crypto.randomUUID();
@@ -77,7 +72,6 @@ describe("the ADR limits of the contract and @hivemind/db", () => {
     expect(MAX_ADR_TITLE_LENGTH).toBe(DB_MAX_ADR_TITLE_LENGTH);
     expect(MAX_ADR_FILE_BYTES).toBe(DB_MAX_ADR_CONTENT_BYTES);
     expect(MAX_ADR_SUPERSEDES).toBe(DB_MAX_ADR_SUPERSEDES);
-    // The contract may be stricter than the database, never looser.
     expect(MAX_ADR_SYNC_ENTRIES).toBeLessThanOrEqual(DB_MAX_ADR_SYNC_ENTRIES);
     expect(MAX_ADR_PATH_LENGTH).toBeLessThanOrEqual(DB_MAX_ADR_PATH_LENGTH);
   });
@@ -89,7 +83,6 @@ describe("the ADR limits of the contract and @hivemind/db", () => {
     const long = truncated("y".repeat(MAX_ADR_PROBLEM_MESSAGE_LENGTH + 1));
     expect(long).toHaveLength(MAX_ADR_PROBLEM_MESSAGE_LENGTH);
     expect(long.endsWith("…")).toBe(true);
-    // An emoji is two code units; the cut falls between them.
     const emoji = truncated(`${"z".repeat(MAX_ADR_PROBLEM_MESSAGE_LENGTH - 2)}😀😀`);
     expect(emoji.isWellFormed()).toBe(true);
     expect(emoji.length).toBeLessThanOrEqual(MAX_ADR_PROBLEM_MESSAGE_LENGTH);
@@ -109,7 +102,6 @@ interface FileOptions {
   date?: string;
 }
 
-/** The text of a valid ADR: ADR-0001's template, with any frontmatter changes. */
 function adrText(title: string, options: FileOptions = {}): string {
   const rendered = renderAdrTemplate({ title, date: options.date ?? "2026-10-05" });
   if (!rendered.ok) throw new Error(JSON.stringify(rendered.errors));
@@ -131,7 +123,6 @@ async function adrFile(number: number, title: string, options: FileOptions = {})
   return withHash(adrFileName(number, slug), adrText(title, options));
 }
 
-/** This repository's ADR files. */
 async function repositoryAdrs(): Promise<AdrFile[]> {
   const names = (await readdir(ADR_DIRECTORY)).filter((name) => name.endsWith(".md")).sort();
   return Promise.all(
@@ -139,7 +130,6 @@ async function repositoryAdrs(): Promise<AdrFile[]> {
   );
 }
 
-/** A JSON body padded with trailing spaces to exactly `size` bytes. */
 function padded(body: unknown, size: number): string {
   const json = JSON.stringify(body);
   const length = new TextEncoder().encode(json).byteLength;
@@ -177,7 +167,6 @@ describeDb("/api/v1 ADRs", () => {
     return api.request(path, { ...options, token });
   }
 
-  /** The body of a 200, parsed with the contract's output schema; throws on any other status. */
   async function ok<T>(response: Response, schema: { parse(value: unknown): T }): Promise<T> {
     if (response.status !== 200) {
       throw new Error(`Expected 200, got ${response.status}: ${await response.text()}`);
@@ -207,7 +196,6 @@ describeDb("/api/v1 ADRs", () => {
     });
   }
 
-  /** Uploads `files` as the owner and expects every one to be valid. */
   async function uploaded(projectId: string, files: AdrFile[]) {
     const result = await ok(
       await upload(owner.token, projectId, files),
@@ -219,6 +207,29 @@ describeDb("/api/v1 ADRs", () => {
     return result;
   }
 
+  function uploadBatches(files: AdrFile[]): AdrFile[][] {
+    const envelope = Buffer.byteLength('{"files":[]}');
+    const batches: AdrFile[][] = [];
+    let current: AdrFile[] = [];
+    let size = envelope;
+    for (const file of files) {
+      const bytes =
+        Buffer.byteLength(JSON.stringify({ sha256: file.sha256, content: file.content })) + 1;
+      if (
+        current.length >= MAX_ADR_CONTENT_BATCH_FILES ||
+        size + bytes > MAX_ADR_UPLOAD_BODY_BYTES
+      ) {
+        batches.push(current);
+        current = [];
+        size = envelope;
+      }
+      current.push(file);
+      size += bytes;
+    }
+    if (current.length > 0) batches.push(current);
+    return batches;
+  }
+
   async function list(projectId: string, query = "") {
     return ok(await call(owner.token, `/projects/${projectId}/adrs${query}`), adrPageSchema);
   }
@@ -227,14 +238,12 @@ describeDb("/api/v1 ADRs", () => {
     return ok(await call(owner.token, `/projects/${projectId}/adrs/${number}`), getAdrOutputSchema);
   }
 
-  /** The commit the copy is at, as `adr sync` reads it: `lastSync` of the first page. */
   async function currentBase(projectId: string): Promise<string | null> {
     return (await list(projectId, "?limit=1")).lastSync?.commitSha ?? null;
   }
 
   interface SyncOptions {
     commitSha?: string;
-    /** Defaults to the current base, read just before the request. */
     baseCommitSha?: string | null;
     directory?: string;
     forced?: boolean;
@@ -261,7 +270,6 @@ describeDb("/api/v1 ADRs", () => {
     });
   }
 
-  /** Uploads `files` and syncs exactly them as the owner. */
   async function synced(projectId: string, files: AdrFile[], options: SyncOptions = {}) {
     if (files.length > 0) await uploaded(projectId, files);
     return ok(await syncRequest(owner.token, projectId, files, options), syncAdrsOutputSchema);
@@ -295,8 +303,6 @@ describeDb("/api/v1 ADRs", () => {
   describe("the authorization matrix", () => {
     type Route = Omit<RequestOptions, "token"> & { path: string };
 
-    // One valid request per operation. Each is built just before it is sent:
-    // a sync needs the base as it is then, and an upload a file of its own.
     async function routes(projectId: string): Promise<Record<string, () => Promise<Route>>> {
       const { adr } = await reserved(owner.token, projectId);
       const base = `/projects/${projectId}/adrs`;
@@ -480,7 +486,6 @@ describeDb("/api/v1 ADRs", () => {
 
   describe("route-scoped body limits", () => {
     function streamed(path: string, body: string): Promise<Response> {
-      // No content-length: the server counts bytes as they arrive.
       const encoded = new TextEncoder().encode(body);
       return api.handle(
         new Request(`${ORIGIN}/api/v1${path}`, {
@@ -569,7 +574,6 @@ describeDb("/api/v1 ADRs", () => {
         body: padded(await syncBody(), MAX_ADR_UPLOAD_BODY_BYTES),
       });
       expect((await ok(syncAtLimit, syncAdrsOutputSchema)).added).toBe(1);
-      // A streamed body of exactly the limit is read to the end.
       const streamedAtLimit = await streamed(
         sync,
         padded(await syncBody(), MAX_ADR_UPLOAD_BODY_BYTES),
@@ -615,14 +619,11 @@ describeDb("/api/v1 ADRs", () => {
     it("ignores what the client claims and parses the content itself", async () => {
       const projectId = await api.createProject(owner);
       const file = await adrFile(1, "Claimed accepted");
-      // (a) Fields other than sha256 and content are refused.
       const extra = await call(owner.token, `/projects/${projectId}/adrs/contents`, {
         body: { files: [{ sha256: file.sha256, content: file.content, status: "accepted" }] },
       });
       await expectError(extra, 400, "BAD_REQUEST");
 
-      // (b) A hash that is not the content's, even another file's real hash,
-      // stores nothing under it.
       const other = await adrFile(2, "The real owner of the hash");
       const poisoned = await ok(
         await upload(owner.token, projectId, [{ sha256: other.sha256, content: file.content }]),
@@ -649,7 +650,6 @@ describeDb("/api/v1 ADRs", () => {
       const refused = await syncRequest(owner.token, projectId, [other]);
       await expectError(refused, 400, "BAD_REQUEST");
 
-      // (c) The status comes from the content.
       await synced(projectId, [file]);
       const { adr } = await getAdr(projectId, 1);
       expect(adr).toMatchObject({
@@ -680,7 +680,6 @@ describeDb("/api/v1 ADRs", () => {
         "ADR_FRONTMATTER_UNKNOWN_KEY",
       ]);
       expect(result.files[2]?.errors.map((error) => error.code)).toEqual(["ADR_CONTROL_CHARACTER"]);
-      // The template has every section, so a valid file here has no warnings.
       expect(result.files[0]?.warnings).toEqual([]);
 
       const message = await expectError(
@@ -691,7 +690,6 @@ describeDb("/api/v1 ADRs", () => {
       expect(message).toMatch(/^ADR sync refused: docs\/adr\/0002-unknown-key\.md: /);
       expect(message).not.toContain("0001-valid.md");
 
-      // A second upload of stored content is valid but not created.
       const again = await ok(
         await upload(owner.token, projectId, [valid]),
         uploadAdrContentsOutputSchema,
@@ -699,8 +697,6 @@ describeDb("/api/v1 ADRs", () => {
       expect(again.files[0]).toMatchObject({ valid: true, created: false });
     });
 
-    // Every file the parser accepts must be one @hivemind/db stores: a file it
-    // refuses after parsing would fail the whole upload with a 500.
     it("refuses a title of only Unicode whitespace per file, storing the rest", async () => {
       const projectId = await api.createProject(owner);
       const valid = await adrFile(1, "Valid");
@@ -776,7 +772,6 @@ describeDb("/api/v1 ADRs", () => {
       expect(message).toBe(
         `The ADR copy is at commit ${c1}, not no commit (never synced). Another ADR sync finished first.`,
       );
-      // `forced` does not skip the comparison.
       await expectError(
         await syncRequest(owner.token, projectId, [first, second], {
           baseCommitSha: randomSha(),
@@ -882,7 +877,6 @@ describeDb("/api/v1 ADRs", () => {
         "CONFLICT",
       );
       expect(tooHigh).toContain("hivemind adr sync");
-      // The largest allowed floor works.
       expect(
         (await reserved(owner.token, projectId, { floor: MAX_ADR_FLOOR_ADVANCE })).adr.number,
       ).toBe(MAX_ADR_FLOOR_ADVANCE + 1);
@@ -923,8 +917,6 @@ describeDb("/api/v1 ADRs", () => {
           reservation: { gitBranch: "feat/x", reservedBy: { kind: "user", userId: owner.id } },
         },
       });
-      // A changed floor is not part of the replay check, and a replay does
-      // not apply it: the next reservation below still gets 2.
       const again = await reserved(owner.token, projectId, { ...body, floor: 5 });
       expect(again).toMatchObject({ created: false, adr: { id: first.adr.id, number: 1 } });
       expect(await eventsOf(projectId)).toHaveLength(1);
@@ -935,10 +927,8 @@ describeDb("/api/v1 ADRs", () => {
         "CONFLICT",
       );
       await expectError(await reserve(member.token, projectId, body), 409, "CONFLICT");
-      // The ID is taken in another Project.
       await expectError(await reserve(owner.token, projectB, body), 404, "NOT_FOUND");
 
-      // Once synced, a replay returns the published ADR.
       await synced(projectId, [await adrFile(1, "Replay me")]);
       const published = await reserved(owner.token, projectId, body);
       expect(published).toMatchObject({
@@ -956,7 +946,6 @@ describeDb("/api/v1 ADRs", () => {
       const commitSha = randomSha();
       const first = await synced(projectId, [file], { commitSha, baseCommitSha: null });
       const events = await eventsOf(projectId);
-      // A retry of a lost answer sends the same base, which is now stale.
       const retry = await ok(
         await syncRequest(owner.token, projectId, [file], { commitSha, baseCommitSha: null }),
         syncAdrsOutputSchema,
@@ -993,7 +982,6 @@ describeDb("/api/v1 ADRs", () => {
         updated: 0,
         removed: 0,
         unchanged: 0,
-        // The first sync reports no unreserved numbers.
         warnings: { items: [], complete: true },
       });
       expect(first.changes).toEqual([
@@ -1098,7 +1086,6 @@ describeDb("/api/v1 ADRs", () => {
         await adrFile(1, "Cache ADR pages"),
         await adrFile(2, "Same title", { slug: "other-slug" }),
       ]);
-      // The first sync drops only the unreserved-number notices.
       expect(result.warnings).toEqual({
         complete: true,
         items: [
@@ -1189,7 +1176,6 @@ describeDb("/api/v1 ADRs", () => {
       ]);
       expect((await list(projectId, "?state=reserved&status=accepted")).items).toEqual([]);
 
-      // A cursor belongs to the list (filters included) that returned it.
       const filtered = await list(projectId, "?status=accepted&limit=1");
       if (!filtered.nextCursor) throw new Error("Expected a second page.");
       const foreign = await call(
@@ -1290,13 +1276,11 @@ describeDb("/api/v1 ADRs", () => {
       expect(await added(() => synced(projectId, [file], { commitSha, baseCommitSha: null }))).toBe(
         0,
       );
-      // A sync that changes nothing still records that it ran.
       expect(await added(() => synced(projectId, [file]))).toBe(1);
 
       const page = eventPageSchema.parse(
         await (await call(owner.token, `/projects/${projectId}/events`)).json(),
       );
-      // Newest first.
       expect(page.items.map((item) => item.type)).toEqual([
         "adr.synced",
         "adr.synced",
@@ -1321,19 +1305,21 @@ describeDb("/api/v1 ADRs", () => {
         changes: [{ number: 1, change: "added", statusFrom: null, statusTo: "proposed" }],
         truncated: false,
       });
-      // Content is never in an Event.
       expect(JSON.stringify(page)).not.toContain("## Context");
     });
   });
 
   describe("this repository's ADRs", () => {
-    it("all parse, upload in one batch and sync", async () => {
+    it("all parse, upload in batches under the body limit and sync", async () => {
       const projectId = await api.createProject(owner);
       const files = await repositoryAdrs();
       expect(files.length).toBeGreaterThanOrEqual(17);
-      const result = await synced(projectId, files, { commitSha: randomSha() });
+      for (const batch of uploadBatches(files)) await uploaded(projectId, batch);
+      const result = await ok(
+        await syncRequest(owner.token, projectId, files, { commitSha: randomSha() }),
+        syncAdrsOutputSchema,
+      );
       expect(result.added).toBe(files.length);
-      // Content warnings come back from the upload; the set has no relational problems.
       expect(result.warnings).toEqual({ items: [], complete: true });
 
       const items = [];
@@ -1359,7 +1345,6 @@ describeDb("/api/v1 ADRs", () => {
           contentSha256: file.sha256,
         });
       }
-      // The next reservation comes after the highest synced number.
       expect((await reserved(owner.token, projectId)).adr.number).toBe(files.length + 1);
     });
   });

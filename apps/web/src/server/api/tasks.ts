@@ -14,22 +14,12 @@ import { toTaskDto } from "./coordination-dto";
 import { api } from "./implementer";
 import { missingRecord } from "./sessions";
 
-// Task work actions (issue #12 step 6): claim (and steal), release, start,
-// block and done, each through the caller's own live Session named in the
-// body. Another principal's Session of the Project is 403; a Session or Task
-// of another Project, or none, is 404 (`coordination-auth.ts`).
-
 interface TaskActionRequest {
   id: string;
   taskId: string;
   sessionId: string;
 }
 
-/**
- * The outcome's Task, or the API error for its failure. A claim conflict
- * with a live holder names the holder's Session UUID and intent, worded by
- * the contract's `taskClaimConflictMessage`.
- */
 async function taskResult<T extends object>(
   db: Db,
   input: TaskActionRequest,
@@ -45,7 +35,6 @@ async function taskResult<T extends object>(
   throw lifecycleError(outcome, () => apiError("NOT_FOUND"));
 }
 
-/** `POST /projects/{id}/tasks/{taskId}/claim`: claim, or with `steal` take over a live claim. */
 export const claimTask = api.projects.tasks.claim.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["task:write"]);
@@ -68,7 +57,6 @@ export const claimTask = api.projects.tasks.claim.handler(
   },
 );
 
-/** `POST /projects/{id}/tasks/{taskId}/release`: give up the caller's claim. */
 export const releaseTask = api.projects.tasks.release.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["task:write"]);
@@ -81,7 +69,6 @@ export const releaseTask = api.projects.tasks.release.handler(
   },
 );
 
-/** `POST /projects/{id}/tasks/{taskId}/start`: `todo` or `blocked` to `in_progress`. */
 export const startTask = api.projects.tasks.start.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["task:write"]);
@@ -94,7 +81,6 @@ export const startTask = api.projects.tasks.start.handler(
   },
 );
 
-/** `POST /projects/{id}/tasks/{taskId}/block`: blocked with a reason; the claim stays. */
 export const blockTask = api.projects.tasks.block.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["task:write"]);
@@ -111,7 +97,6 @@ export const blockTask = api.projects.tasks.block.handler(
   },
 );
 
-/** `POST /projects/{id}/tasks/{taskId}/done`: done, and the claim is cleared. */
 export const completeTask = api.projects.tasks.done.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["task:write"]);

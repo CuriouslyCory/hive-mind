@@ -6,11 +6,6 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { executeTrackerAction, TRACKER_ACTION_FAILED } from "../src/server/tracker-action";
 
-// What the tracker page's server action answers (apps/web/src/app/(app)/
-// tracker/actions.ts): the command's result, a TrackerError's own message,
-// or a generic message for anything else, which is logged.
-
-/** A Db whose transactions fail with `error`, for the error paths. */
 function failingDb(error: unknown): Db {
   return {
     transaction: async () => {

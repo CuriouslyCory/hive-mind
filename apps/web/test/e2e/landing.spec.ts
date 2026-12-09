@@ -5,14 +5,8 @@ import pg from "pg";
 import { E2E_BASE_URL, e2eDatabaseUrl } from "./e2e-env";
 import { signedInPage, testUsers } from "./support";
 
-// The public landing page (apps/web/src/app/(marketing)/welcome): what a
-// signed-out visitor sees at `/`, its links, and its three client controls
-// (the theme switch, the install command's Copy button and the dashboard
-// mock's tabs). A signed-in User still gets the Projects list at `/`.
-
 const HEADLINE = "Many agents, one codebase, no collisions.";
 
-/** docs/cli.md → Install → Install script: the first line of its code block. */
 function documentedInstallCommand(): string {
   const doc = readFileSync(new URL("../../../../docs/cli.md", import.meta.url), "utf8");
   const section = doc.slice(doc.indexOf("### Install script"));
@@ -56,8 +50,6 @@ test("/welcome names / as its canonical URL", async ({ page }) => {
   await page.goto("/welcome");
   const canonical = page.locator('link[rel="canonical"]');
   await expect(canonical).toHaveCount(1);
-  // Next writes the root as the bare origin; as a URL it is the same as
-  // https://hivemind.curiouslycory.com/.
   const href = (await canonical.getAttribute("href")) ?? "";
   expect(new URL(href).href).toBe("https://hivemind.curiouslycory.com/");
 });
@@ -92,7 +84,6 @@ test("the primary nav's anchors scroll to sections of the page", async ({ page }
   }
 });
 
-/** The design-system root, which carries the theme on every page (ADR-0019). */
 function themeRoot(page: Page) {
   return page.locator("html");
 }
@@ -103,7 +94,6 @@ test("the theme switch reflects the system theme, then forces light or dark", as
   const root = themeRoot(page);
   const toggle = page.getByRole("switch", { name: "Dark theme" });
   await expect(root).toHaveAttribute("data-theme", "system");
-  // Checked once mounted: the system theme is dark.
   await expect(toggle).toHaveAttribute("aria-checked", "true");
 
   await toggle.click();
@@ -115,9 +105,6 @@ test("the theme switch reflects the system theme, then forces light or dark", as
   await expect(toggle).toHaveAttribute("aria-checked", "true");
 });
 
-// Cache Components hides the page in a React Activity on client navigation
-// and shows it again on Back, without a server render (AGENTS.md). The forced
-// theme and the switch must survive that.
 test("a forced theme survives a client navigation away and Back", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
@@ -132,7 +119,6 @@ test("a forced theme survives a client navigation away and Back", async ({ page 
   await page.getByRole("banner").getByRole("link", { name: "Sign in with GitHub" }).click();
   await expect(page).toHaveURL("/sign-in");
   await expect(page.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
-  // The theme is the document's, so the page navigated to keeps it.
   await expect(root).toHaveAttribute("data-theme", "dark");
   await expect(page.locator(".hm-sign-in")).toHaveCSS("background-color", "rgb(11, 21, 38)");
 
@@ -147,7 +133,6 @@ test("Copy puts the documented install command on the clipboard", async ({ page,
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: E2E_BASE_URL });
   await page.goto("/");
   const copy = page.getByRole("button", { name: /^Cop(y|ied) install command$/ });
-  // Retried until the page has hydrated and the click copies.
   await expect(async () => {
     await copy.click();
     await expect(copy).toHaveText(/^Copied/, { timeout: 500 });
@@ -158,13 +143,11 @@ test("Copy puts the documented install command on the clipboard", async ({ page,
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     documentedInstallCommand(),
   );
-  // The label goes back after about 1.5 seconds.
   await expect(copy).toHaveText(/^Copy install command$/, { timeout: 5_000 });
 });
 
 test("without a clipboard, Copy selects the install command and says so", async ({ page }) => {
   await page.addInitScript(() => {
-    // An insecure origin has no navigator.clipboard.
     Reflect.deleteProperty(Navigator.prototype, "clipboard");
   });
   await page.goto("/");
@@ -226,7 +209,6 @@ test("the dashboard mock's panels are tables with column headers", async ({ page
     "Focus",
     "Heartbeat",
   ]);
-  // A header row and the four sample Sessions.
   await expect(sessions.getByRole("row")).toHaveCount(5);
   await expect(sessions.getByRole("row").nth(1).getByRole("cell")).toHaveCount(5);
 
@@ -252,7 +234,6 @@ test("at 320px every dashboard mock tab fits inside the mock", async ({ page }) 
   for (const tab of tabs) {
     const tabBox = await tab.boundingBox();
     if (!tabBox) throw new Error("A tab has no box.");
-    // The focus ring is 2px outside the tab, at a 2px offset.
     expect(tabBox.x - 4).toBeGreaterThanOrEqual(box.x);
     expect(tabBox.x + tabBox.width + 4).toBeLessThanOrEqual(box.x + box.width);
   }

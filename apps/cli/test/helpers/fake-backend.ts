@@ -18,15 +18,6 @@ import {
   type FakeOwner,
 } from "./fake-coordination.ts";
 
-/**
- * A small stateful stand-in for the web app's `/api/v1` and the better-auth
- * routes the CLI calls, following ADR-0009 and ADR-0013: bearer only,
- * user vs Project-key principals, 404 for inaccessible Projects, create-or-
- * reuse by organization and slug, owner-only key management, one-time key
- * secrets. Enough to drive every command and exit category without a
- * database; the real server is covered by apps/web tests and the e2e spec.
- */
-
 export const USER_TOKEN = "user-login-token-0123456789abcdef";
 export const SECOND_USER_TOKEN = "second-user-login-token-0123456789";
 
@@ -66,14 +57,10 @@ export interface FakeBackend extends FakeServer {
   users: Map<string, FakeUser>;
   projects: Map<string, FakeProject>;
   keys: Map<string, FakeKey>;
-  /** Make the next sign-out answer with this status (default 200). */
   signOutStatus: number;
-  /** How the device flow ends after one `authorization_pending` (default approve). */
   deviceOutcome: "approve" | "deny";
-  /** Login tokens handed out by the device flow, for "never printed" checks. */
   issuedTokens: string[];
   addProject(organizationId: string, slug: string, name?: string): FakeProject;
-  /** Plans, Tasks, Sessions, Scopes and Events (fake-coordination.ts). */
   coordination: FakeCoordination;
 }
 
@@ -147,7 +134,6 @@ export async function startFakeBackend(
         verification_uri: `${backend.origin}/device`,
         verification_uri_complete: `${backend.origin}/device?user_code=WDJBMJHT`,
         expires_in: 600,
-        // The real server says 5; one second keeps subprocess tests fast.
         interval: 1,
       });
       return;
@@ -195,7 +181,6 @@ export async function startFakeBackend(
     const memberOf = (organizationId: string) =>
       user?.organizations.find((org) => org.id === organizationId);
 
-    // GET /me
     if (parts[0] === "me" && parts.length === 1) {
       if (user) sendJson(response, 200, { kind: "user", ...user });
       else if (key)
@@ -287,8 +272,6 @@ export async function startFakeBackend(
         notFound();
         return;
       }
-      // The server's request cap, enforced before parsing; the two ADR
-      // upload routes have their own.
       const cap =
         request.method === "POST" && /^adrs\/(?:contents|sync)$/.test(parts.slice(2).join("/"))
           ? MAX_ADR_UPLOAD_BODY_BYTES

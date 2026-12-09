@@ -18,11 +18,6 @@ import { Pager } from "./pager";
 import { type CursorParams, sessionPath } from "./paths";
 import { ProjectHeading } from "./project-heading";
 
-/**
- * What a Plan page shows, for its live updates: the Plan, the Tasks listed,
- * and the Sessions it names (attached ones and claim holders), whose Scope,
- * heartbeat and liveness changes alter the page.
- */
 export function planScope(detail: PlanDetail): LiveUpdateScope {
   const sessionIds = new Set(detail.sessions.items.map((session) => session.id));
   for (const task of detail.tasks.items) {
@@ -36,7 +31,6 @@ export function planScope(detail: PlanDetail): LiveUpdateScope {
   };
 }
 
-/** A Plan page's content, from one snapshot. */
 export function PlanDetailView({
   detail,
   path,

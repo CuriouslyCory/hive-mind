@@ -1,21 +1,7 @@
-/**
- * ADR files: the parser, the cross-file checks and the serializer for the
- * format ADR-0001 fixes. The server (ADR sync) and the CLI (`adr new`,
- * `adr status`, `adr supersede`, `adr sync --check`) both use this module, so
- * a file means the same thing on both sides.
- *
- * The frontmatter grammar has three keys, so it is parsed here without a YAML
- * library (ADR-0009 limits this package to zod and oRPC). Parsing never
- * throws: bad input comes back as `{ ok: false, errors }`, each error with a
- * stable `code` and a human `message`.
- */
-
 export const ADR_DIRECTORY = "docs/adr";
 
-/** Larger files are a hard error, checked on the encoded size before decoding. */
 export const MAX_ADR_FILE_BYTES = 64 * 1024;
 
-/** In UTF-16 code units, as zod's `.max()` counts. */
 export const MAX_ADR_TITLE_LENGTH = 200;
 
 export const MIN_ADR_NUMBER = 1;
@@ -27,7 +13,6 @@ export const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated"]
 
 export type AdrStatus = (typeof ADR_STATUSES)[number];
 
-/** The H2 sections in the order ADR-0001 requires; the last one is optional. */
 export const ADR_SECTIONS: readonly string[] = [
   "Context",
   "Decision",
@@ -36,15 +21,10 @@ export const ADR_SECTIONS: readonly string[] = [
 ];
 const REQUIRED_SECTION_COUNT = 3;
 
-/** `NNNN-slug.md`: four digits, then lowercase words joined by single hyphens. */
 export const ADR_FILE_NAME_PATTERN = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 
 export const ADR_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/**
- * Why a file, or a set of files, cannot be stored. ADR sync refuses the whole
- * commit when any file has one of these.
- */
 export const ADR_ERROR_CODES = [
   "ADR_FILE_NAME_INVALID",
   "ADR_TOO_LARGE",
@@ -67,13 +47,6 @@ export const ADR_ERROR_CODES = [
 
 export type AdrErrorCode = (typeof ADR_ERROR_CODES)[number];
 
-/**
- * Problems that do not stop a file from being stored. The first two come from
- * one file (`parseAdrContent`), the next four from a set of files
- * (`validateAdrSet`), and the last three from the server, which compares a
- * synced file with its number's reservation. `ADR_RESERVATION_TAKEN` means a
- * file took a number reserved for another ADR, which needs a new number.
- */
 export const ADR_WARNING_CODES = [
   "ADR_SECTION_MISSING",
   "ADR_SECTION_ORDER",
@@ -91,18 +64,14 @@ export type AdrWarningCode = (typeof ADR_WARNING_CODES)[number];
 export type AdrError = { code: AdrErrorCode; message: string };
 export type AdrWarning = { code: AdrWarningCode; message: string };
 
-/** The frontmatter values. `supersedes` is `[]` when the key is absent. */
 export type AdrFrontmatter = {
   status: AdrStatus;
-  /** `YYYY-MM-DD`. */
   date: string;
   supersedes: number[];
 };
 
-/** What one file's contents say, independent of its file name. */
 export type ParsedAdrContent = AdrFrontmatter & {
   title: string;
-  /** Everything after the frontmatter's closing `---` line, unchanged. */
   body: string;
   warnings: AdrWarning[];
 };
@@ -117,8 +86,6 @@ export type AdrFileNameResult =
   | { ok: true; number: number; slug: string }
   | { ok: false; error: AdrError };
 
-// --- Numbers, identifiers and file names ---
-
 function assertAdrNumber(value: number): void {
   if (!Number.isInteger(value) || value < MIN_ADR_NUMBER || value > MAX_ADR_NUMBER) {
     throw new RangeError(
@@ -127,24 +94,20 @@ function assertAdrNumber(value: number): void {
   }
 }
 
-/** `15` → `"0015"`. Throws a RangeError outside 1–9999. */
 export function padAdrNumber(value: number): string {
   assertAdrNumber(value);
   return String(value).padStart(4, "0");
 }
 
-/** `15` → `"ADR-0015"`, the form ADRs are cited by. Throws a RangeError outside 1–9999. */
 export function formatAdrNumber(value: number): string {
   return `ADR-${padAdrNumber(value)}`;
 }
 
-/** `(15, "adr-sync")` → `"0015-adr-sync.md"`. Throws a RangeError on an invalid number or slug. */
 export function adrFileName(value: number, slug: string): string {
   if (!isAdrSlug(slug)) throw new RangeError(`Not an ADR slug: ${quote(slug)}.`);
   return `${padAdrNumber(value)}-${slug}.md`;
 }
 
-/** The repository-relative path, `docs/adr/0015-adr-sync.md`. */
 export function adrFilePath(value: number, slug: string): string {
   return `${ADR_DIRECTORY}/${adrFileName(value, slug)}`;
 }
@@ -153,10 +116,6 @@ export function isAdrSlug(value: string): boolean {
   return value.length <= MAX_ADR_SLUG_LENGTH && ADR_SLUG_PATTERN.test(value);
 }
 
-/**
- * A command-line ADR identifier: `ADR-0015`, `adr-0015`, `0015` or `15` → 15.
- * Up to four digits, 1–9999, no sign, spaces or other prefix. Null otherwise.
- */
 export function parseAdrIdentifier(input: string): number | null {
   const match = /^(?:adr-)?(\d{1,4})$/i.exec(input);
   if (!match?.[1]) return null;
@@ -166,12 +125,6 @@ export function parseAdrIdentifier(input: string): number | null {
 
 const SLUGIFY_MAX_LENGTH = 60;
 
-/**
- * A default slug for `adr new`: the title lowercased with accents removed,
- * each run of characters other than a-z and 0-9 replaced by one hyphen, and
- * cut at a word boundary to at most 60 characters. Null when nothing is left
- * (for example a title written only in a non-Latin script).
- */
 export function slugifyAdrTitle(title: string): string | null {
   const words = title
     .normalize("NFKD")
@@ -191,10 +144,6 @@ export function slugifyAdrTitle(title: string): string | null {
   return slug === "" ? null : slug;
 }
 
-/**
- * A file name (not a path) such as `0015-adr-sync.md`. The number comes from
- * the name only (ADR-0001).
- */
 export function parseAdrFileName(fileName: string): AdrFileNameResult {
   const match = ADR_FILE_NAME_PATTERN.exec(fileName);
   const value = Number(match?.[1]);
@@ -211,12 +160,6 @@ export function parseAdrFileName(fileName: string): AdrFileNameResult {
   return { ok: true, number: value, slug };
 }
 
-// --- Parsing ---
-
-/**
- * Parses one file: its name and its contents. Both are checked, so a bad name
- * and bad contents are reported together.
- */
 export function parseAdrFile(
   fileName: string,
   contents: string | Uint8Array,
@@ -228,19 +171,6 @@ export function parseAdrFile(
   return { ok: true, adr: { ...content.adr, number: name.number, slug: name.slug } };
 }
 
-/**
- * Parses a file's contents, which may be raw bytes (validated as UTF-8) or a
- * string. A leading BOM and CRLF line endings are accepted. Only `\n` and
- * `\r\n` end a line.
- *
- * - The frontmatter must open on the first line with `---` and close with
- *   `---`. Each line inside is `key: value` starting in column 0, with spaces
- *   or tabs after the colon; blank lines are allowed. Keys: `status`, `date`
- *   and, only when non-empty, `supersedes` as a flow list of plain integers
- *   such as `[4, 7]`. Quotes, comments and other YAML forms are errors.
- * - The title is the first ATX H1 (`# Title`) outside fenced code blocks.
- * - Section order is checked on the H2s outside fenced code blocks.
- */
 export function parseAdrContent(contents: string | Uint8Array): AdrResult<ParsedAdrContent> {
   const decoded = decodeAdr(contents);
   if (!decoded.ok) return { ok: false, errors: [decoded.error] };
@@ -299,13 +229,10 @@ function decodeAdr(contents: string | Uint8Array): Decoded {
   }
   let text: string;
   if (typeof contents === "string") {
-    // A lone surrogate has no UTF-8 encoding.
     if (!contents.isWellFormed()) return notUtf8();
     text = contents;
   } else {
     try {
-      // ignoreBOM keeps a BOM in the text so it is removed the same way for
-      // bytes and strings below.
       text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(contents);
     } catch {
       return notUtf8();
@@ -326,13 +253,6 @@ function decodeAdr(contents: string | Uint8Array): Decoded {
   return { ok: true, text: text.startsWith("\uFEFF") ? text.slice(1) : text };
 }
 
-/**
- * The index of the first control character other than tab, LF and CR (C0,
- * DEL or C1, as markdownSchema in common.ts refuses them), or -1. Postgres
- * text cannot store NUL, a terminal would act on the others, and JSON writes
- * each C0 control as a 6-byte escape, which would let a 64 KiB file outgrow
- * one upload request (MAX_ADR_UPLOAD_BODY_BYTES in adr-api.ts).
- */
 function controlCharacterIndex(text: string): number {
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
@@ -356,7 +276,6 @@ type Split =
   | { ok: true; frontmatterLines: Line[]; bodyStart: number; bodyFirstLine: number }
   | { ok: false; error: AdrError };
 
-/** Lines of `text` from `start`, without their `\n` or `\r\n`, with 1-based numbers. */
 function* lines(text: string, start = 0, firstLine = 1): Generator<Line & { end: number }> {
   let offset = start;
   let line = firstLine;
@@ -483,7 +402,6 @@ function statusProblem(value: string): string | null {
   return `status ${quote(value)} is not one of ${ADR_STATUSES.join(", ")}.`;
 }
 
-/** A real calendar date written `YYYY-MM-DD`, years 0001 to 9999. */
 function dateProblem(value: string): string | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   const year = Number(match?.[1]);
@@ -503,11 +421,6 @@ function daysInMonth(year: number, month: number): number {
   return [4, 6, 9, 11].includes(month) ? 30 : 31;
 }
 
-/**
- * `[4]` or `[4, 7]`: distinct plain integers from 1 to 9999. A leading zero is
- * refused because YAML 1.1 reads `0008` as a malformed octal (ADR-0001), and
- * `[]` because ADR-0001 writes the key only when the list is non-empty.
- */
 function parseSupersedes(value: string): number[] | string {
   const shape = "supersedes must be a list of ADR numbers such as [4] or [4, 7]";
   if (!value.startsWith("[") || !value.endsWith("]")) return `${shape}.`;
@@ -528,7 +441,6 @@ function parseSupersedes(value: string): number[] | string {
 
 type Heading = { text: string; line: number };
 
-/** The first H1 and every H2 outside fenced code blocks. */
 function scanBody(body: string, firstLine: number): { title?: Heading; sections: Heading[] } {
   let title: Heading | undefined;
   const sections: Heading[] = [];
@@ -549,7 +461,6 @@ function scanBody(body: string, firstLine: number): { title?: Heading; sections:
 
 type Fence = { marker: "`" | "~"; length: number };
 
-/** Up to three leading spaces, as CommonMark allows before a fence or heading. */
 function indentOf(text: string): number {
   let indent = 0;
   while (indent < text.length && text[indent] === " ") indent += 1;
@@ -569,7 +480,6 @@ function opensFence(text: string): Fence | null {
   if (marker !== "`" && marker !== "~") return null;
   const length = runOf(text, indent, marker);
   if (length < 3) return null;
-  // A backtick fence's info string cannot contain a backtick (CommonMark).
   if (marker === "`" && text.indexOf("`", indent + length) !== -1) return null;
   return { marker, length };
 }
@@ -581,7 +491,6 @@ function closesFence(text: string, fence: Fence): boolean {
   return length >= fence.length && trimBlanksEnd(text.slice(indent + length)) === "";
 }
 
-/** An ATX heading: `#` to `######`, then a space, a tab or the end of the line. */
 function atxHeading(text: string): { level: number; text: string } | null {
   const indent = indentOf(text);
   if (indent > 3) return null;
@@ -590,8 +499,6 @@ function atxHeading(text: string): { level: number; text: string } | null {
   const after = indent + level;
   if (after < text.length && !isBlank(text[after])) return null;
   let content = trimBlanksEnd(text.slice(after));
-  // An optional closing sequence of `#`s, preceded by a space or tab, is not
-  // part of the heading.
   let hashes = content.length;
   while (hashes > 0 && content[hashes - 1] === "#") hashes -= 1;
   if (hashes < content.length && (hashes === 0 || isBlank(content[hashes - 1]))) {
@@ -621,20 +528,12 @@ function sectionWarnings(sections: Heading[]): AdrWarning[] {
   return warnings;
 }
 
-// C0 and C1 control characters, as nameSchema in common.ts rejects them.
 const CONTROL_CHARACTERS = /\p{Cc}/u;
 
-/**
- * Empty or only whitespace, by String.prototype.trim() as nameSchema in
- * common.ts and @hivemind/db's storeAdrContents decide it: Unicode spaces
- * such as U+3000 and U+FEFF count, not only the spaces and tabs a heading
- * is trimmed of.
- */
 function isBlankTitle(title: string): boolean {
   return title.trim() === "";
 }
 
-/** Why `title` cannot be an ADR title, completing "the title …", or null. */
 function adrTitleProblem(title: string): string | null {
   if (title.length > MAX_ADR_TITLE_LENGTH) {
     return `is ${title.length} characters; the limit is ${MAX_ADR_TITLE_LENGTH}.`;
@@ -643,33 +542,20 @@ function adrTitleProblem(title: string): string | null {
   return null;
 }
 
-// --- Cross-file checks ---
-
 export type AdrSetEntry = {
   number: number;
-  /** Shown in messages about duplicate numbers. */
   path: string;
   status: AdrStatus;
   supersedes: readonly number[];
 };
 
-/** A problem found by comparing files; `number` is the ADR it is reported on. */
 export type AdrSetProblem<C> = { number: number; code: C; message: string };
 
 export type AdrSetValidation = {
-  /** Duplicate numbers. ADR sync refuses the commit when there are any. */
   errors: AdrSetProblem<AdrErrorCode>[];
   warnings: AdrSetProblem<AdrWarningCode>[];
 };
 
-/**
- * Checks the supersedes graph of one set of ADRs, such as every file in
- * `docs/adr/` at one commit: duplicate numbers (an error), and as warnings a
- * `supersedes` entry naming a missing ADR, a supersedes cycle (including an
- * ADR that supersedes itself), an ADR superseded by more than one ADR, and a
- * `superseded` ADR that no ADR supersedes. Results are sorted by number.
- * When a number is duplicated, the graph checks use its first entry.
- */
 export function validateAdrSet(entries: readonly AdrSetEntry[]): AdrSetValidation {
   const errors: AdrSetProblem<AdrErrorCode>[] = [];
   const warnings: AdrSetProblem<AdrWarningCode>[] = [];
@@ -743,11 +629,6 @@ export function validateAdrSet(entries: readonly AdrSetEntry[]): AdrSetValidatio
   return { errors: errors.sort(byPosition), warnings: warnings.sort(byPosition) };
 }
 
-/**
- * The strongly connected components of the supersedes graph that contain a
- * cycle, each sorted. Tarjan's algorithm, iterative so a long chain cannot
- * overflow the stack.
- */
 function supersedesCycles(byNumber: Map<number, AdrSetEntry>): number[][] {
   const index = new Map<number, number>();
   const lowLink = new Map<number, number>();
@@ -811,9 +692,6 @@ function supersedesCycles(byNumber: Map<number, AdrSetEntry>): number[][] {
   return cycles;
 }
 
-// --- Serializing ---
-
-/** The canonical frontmatter block: LF line endings, keys in ADR-0001's order. */
 export function serializeAdrFrontmatter(frontmatter: AdrFrontmatter): string {
   const supersedes =
     frontmatter.supersedes.length > 0 ? `supersedes: [${frontmatter.supersedes.join(", ")}]\n` : "";
@@ -837,18 +715,10 @@ function checkFrontmatter(frontmatter: AdrFrontmatter): AdrError[] {
 
 export type AdrTemplateInput = {
   title: string;
-  /** `YYYY-MM-DD`, the day the ADR is created. */
   date: string;
   supersedes?: readonly number[];
 };
 
-/**
- * The new-ADR file `adr new` writes: ADR-0001's template, with `status:
- * proposed`, the given date and title, and a `supersedes` line when the list
- * is non-empty. Returns errors, rather than a file that would not parse back
- * to the same title, for a title that is empty, too long, has a control
- * character or has leading or trailing spaces or `#`s.
- */
 export function renderAdrTemplate(
   input: AdrTemplateInput,
 ): { ok: true; contents: string } | AdrFailure {
@@ -891,15 +761,6 @@ Rejected options and why. Omit when the rejection was obvious.
   };
 }
 
-/**
- * Replaces the frontmatter of a valid ADR (`adr status`, `adr supersede`).
- * Keys missing from `changes` keep their value; `supersedes: []` removes the
- * line. Returns the new contents and their parsed result. The new
- * frontmatter is written canonically (LF, no BOM). Every byte
- * after the original closing `---` line is kept, so a CRLF file keeps CRLF in
- * its body and only the frontmatter block changes to LF: rewriting the body's
- * line endings would make the change look like a whole-file edit.
- */
 export function rewriteAdrFrontmatter(
   contents: string | Uint8Array,
   changes: Partial<AdrFrontmatter>,
@@ -919,21 +780,12 @@ export function rewriteAdrFrontmatter(
   return { ok: true, contents: rewritten, adr: parsed.adr };
 }
 
-// --- Content hashing ---
-
-/**
- * The lowercase hex sha256 of a file's exact bytes (a string is hashed as its
- * UTF-8 encoding), which addresses ADR content. Uses Web Crypto, a global in
- * Node and Bun, so this package stays dependency-free.
- */
 export async function adrContentSha256(contents: string | Uint8Array): Promise<string> {
   const bytes =
     typeof contents === "string" ? utf8Encoder.encode(contents) : new Uint8Array(contents);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-
-// --- Text helpers ---
 
 function isBlank(char: string | undefined): boolean {
   return char === " " || char === "\t";
@@ -951,7 +803,6 @@ function trimBlanksEnd(text: string): string {
   return text.slice(0, end);
 }
 
-/** User text in a message: JSON-quoted and cut to 40 characters. */
 function quote(text: string): string {
   return JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text);
 }

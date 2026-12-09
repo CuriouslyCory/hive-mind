@@ -6,20 +6,11 @@ import { auth } from "../../server/auth";
 import { formatUserCode, viewDeviceRequest } from "../../server/device-approval";
 import { requireLoginSession } from "../../server/login-session";
 import { SiteHeader, SitePage } from "../../site";
-// After the site import, so this page's rules come after the frame's.
 import "./device.css";
 import { DecisionForm } from "./decision-form";
 
 export const metadata: Metadata = { title: "Sign in the CLI · hive-mind" };
 
-/**
- * The device flow's verification URI. `hivemind login` prints this page's
- * address and a user code, or opens `/device?user_code=...`. The page shows
- * the request to the signed-in User; only its Approve button signs the CLI in.
- */
-//
-// It is framed like sign-in (docs/design-system.md → Site pages), and every
-// style in device.css is scoped under `.hm-device`.
 export default function DevicePage({ searchParams }: PageProps<"/device">) {
   return (
     <SitePage className="hm-device" mainId="device" mainClassName="dv-main" header={<SiteHeader />}>
@@ -96,10 +87,6 @@ async function DeviceRequest({
   }
 }
 
-/**
- * Asks for the code the CLI printed. Submitting it only opens the request
- * (a GET to this page); approving it is a separate step.
- */
 function UserCodeForm() {
   return (
     <form className="dv-form" method="get" action="/device">

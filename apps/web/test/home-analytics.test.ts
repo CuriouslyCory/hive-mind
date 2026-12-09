@@ -8,11 +8,6 @@ import type { HomeRange, HomeThroughput } from "../src/server/dashboard/home-typ
 import { runDashboardSnapshot } from "../src/server/dashboard/snapshot";
 import { type ApiHarness, createApiHarness, type SignedInUser } from "./support/api";
 
-// The home page's analytics (./home-analytics.ts) against a real database.
-// Data is written through the real `/api/v1` handler at the current time,
-// then aged by rewriting `effective_at` and `created_at`, so each Event and
-// touched-path batch lands at a known offset from the database clock.
-
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -24,7 +19,6 @@ describeDb("home analytics", () => {
   let projectA: string;
   let projectB: string;
   let projectC: string;
-  /** The database clock when the data was written, in epoch ms. */
   let t0: number;
   const sessions: Record<string, string> = {};
 
@@ -84,14 +78,12 @@ describeDb("home analytics", () => {
     );
   }
 
-  /** Claims and finishes a Task through `sessionId`; returns the Task id. */
   async function finishTask(token: string, projectId: string, taskId: string, sessionId: string) {
     await ok(token, `/projects/${projectId}/tasks/${taskId}/claim`, { sessionId });
     await ok(token, `/projects/${projectId}/tasks/${taskId}/done`, { sessionId });
     return taskId;
   }
 
-  /** Sets the effective times of the matching Events, in write order. */
   async function age(
     filter: { sessionId?: string; taskId?: string; planId?: string },
     type: string,
@@ -142,7 +134,6 @@ describeDb("home analytics", () => {
     }).then((snapshot) => snapshot.data);
   }
 
-  /** The times of `times` that fall in each returned bucket. */
   function expectedBuckets(throughput: HomeThroughput, times: Date[]) {
     const step = throughput.unit === "hour" ? HOUR : DAY;
     return throughput.buckets.map(
@@ -153,7 +144,6 @@ describeDb("home analytics", () => {
     );
   }
 
-  /** `task.done` times in Projects A and B. */
   const doneTimes = () => [
     ago(10 * MINUTE),
     ago(3 * HOUR),
@@ -183,8 +173,6 @@ describeDb("home analytics", () => {
       t6: await addTask(outsider.token, projectC, planC.key),
     };
 
-    // claude on two machines in two Projects, codex in B, and two older
-    // Sessions in A. gemini works in C, which is outside the input.
     sessions.claudeA = await startSession(owner.token, projectA, "claude", "laptop");
     sessions.claudeB = await startSession(owner.token, projectB, "claude", "server");
     sessions.codexB = await startSession(owner.token, projectB, "codex", "desktop");
@@ -193,7 +181,6 @@ describeDb("home analytics", () => {
     sessions.geminiC = await startSession(outsider.token, projectC, "gemini", "laptop");
     const s = sessions as Record<string, string>;
 
-    // Heartbeats: claudeA's last opens the collection uploaded below.
     for (let i = 0; i < 4; i++) await heartbeat(owner.token, projectA, s.claudeA as string);
     const { collectionId } = await heartbeat(owner.token, projectA, s.claudeA as string);
     await heartbeat(owner.token, projectB, s.claudeB as string);
@@ -202,7 +189,6 @@ describeDb("home analytics", () => {
     await heartbeat(owner.token, projectA, s.oldBot as string);
     await heartbeat(outsider.token, projectC, s.geminiC as string);
 
-    // One touched-path batch through the collection protocol.
     const touched = ["apps/web/page.tsx", "notes.md"];
     const collection = `/projects/${projectA}/sessions/${s.claudeA}/collections/${collectionId}`;
     await ok(owner.token, `${collection}/manifest`, {
@@ -213,7 +199,6 @@ describeDb("home analytics", () => {
     });
     await ok(owner.token, `${collection}/batches`, { batchIndex: 0, paths: touched });
 
-    // Tasks: t2 is claimed, released and claimed again before it is done.
     await finishTask(owner.token, projectA, tasks.t1, s.claudeA as string);
     await ok(owner.token, `/projects/${projectA}/tasks/${tasks.t2}/claim`, {
       sessionId: s.claudeA,
@@ -227,7 +212,6 @@ describeDb("home analytics", () => {
     await finishTask(owner.token, projectA, tasks.t4, s.ancient as string);
     await finishTask(outsider.token, projectC, tasks.t6, s.geminiC as string);
 
-    // Finished Plans (empty ones, so `done` needs no Tasks).
     const finished = {
       a: await createPlan(owner.token, projectA),
       b: await createPlan(owner.token, projectB),
@@ -243,7 +227,6 @@ describeDb("home analytics", () => {
       status: "done",
     });
 
-    // Age everything relative to the database clock.
     const clock = await db().execute<{ ms: string }>(
       sql`select floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text as ms`,
     );
@@ -260,7 +243,6 @@ describeDb("home analytics", () => {
     for (const [name, at] of Object.entries(started)) {
       await age({ sessionId: s[name] }, "session.started", [at]);
     }
-    // claudeA: gaps of 2, 2, 2, 14 and 2 minutes; the 14-minute one is not active time.
     const claudeABeats = [2, 4, 6, 20, 22].map(
       (m) => new Date(started.claudeA.getTime() + m * MINUTE),
     );
@@ -287,7 +269,6 @@ describeDb("home analytics", () => {
         .where(eq(agentSession.id, s[name] as string));
     }
 
-    // Done Tasks and their claims: 30, 10, 50, 60 and 20 minutes (t6 is in C).
     const [d1, d2, d5, d3, d4] = doneTimes() as [Date, Date, Date, Date, Date];
     const before = (time: Date, minutes: number) => new Date(time.getTime() - minutes * MINUTE);
     await age({ taskId: tasks.t1 }, "task.done", [d1]);
@@ -307,9 +288,6 @@ describeDb("home analytics", () => {
     await age({ planId: finished.b.id }, "plan.status_changed", [ago(30 * HOUR)]);
     await age({ planId: finished.c.id }, "plan.status_changed", [ago(HOUR)]);
 
-    // Touched paths. A: apps/web/page.tsx 3 batches from 2 Sessions; B:
-    // src/main.ts 2 batches from 2 Sessions; the rest 1 batch each. C is
-    // outside the input; old/path.ts is outside 24h.
     await db()
       .update(scopeCollectionBatch)
       .set({ createdAt: ago(3 * HOUR + 50 * MINUTE) })
@@ -340,8 +318,6 @@ describeDb("home analytics", () => {
   });
 
   describe("throughput", () => {
-    // The previous range is as long as the current one, so every previous
-    // figure below sits well inside it, wherever `now` falls in its hour.
     it("counts 24 hourly buckets ending with the current hour, and the same span a day earlier", async () => {
       const { analytics, now } = await load({ range: "24h" });
       const { throughput } = analytics;
@@ -357,7 +333,6 @@ describeDb("home analytics", () => {
       expect(throughput.tasksDone).toEqual({ value: 3, previous: 1 });
       expect(throughput.sessionsStarted).toEqual({ value: 3, previous: 1 });
       expect(throughput.plansFinished).toEqual({ value: 1, previous: 1 });
-      // 10, 30 and 50 minutes now; 60 before. t2's earlier claim is not used.
       expect(throughput.medianTaskMinutes).toEqual({ value: 30, previous: 60 });
     });
 
@@ -386,13 +361,9 @@ describeDb("home analytics", () => {
     });
 
     it.each([
-      // 01:00 UTC: the current 7d range is 6 days and 1 hour long.
       ["7d", "2026-01-08T01:00:00Z", 145],
-      // 01:20 UTC: the current 24h range is 23 hours and 20 minutes long.
       ["24h", "2026-01-08T01:20:00Z", 23],
     ] as const)("compares a steady rate as equal on %s at %s", async (range, at, expected) => {
-      // One of each counted Event every hour for 14 days, half an hour off
-      // the hour, in a Project of its own, read at a fixed `now`.
       const now = new Date(at);
       const steady = await api.createProject(owner);
       await db().execute(sql`
@@ -424,7 +395,6 @@ describeDb("home analytics", () => {
           projectCount: 2,
           sessions: 2,
           tasksDone: 2,
-          // claudeA 2 + 2 + 2 + 2 (the 14-minute gap excluded), claudeB 3.
           activeMinutes: 11,
           lastSeenAt: new Date(t0 - HOUR + 3 * MINUTE),
         },
@@ -480,7 +450,6 @@ describeDb("home analytics", () => {
         overlappingScopes: [
           { projectId: projectA, scope: "apps/web/**" },
           { projectId: projectB, scope: "src/main.ts" },
-          // A Scope of B never flags a path of A.
           { projectId: projectB, scope: "lib/**" },
         ],
       });
@@ -544,7 +513,6 @@ describeDb("home analytics", () => {
       range: "24h",
       projects: [{ id: projectA, name: "Alpha" }],
     });
-    // B's codex, claudeB and C's gemini are gone; so are their paths and Tasks.
     expect(analytics.throughput.tasksDone).toEqual({ value: 2, previous: 1 });
     expect(analytics.throughput.sessionsStarted).toEqual({ value: 1, previous: 1 });
     expect(analytics.agents.map((row) => row.agent)).toEqual(["claude"]);

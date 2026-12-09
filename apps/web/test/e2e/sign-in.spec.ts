@@ -1,11 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-// The sign-in page (apps/web/src/app/sign-in) on the site frame
-// (apps/web/src/site): its landmarks and links, the pending and failed
-// states of the GitHub button, and its width on small screens. Where the
-// button sends the browser, and the return path, are in
-// device-approval.spec.ts.
-
 const SOCIAL_SIGN_IN = "**/api/auth/sign-in/social";
 
 test("shows the sign-in card inside the site frame", async ({ page }) => {
@@ -54,14 +48,12 @@ test("the button says it is signing in, then reports a failure and can be retrie
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  // Held, then failed as a network error would.
   await page.route(SOCIAL_SIGN_IN, async (route) => {
     await held;
     await route.abort();
   });
   await page.goto("/sign-in");
   const button = page.getByRole("button", { name: "Sign in with GitHub" });
-  // Inside main: Next's route announcer is an alert too.
   const alert = page.getByRole("main").getByRole("alert");
   await button.click();
 
@@ -75,7 +67,6 @@ test("the button says it is signing in, then reports a failure and can be retrie
   await expect(button).toBeEnabled();
   await expect(button).toBeFocused();
 
-  // A second attempt clears the failure while it runs.
   await page.unroute(SOCIAL_SIGN_IN);
   await page.route(SOCIAL_SIGN_IN, () => new Promise(() => {}));
   await button.click();

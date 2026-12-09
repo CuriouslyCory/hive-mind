@@ -23,9 +23,6 @@ import {
 import { insertProject, insertProjectKey } from "./support/fixtures.ts";
 import { gate, holdProjectLock, onePools, waitForLockWaiters } from "./support/lifecycle.ts";
 
-// Races between ADR reservations and syncs, each on its own connection
-// (pattern of test/coordination-races.test.ts and test/project.test.ts).
-
 let testDb: TestDatabase;
 let pools: ReturnType<typeof onePools>;
 
@@ -66,11 +63,6 @@ function reserve(
   });
 }
 
-/**
- * Holds a row lock on the Project row on `db` until released. Every
- * reservation reads the counter, then waits here to write it: without the
- * Project lock, all of them read the same counter first.
- */
 async function holdProjectRow(db: Db, projectId: string) {
   const held = gate();
   const released = gate();
@@ -88,7 +80,6 @@ async function holdProjectRow(db: Db, projectId: string) {
   };
 }
 
-/** A sync of `files` as `sha` on `base`, for `queueBehindRow` and `queueBehindLock`. */
 function syncOf(context: Context, sha: string, files: AdrFile[], base: string | null = null) {
   return (db: Db) =>
     syncAdrs(db, {
@@ -100,12 +91,6 @@ function syncOf(context: Context, sha: string, files: AdrFile[], base: string | 
     });
 }
 
-/**
- * Starts `operations` in order behind a row lock on the Project row (see
- * `holdProjectRow`). The first takes the Project lock and reads before it
- * waits for the row; each later one queues on the Project lock. Without the
- * Project lock, every operation would read before any of them writes.
- */
 async function queueBehindRow<T>(
   projectId: string,
   operations: ((db: Db) => Promise<T>)[],
@@ -120,7 +105,6 @@ async function queueBehindRow<T>(
   return Promise.all(pending);
 }
 
-/** Starts `operations` in order, each queued on the Project lock before the next starts. */
 async function queueBehindLock<T>(
   projectId: string,
   operations: ((db: Db) => Promise<T>)[],
@@ -140,7 +124,6 @@ describeDb("ADR races", () => {
     const context = await setup();
     const holder = await holdProjectRow(pools.db(0), context.projectId);
     const pending = [1, 2, 3, 4, 5].map((index) => reserve(pools.db(index), context));
-    // One reservation waits for the row, the others for the Project lock.
     await waitForLockWaiters(testDb, 5, "any");
     await holder.release();
 
@@ -205,7 +188,6 @@ describeDb("ADR races", () => {
         first === "the reservation" ? 15 : 16,
       );
       if (first === "the reservation") {
-        // The file 0001 took the reserved number; the reservation is kept.
         expect(reserved).toMatchObject({ status: "created", adr: { number: 1 } });
         expect(synced).toMatchObject({
           status: "ok",
@@ -242,7 +224,6 @@ describeDb("ADR races", () => {
       const context = await setup();
       const files = adrFiles(14);
       await storeAdrContents(testDb.db, { ...context, items: files.map((f) => f.content) });
-      // `adr new` sends the highest number it saw on the default branch.
       const reservation = (db: Db) => reserve(db, context, 14);
       const sync = (db: Db) =>
         syncAdrs(db, {

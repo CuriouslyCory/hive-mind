@@ -31,27 +31,13 @@ import {
   task,
 } from "./schema/coordination.ts";
 
-// Task work actions (issue #12, "Lifecycle, leases and transitions";
-// ADR-0014): claim, steal, release, start, block and done, each under the
-// Project's coordination lock with its Event in the same transaction.
-//
-// Every action needs the caller's own Session. Each state change is a
-// conditional UPDATE whose WHERE clause repeats the rule it enforces (for a
-// claim: the Task is unclaimed, its lease expired or its holder is not live),
-// so the decision is made by the row the database changes, never by a read
-// followed by an unconditional write. Reads before it only choose the answer
-// and the Events. A non-ok outcome writes nothing; a no-op (`changed: false`)
-// writes no Event.
-
 export interface TaskActionInput {
   projectId: string;
   taskId: string;
-  /** The caller's Session the action is made through. */
   sessionId: string;
   principal: Principal;
 }
 
-/** A live competing claim: its holder, for the conflict message. */
 export type ClaimConflict = Conflict & { holder?: { sessionId: string; intent: string } };
 
 export type TaskActionOutcome<T = object> =
@@ -60,18 +46,12 @@ export type TaskActionOutcome<T = object> =
   | Forbidden
   | ClaimConflict;
 
-/** A task action's outcome with the Task as read after it, at the action's `now`. */
 export type TaskActionResult<T = object> =
   | ({ status: "ok"; task: Task; view: TaskView; changed: boolean } & T)
   | NotFound
   | Forbidden
   | ClaimConflict;
 
-/**
- * Runs one task action under the Project lock and, if it succeeded, reads
- * the Task's view (Plan number, usable claim) in the same transaction, so
- * the answer shows exactly the state the action left.
- */
 async function taskAction<T extends object>(
   db: Db,
   input: { projectId: string; principal: Principal },
@@ -88,15 +68,9 @@ interface LoadedAction {
   session: SessionState;
   task: Task;
   planStatus: PlanStatus;
-  /** The Session holding `task`'s claim, if any. */
   holder: AgentSession | null;
 }
 
-/**
- * Loads the caller's Session and the Task with its Plan's status. The
- * Session must be the caller's (else `not_found`/`forbidden`), and the Task
- * must belong to the Project (else `not_found`).
- */
 async function loadAction(
   { tx, now }: CoordinationContext,
   input: TaskActionInput,
@@ -132,7 +106,6 @@ async function loadAction(
   };
 }
 
-/** The conflict for a Task whose claim the caller does not currently hold. */
 function notHolderConflict(loaded: LoadedAction, now: Date): ClaimConflict {
   const { holder, task: row, session } = loaded;
   if (holder && holder.id !== session.id && isClaimUsable(row, holder, now)) {
@@ -144,21 +117,10 @@ function notHolderConflict(loaded: LoadedAction, now: Date): ClaimConflict {
   );
 }
 
-/** Condition on `task`: the caller holds a current (unexpired) claim. */
 function heldBy(sessionId: string, now: Date): SQL {
   return and(claimedBy(sessionId), gt(task.leaseExpiresAt, now)) as SQL;
 }
 
-/**
- * Claims a Task for the caller's live Session. The Plan must be active and
- * the Task not done. Succeeds when the Task is unclaimed, its lease has
- * expired or its holder is not live (stale, ended or abandoned); the old
- * claim is released with a `system` Event effective when it lapsed. A live
- * competing claim is a conflict naming the holder, unless `steal` is set,
- * which writes `task.released` with reason `stolen` for the former holder,
- * then `task.claimed` naming it in `stolenFromSessionId`. The holder repeating
- * its valid claim is a no-op: no lease extension, no Event.
- */
 export async function claimTask(
   db: Db,
   input: TaskActionInput & { steal?: boolean },
@@ -213,7 +175,6 @@ export async function claimTask(
           now,
         });
       } else {
-        // The old claim had lapsed: record when, attributed to the system.
         const holderState = sessionState(holder, now);
         const leaseLapsed = before.leaseExpiresAt.getTime() <= now.getTime();
         const reason = leaseLapsed
@@ -252,13 +213,6 @@ export async function claimTask(
   });
 }
 
-/**
- * Releases the caller's claim on a Task, keeping its progress status. An
- * unclaimed Task, or one whose only claim has lapsed and belongs to another
- * Session, is a no-op, recognized before the liveness check so a retried
- * release succeeds. A live claim of another Session is a conflict. A claim
- * of the caller whose lease expired is released as `lease_expired`.
- */
 export async function releaseTask(db: Db, input: TaskActionInput): Promise<TaskActionResult> {
   return taskAction<object>(db, input, async (context) => {
     const { tx, now } = context;
@@ -287,11 +241,6 @@ export async function releaseTask(db: Db, input: TaskActionInput): Promise<TaskA
   });
 }
 
-/**
- * Starts work on a Task: `todo` or `blocked` to `in_progress`, clearing the
- * block reason. Needs the caller's current claim and an active Plan (a paused
- * Plan allows no start). Already `in_progress` is a no-op.
- */
 export async function startTask(db: Db, input: TaskActionInput): Promise<TaskActionResult> {
   return taskAction<object>(db, input, async (context) => {
     const { tx, now } = context;
@@ -339,11 +288,6 @@ export async function startTask(db: Db, input: TaskActionInput): Promise<TaskAct
   });
 }
 
-/**
- * Marks a Task blocked with a reason, keeping the caller's claim and lease.
- * Needs the caller's current claim; allowed in an active or paused Plan. The
- * same reason again is a no-op; a new reason replaces it.
- */
 export async function blockTask(
   db: Db,
   input: TaskActionInput & { reason: string },
@@ -368,7 +312,6 @@ export async function blockTask(
       .set({
         status: "blocked",
         blockReason: input.reason,
-        // A new reason on a blocked Task keeps the time it became blocked.
         blockedAt: before.status === "blocked" ? before.blockedAt : now,
         updatedAt: now,
       })
@@ -389,11 +332,6 @@ export async function blockTask(
   });
 }
 
-/**
- * Marks a Task done and clears its claim. Needs the caller's current claim;
- * allowed in an active or paused Plan. A Task that is already done is a
- * no-op, so a retried `done` succeeds.
- */
 export async function doneTask(db: Db, input: TaskActionInput): Promise<TaskActionResult> {
   return taskAction<object>(db, input, async (context) => {
     const { tx, now } = context;
@@ -434,7 +372,6 @@ export async function doneTask(db: Db, input: TaskActionInput): Promise<TaskActi
   });
 }
 
-/** Block and done work in active and paused Plans only. */
 function closedPlanConflict(status: PlanStatus): Conflict | undefined {
   if (status === "active" || status === "paused") return undefined;
   return conflict(`The Plan is ${status}; its Tasks cannot change.`);

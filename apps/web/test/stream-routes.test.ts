@@ -6,14 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import * as dashboardRoute from "../src/app/api/dashboard/projects/[projectId]/events/stream/route";
 import * as v1Route from "../src/app/api/v1/projects/[id]/events/stream/route";
 
-// Next.js reads each stream route's `maxDuration` statically, so the routes
-// export a literal; this ties it to the contract (ADR-0010). Neither handler
-// runs here: the auth and database modules are stand-ins.
-
 vi.mock("../src/server/auth", () => ({ auth: {} }));
 vi.mock("../src/server/db", () => ({ getDb: () => ({}) }));
 
-/** Time a stream needs past its rotation to send its last frames and close. */
 const ROTATION_MARGIN_SECONDS = 5;
 
 describe("Event stream routes", () => {

@@ -1,10 +1,5 @@
 import type { TrackerBlogStatus, TrackerIssueState, TrackerScanKind } from "@hivemind/db/schema";
 
-// What `getTrackerSnapshot` returns, and what the page and `pnpm tracker
-// snapshot` show. Every timestamp is an ISO 8601 string and every `date` is
-// `YYYY-MM-DD`, so a snapshot survives JSON and the server/client boundary
-// unchanged. `updatedAt` is the value to send back with an update or delete.
-
 export type ScanKind = TrackerScanKind;
 export type BlogStatus = TrackerBlogStatus;
 export type IssueState = TrackerIssueState;
@@ -35,7 +30,6 @@ export interface BlogIdeaView {
   notes: string | null;
   prNumbers: number[];
   status: BlogStatus;
-  /** The publication date, `YYYY-MM-DD`; null unless published. */
   publishedAt: string | null;
   publishedUrl: string | null;
   sortOrder: number;
@@ -73,7 +67,6 @@ export interface BacklogPhaseView {
   issues: BacklogIssueView[];
 }
 
-/** The Backlog tab's "Up next": the first unfinished step of the first open issue. */
 export interface NextStepView {
   phaseTitle: string;
   issueNumber: number;
@@ -83,14 +76,10 @@ export interface NextStepView {
 
 export interface TrackerSnapshot {
   readAt: string;
-  /** The newest scan of each kind, by completion time. */
   gitScan: TrackerScanView | null;
   backlogScan: TrackerScanView | null;
-  /** Newest date first, then by title. */
   changelog: ChangelogEntryView[];
-  /** By sortOrder, then creation. */
   blogIdeas: BlogIdeaView[];
-  /** Phases, their issues and the issues' steps, each by sortOrder, then creation. */
   backlog: BacklogPhaseView[];
   nextStep: NextStepView | null;
 }

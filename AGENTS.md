@@ -68,13 +68,19 @@ pnpm build
 - After changing the dashboard, its Event stream or its live updates, run `pnpm test:e2e` too, once under `next dev` and once with `E2E_SERVER=start` after `pnpm build`. How the feed and the browser converge is in `docs/dashboard.md`.
 - `apps/web` uses Cache Components, so navigating away hides a layout in a React Activity rather than unmounting it, and Back shows it again without a server render. Client state in a layout, such as the dashboard's live-update registry, must survive that detach and reattach: a lost-access state must stay lost, and restored data must be refreshed.
 
+### Comments
+
+- Don't write code comments (ADR-0020). Say what code does with names, types and tests; put why it is that way in an ADR; file an issue for a workaround instead of explaining it. Directives such as `biome-ignore` and `@ts-expect-error` are allowed.
+- `pnpm lint` runs `pnpm lint:comments check`, a ratchet against `packages/comment-lint/baseline.json`. When you delete comments, run `pnpm lint:comments update` and commit the lower baseline. Never raise it with `--allow-increase` to get to green.
+- To burn down the comments that remain, use `/delete-comment`.
+
 ### Naming
 
 - Say "login session" (`loginSession`) for better-auth's `session` rows. Session means an agent run. The other qualified terms are in `CONTEXT.md` → Naming rules.
 
 ### References
 
-- Code comments and docs cite only what a reader of the repo can open: an ADR, a file under `docs/`, a code path, or a GitHub issue or PR. Plans, decision logs and notes kept outside the repo are summarized in an ADR first, then cited there.
+- Docs cite only what a reader of the repo can open: an ADR, a file under `docs/`, a code path, or a GitHub issue or PR. Plans, decision logs and notes kept outside the repo are summarized in an ADR first, then cited there.
 
 ### Untrusted content
 

@@ -14,18 +14,10 @@ import { cliVersion, readTarGz } from "../scripts/release-assets.ts";
 import { startServer } from "./helpers/api-server.ts";
 import { shippedBinary } from "./helpers/binaries.ts";
 
-// The npm launcher as users get it: packed with `npm pack`, installed globally
-// into a temp prefix from the tarballs (offline, no registry), and run through
-// the `hivemind` bin npm links. One install uses the real binary from
-// `pnpm build`; another uses a compiled fixture whose exit and signal
-// behavior the tests control.
-
 const root = mkdtempSync(join(tmpdir(), "hivemind-npm-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 function npm(args: string[]) {
-  // From a temp cwd: npm in the repository would read the root package.json,
-  // whose devEngines asks for pnpm.
   const result = spawnSync("npm", args, {
     cwd: root,
     encoding: "utf8",
@@ -42,7 +34,6 @@ function npm(args: string[]) {
   return result.stdout;
 }
 
-/** Packs the launcher plus the host package around `binary` and installs them globally. */
 function install(name: string, binary: string, extra: string[] = []) {
   const outDir = join(root, name, "packed");
   mkdirSync(outDir, { recursive: true });
@@ -122,12 +113,6 @@ describe("npm launcher with the real binary", () => {
     expect(spawnSync(installed.bin, ["--no-such-flag"], { encoding: "utf8" }).status).toBe(1);
   });
 
-  // A terminal's Ctrl+C signals the whole foreground process group, so under
-  // the launcher the binary gets SIGINT twice: from the terminal and forwarded
-  // by the launcher. That must still be one clean cancel, exactly as when the
-  // binary runs on its own: exit 1 with the CANCELLED envelope, not exit 130.
-  // `detached` makes the spawned process lead a new group, as a shell does
-  // for a foreground job; the signal goes to the whole group.
   it.each([
     { via: "launcher", signal: "SIGINT", stall: "no answer" },
     { via: "launcher", signal: "SIGTERM", stall: "no answer" },
@@ -222,8 +207,6 @@ describe("npm launcher process handling", () => {
     expect((await done).signal).toBe("SIGTERM");
   });
 
-  // Platform selection, seen from the package the launcher asks for.
-  // `--import` overrides process.arch before the launcher reads it.
   function runAs(arch: string) {
     return spawnSync(
       process.execPath,

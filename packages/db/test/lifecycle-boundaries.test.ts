@@ -13,12 +13,6 @@ import { createTestDatabase, describeDb, type TestDatabase } from "../src/testin
 import { insertSession, insertTask } from "./support/fixtures.ts";
 import { ago, dbNow, later, MINUTE, setupProject } from "./support/lifecycle.ts";
 
-// The 5- and 30-minute Session thresholds and the 5-minute lease, exactly at
-// their inclusive boundaries and one millisecond either side. The SQL and
-// write paths take the transaction's `now` as a parameter, so the tests fix
-// it instead of racing the database clock (session.test.ts checks the same
-// thresholds through the public functions, with a margin).
-
 let testDb: TestDatabase;
 
 beforeAll(async () => {

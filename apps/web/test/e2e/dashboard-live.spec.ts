@@ -27,13 +27,6 @@ import {
   watchRscRequests,
 } from "./support";
 
-// Live updates on the dashboard (issue #11, step 7): real M2 mutations through
-// `/api/v1` change open pages without a reload, through the real cookie Event
-// stream. Transport faults come from routing the stream in the browser; access
-// loss from removing a membership or a login session while a page is open.
-// Events written by a newer deployment arrive as unavailable (issue #15).
-
-/** The browser's Event stream, for every Project. */
 const STREAM = "**/api/dashboard/projects/*/events/stream";
 
 let pool: pg.Pool;
@@ -48,7 +41,6 @@ test.afterAll(async () => {
   await pool?.end();
 });
 
-/** When each of the page's Event stream connections was opened (epoch ms). */
 function watchStreamConnections(page: Page): number[] {
   const opened: number[] = [];
   page.on("request", (request) => {
@@ -57,11 +49,6 @@ function watchStreamConnections(page: Page): number[] {
   return opened;
 }
 
-/**
- * The connections opened after the first `settled` ones each replaced the
- * previous one at the server's rotation, never sooner: a stream that fails
- * on an Event and retries it would reconnect within seconds.
- */
 function expectNoReconnectSince(opened: number[], settled: number) {
   for (let index = Math.max(settled, 1); index < opened.length; index++) {
     expect((opened[index] ?? 0) - (opened[index - 1] ?? 0)).toBeGreaterThanOrEqual(
@@ -70,7 +57,6 @@ function expectNoReconnectSince(opened: number[], settled: number) {
   }
 }
 
-/** A User with a Project, a Session attached to an active Plan, and a Task. */
 async function livePlan(browser: Parameters<typeof signedInPage>[0], agent: string) {
   const signedIn = await signedInPage(browser, users);
   const api = await coordinationApi(users, signedIn.user.id);
@@ -154,7 +140,6 @@ test("a claim, heartbeat, Scope change and Session end update the open overview,
     );
     await expect(sessionStatus).toHaveText(/Ended/, LIVE);
     await expect(sessionDetail.locator("strong", { hasText: "everything" })).toBeVisible(LIVE);
-    // Ending released the claim.
     await expect(taskRow).toContainText("unclaimed", LIVE);
   });
 
@@ -167,7 +152,6 @@ test("after the stream fails, the page resumes from its cursor and converges wit
   test.setTimeout(120_000);
   const { context, page, api, project, sessionId } = await livePlan(browser, "flaky-agent");
 
-  // Every connection attempt, and whether it was let through.
   const attempts: { lastEventId: string | undefined; failed: boolean }[] = [];
   let failing = false;
   await page.route(STREAM, async (route) => {
@@ -185,11 +169,9 @@ test("after the stream fails, the page resumes from its cursor and converges wit
   const fence = attempts[0]?.lastEventId;
   expect(fence).toBeTruthy();
 
-  // One change while connected, so the cursor moves past the fence.
   await api.addScope(project.id, sessionId, "src/before/**");
   await expect(scopes).toContainText("src/before/**", LIVE);
 
-  // Disconnect: going offline closes the stream, and every reconnect fails.
   failing = true;
   await context.setOffline(true);
   await expect(page.getByTestId("live-status")).toHaveAttribute("data-state", "offline", LIVE);
@@ -200,7 +182,6 @@ test("after the stream fails, the page resumes from its cursor and converges wit
   await api.heartbeat(project.id, sessionId, "idle");
   await api.addScope(project.id, sessionId, "src/failing/**");
 
-  // Let the next attempt through: it resumes from the processed cursor.
   failing = false;
   await expectLive(page);
   for (const pattern of ["src/before/**", "src/offline/**", "src/failing/**"]) {
@@ -213,8 +194,6 @@ test("after the stream fails, the page resumes from its cursor and converges wit
   expect(resumed?.lastEventId).not.toBe(fence);
   await expectNotReloaded(page);
 
-  // The timeline the live page converged to is the one a fresh read renders:
-  // no Event twice, none missing.
   const timeline = detail.getByTestId("timeline-item");
   const types = () => timeline.evaluateAll((items) => items.map((i) => i.dataset.eventType));
   await expect
@@ -247,7 +226,6 @@ test("removing the viewer's membership hides the open Project", async ({ browser
   await expect(page.locator("body")).not.toContainText("owner-agent");
   await expect(page.locator("body")).not.toContainText(owner.project.name);
 
-  // It stays hidden: a later change is not delivered, and a fresh navigation is not found.
   await owner.api.addScope(owner.project.id, owner.sessionId, "src/after-removal/**");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
@@ -287,8 +265,6 @@ test("Back after losing access does not show a page rendered before the loss", a
     LIVE,
   );
 
-  // Back shows the overview Next kept from before the loss, without a server
-  // render. Record whether it is ever put back in the document.
   await page.evaluate(() => {
     const state = window as unknown as { __overviewShown?: boolean };
     state.__overviewShown = false;
@@ -368,7 +344,6 @@ test("an Event from a newer deployment arrives as unavailable without its detail
   const readsBefore = rsc.readsOf(path);
   const items = page.getByTestId("plan-detail").getByTestId("timeline-item");
 
-  // A Plan log entry at a payload version this build does not know.
   const secret = canary();
   const future = await insertFutureEvent(pool, {
     projectId: project.id,
@@ -395,14 +370,11 @@ test("an Event from a newer deployment arrives as unavailable without its detail
     expect(await eventStreamText(page)).toContain("Known entry after the newer one");
   });
 
-  // Still live on the same connection, and access is untouched: an
-  // unavailable Event is an ordinary Event frame, not an access change.
   await expect(page.getByTestId("live-status")).toHaveAttribute("data-state", "live");
   await expect(page.getByTestId("project-access-lost")).toHaveCount(0);
   expectNoReconnectSince(connections, settled);
   await expectNotReloaded(page);
 
-  // The details reached neither the stream, the refreshes nor the page.
   const sse = await eventStreamText(page);
   expect(sse).toContain("event.unavailable");
   expect(sse).not.toContain(secret);
@@ -425,11 +397,6 @@ test("a newer deployment's Event moving a Session off the open Plan refreshes th
   const next = await api.createPlan(project.id, { title: "Next plan" });
   const leaving = await api.startSession(project.id, { agent: "leaving-agent", intent: "Move on" });
   await api.attach(project.id, leaving, former.key);
-  // A full first page of newer attached Sessions (DASHBOARD_PAGE_SIZE in
-  // src/server/dashboard/queries.ts) keeps the leaving Session off the Plan
-  // page, so the Event names no Plan, Task or Session the page shows. Only
-  // the Plan it left, in a payload this build cannot read, ties it to the
-  // page, and an unavailable Event refreshes every page.
   for (let index = 1; index <= 20; index++) {
     const filler = await api.startSession(project.id, {
       agent: `filler-agent-${index}`,
@@ -449,8 +416,6 @@ test("a newer deployment's Event moving a Session off the open Plan refreshes th
   await expect(attached).not.toContainText("leaving-agent");
   const readsBefore = rsc.readsOf(path);
 
-  // session.attached at a payload version this build does not know, whose
-  // `previousPlanId` it therefore cannot read.
   const secret = canary();
   const moved = await insertFutureEvent(pool, {
     projectId: project.id,

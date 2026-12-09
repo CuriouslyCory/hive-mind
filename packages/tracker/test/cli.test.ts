@@ -5,8 +5,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { describeFailure } from "../src/cli.ts";
 import { TRACKER_COMMAND_NAMES } from "../src/input.ts";
 
-// Runs the CLI the way `pnpm tracker` does: Node with type stripping, on the
-// source file. That also proves everything it imports loads without a build.
 const cliPath = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
 let testDb: TestDatabase;
@@ -152,7 +150,6 @@ describeDb("tracker CLI", () => {
   });
 
   it("reports a batch's database failure with the Postgres message and code", async () => {
-    // A database without the tracker tables, so the first query fails in Postgres.
     const unmigrated = await createTestDatabase({ migrate: false });
     try {
       const result = await runCli(["batch"], {

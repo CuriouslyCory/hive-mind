@@ -1,7 +1,5 @@
 import { Button } from "../../../../design-system/button";
 
-// One answer for a Project, Plan or Session that does not exist and for one
-// the User cannot read, so the page never reveals which it is.
 export default function NotFound() {
   return (
     <div className="app-message">

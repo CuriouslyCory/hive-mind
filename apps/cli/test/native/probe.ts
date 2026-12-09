@@ -1,17 +1,3 @@
-// Test and native-smoke harness, compiled with the same scripts/build.ts flags
-// as the shipped binary (never shipped itself). Each command prints one JSON
-// object on stdout. Secrets come from stdin or the environment, never argv.
-//
-//   probe info                          build constants, TTY state, selected stores
-//   probe http <url>                    GET with a bearer from HIVEMIND_PROBE_TOKEN
-//   probe store <id> get|set|delete <origin>
-//                                       one store call; `set` reads the secret from stdin
-//   probe roundtrip <id>                save/read/replace/read/delete/read under a
-//                                       unique service name; exit 0 only if all pass
-//
-// <id> is keychain | libsecret | file. HIVEMIND_PROBE_SERVICE overrides the
-// service name and HIVEMIND_PROBE_TIMEOUT_MS the secret-tool deadline.
-
 import { randomBytes } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,7 +56,6 @@ async function roundtrip(store: CredentialStore): Promise<boolean> {
   for (const [step, run, expected] of plan) {
     const result = await run();
     const ok = JSON.stringify(result) === JSON.stringify(expected);
-    // Report a mismatch, but never echo a result that holds a test secret.
     const safe = result && typeof result === "object" && "secret" in result ? "<secret>" : result;
     steps.push(ok ? { step, ok } : { step, ok, result: safe });
     if (!ok) break;
@@ -81,11 +66,6 @@ async function roundtrip(store: CredentialStore): Promise<boolean> {
   return passed && (addon === undefined || addon.ok);
 }
 
-/**
- * Native check for loadKeyringBinding: the addon this binary embeds sits in the
- * private extraction directory as an exact 0600 copy, and Bun extracted no
- * addon of its own into the temp directory during this run.
- */
 function addonCheck() {
   const embedded = embeddedAddonPath();
   const bytes = embedded === null ? undefined : readFileSync(embedded);
@@ -107,7 +87,6 @@ function addonCheck() {
         readFileSync(path).equals(bytes)
       );
     });
-  // Bun names its own extractions `.bun-<euid>-<hash>.node`.
   const temp = tmpdir();
   const tmpdirAddons = readdirSync(temp).filter(
     (name) => name.endsWith(".node") && lstatSync(join(temp, name)).mtimeMs >= STARTED - 1000,
@@ -135,7 +114,6 @@ async function main(): Promise<number> {
       defaultOrigin: DEFAULT_ORIGIN,
       interactive: isInteractive(),
       stores: selectStores().map((store) => store.id),
-      // Presence only, so a test can see whether a hostile .env leaked in.
       env: {
         HIVEMIND_URL: process.env.HIVEMIND_URL ?? null,
         HIVEMIND_TOKEN: process.env.HIVEMIND_TOKEN === undefined ? null : "set",
@@ -149,7 +127,6 @@ async function main(): Promise<number> {
     if (!url) throw new Error("usage: probe http <url>");
     const response = await fetch(url, {
       headers: { authorization: `Bearer ${process.env.HIVEMIND_PROBE_TOKEN ?? ""}` },
-      // Redirects are surfaced, never followed with the bearer attached.
       redirect: "manual",
     });
     const type = response.headers.get("content-type") ?? "";

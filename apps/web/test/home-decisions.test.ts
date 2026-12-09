@@ -9,11 +9,6 @@ import {
 import { type ApiHarness, createApiHarness, type SignedInUser } from "./support/api";
 import { insertFutureEvent } from "./support/future-events";
 
-// The home page's Decisions panel (src/server/dashboard/home-decisions.ts)
-// against a real database, with decisions recorded through the real
-// `/api/v1` handler: newest first across the Projects in scope, the `q`
-// filter, the limit, and actor attribution by User and Project key.
-
 describeDb("home dashboard decisions", () => {
   let api: ApiHarness;
   let owner: SignedInUser;
@@ -99,7 +94,6 @@ describeDb("home dashboard decisions", () => {
     const ownerSession = await startSession(owner.token, projectA, "claude-code");
     const keySession = await startSession(keyB.secret, projectB, "codex");
 
-    // Oldest first. A Plan log entry is not a decision.
     ids.queue = await decide(
       owner.token,
       projectA,
@@ -120,8 +114,6 @@ describeDb("home dashboard decisions", () => {
     );
     ids.quota = await decide(owner.token, projectA, planA2.key, "Cap uploads at 100% of quota.");
     ids.hidden = await decide(owner.token, projectC, planC.key, "Jittered, but out of scope.");
-    // The newest row: a decision written by a newer deployment, which this
-    // build cannot read. It matches every filter below and is never shown.
     await insertFutureEvent(api.testDb.db, {
       projectId: projectA,
       type: "plan.decision_recorded",
@@ -200,7 +192,6 @@ describeDb("home dashboard decisions", () => {
   });
 
   it("reads past unreadable rows in batches, up to DECISION_MAX_BATCHES of them", async () => {
-    /** One readable decision in a new Project, then `count` newer unreadable ones. */
     async function buried(count: number) {
       const projectId = await api.createProject(owner);
       const plan = await createPlan(owner.token, projectId);
@@ -214,10 +205,8 @@ describeDb("home dashboard decisions", () => {
       );
       return { id, projects: [{ id: projectId, name: "Buried" }] };
     }
-    // Found in the third batch.
     const reachable = await buried(2 * DECISION_BATCH_SIZE + 10);
     expect(await idsOf({ projects: reachable.projects, limit: 4 })).toEqual([reachable.id]);
-    // Every row the batches examine is unreadable, so the read stops there.
     const beyond = await buried(DECISION_MAX_BATCHES * DECISION_BATCH_SIZE);
     expect(await idsOf({ projects: beyond.projects, limit: 4 })).toEqual([]);
   });

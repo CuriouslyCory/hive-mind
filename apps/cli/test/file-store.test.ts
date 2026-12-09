@@ -18,9 +18,6 @@ import { configDir, createFileStore } from "../src/credentials/file.ts";
 import { readFileNoFollow, UnsafeFileError } from "../src/fs-safe.ts";
 import { json, PROBE_BINARY, type RunResult, runAsync, SHELL_BINARY } from "./helpers/binaries.ts";
 
-// Private-file credential store: the spike's round-trip and mode checks, plus
-// cli-core's hardening (symlinks, ownership, permissions, locking, concurrency).
-
 const root = mkdtempSync(join(tmpdir(), "hivemind-file-"));
 afterAll(() => {
   chmodSync(root, 0o700);
@@ -35,7 +32,6 @@ describe("configDir", () => {
   it("uses an absolute XDG_CONFIG_HOME, else ~/.config", () => {
     expect(configDir({ XDG_CONFIG_HOME: "/x/config" })).toBe("/x/config/hivemind");
     expect(configDir({})).toBe(join(homedir(), ".config", "hivemind"));
-    // A relative value would resolve against the working directory.
     expect(configDir({ XDG_CONFIG_HOME: "relative/config" })).toBe(
       join(homedir(), ".config", "hivemind"),
     );
@@ -69,7 +65,6 @@ describe("file store", () => {
     }
     expect(mode(dir)).toBe(0o700);
     expect(mode(join(dir, "credentials.json"))).toBe(0o600);
-    // Atomic write leaves no temporary files behind.
     expect(readdirSync(dir)).toEqual(["credentials.json"]);
   });
 
@@ -175,7 +170,6 @@ describe("file store hardening", () => {
     const fifoDir = join(fresh(), "hivemind");
     mkdirSync(fifoDir, { recursive: true, mode: 0o700 });
     spawnSync("mkfifo", [join(fifoDir, "credentials.json")]);
-    // Must not block waiting for a writer.
     expect(await createFileStore({ dir: fifoDir }).get(ORIGIN)).toMatchObject({
       ok: false,
       message: expect.stringContaining("not a regular file"),
@@ -203,7 +197,6 @@ describe("file store hardening", () => {
       message: expect.stringContaining("chmod 600"),
     });
     expect(mode(dir)).toBe(0o700);
-    // A write replaces the file with a private one, after which reads work again.
     expect(await store.set(ORIGIN, "rotated")).toEqual({ ok: true });
     expect(mode(join(dir, "credentials.json"))).toBe(0o600);
     expect(await store.get(ORIGIN)).toEqual({ ok: true, found: true, secret: "rotated" });

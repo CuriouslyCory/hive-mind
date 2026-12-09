@@ -3,11 +3,6 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { getDb as GetDb } from "../src/server/db";
 
-// The app's pool must survive Postgres closing an idle connection (Neon does
-// this; so does the browser tests' teardown). Without the pool's `error`
-// listener this test fails with an unhandled error: the event is thrown as an
-// uncaughtException, which in the server would end the process.
-
 describeDb("getDb", () => {
   let testDb: TestDatabase;
   let getDb: typeof GetDb;
@@ -21,8 +16,6 @@ describeDb("getDb", () => {
     vi.stubEnv("DATABASE_URL", testDb.url);
     vi.resetModules();
     ({ getDb } = await import("../src/server/db"));
-    // Creates the pool now: the environment is read on first use, and the
-    // config's unstubEnvs undoes these stubs before each test.
     getDb();
   });
 

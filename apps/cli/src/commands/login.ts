@@ -9,16 +9,12 @@ import {
 import { isCliError } from "../errors.ts";
 import { hivemindTokenSet, revokeLoginToken, STORE_DESCRIPTIONS } from "./shared.ts";
 
-/** Per-request timeout while polling; a slow answer is retried with backoff, not fatal. */
 const DEVICE_REQUEST_TIMEOUT_MS = 15_000;
 
 export interface LoginData {
   origin: string;
-  /** Where the login token is stored. The token itself is never printed. */
   credentialStore: "keychain" | "libsecret" | "file";
-  /** The User the login belongs to, or null if `/me` could not be read afterwards. */
   user: { id: string; name: string; email: string } | null;
-  /** HIVEMIND_TOKEN is set, so it (not this login) is what other commands use. */
   hivemindTokenSet: boolean;
 }
 
@@ -52,8 +48,6 @@ export const login: CommandDefinition = {
   examples: ["hivemind login", "hivemind login --server http://localhost:3000"],
   async run(context) {
     const { origin } = context.origin();
-    // Before the device flow: refusing after the user approved in the browser
-    // would waste the approval and mint a token only to revoke it.
     await context.credentials().checkReplaceable(origin);
     const tokenSet = hivemindTokenSet(context.env);
     if (tokenSet) {
@@ -102,9 +96,6 @@ export const login: CommandDefinition = {
       },
     });
 
-    // Read the login being replaced before `save` overwrites it. Best effort:
-    // one this run cannot read (a broken entry, a failing keyring) is replaced
-    // without being revoked, and the warning says so.
     const previous = await context
       .credentials()
       .readStored(origin)
@@ -119,7 +110,6 @@ export const login: CommandDefinition = {
     try {
       saved = await context.credentials().save(origin, accessToken);
     } catch (error) {
-      // Not stored anywhere, so nothing could ever use or revoke it later.
       const failure = await revokeLoginToken(context, {
         origin,
         token: accessToken,
@@ -134,8 +124,6 @@ export const login: CommandDefinition = {
     }
     for (const warning of saved.warnings) context.report.warn(warning);
     if (previous && previous.token !== accessToken) {
-      // Only after the new login is stored, so a failure here never leaves the
-      // user logged out; the old token would otherwise stay valid until it expires.
       const failure = await revokeLoginToken(context, previous);
       if (failure !== null) {
         context.report.warn(
@@ -152,8 +140,6 @@ export const login: CommandDefinition = {
       const me = await api.me();
       if (me.kind === "user") user = { id: me.user.id, name: me.user.name, email: me.user.email };
     } catch (error) {
-      // The login is stored and valid as far as the device flow is concerned;
-      // failing to show the name is not worth failing the command.
       const detail = isCliError(error) ? error.message : String(error);
       context.report.warn(`Logged in, but could not load your profile: ${detail}`);
     }

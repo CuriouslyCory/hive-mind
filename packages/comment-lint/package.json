@@ -1,0 +1,25 @@
+{
+  "name": "@hivemind/comment-lint",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.29.17",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@babel/types": "^7.29.17",
+    "@hivemind/config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

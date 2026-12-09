@@ -21,15 +21,6 @@ import { type Event, event } from "../src/schema/event.ts";
 import { createTestDatabase, describeDb, type TestDatabase } from "../src/testing/harness.ts";
 import { insertProject } from "./support/fixtures.ts";
 
-// The safe-horizon feed against real concurrent transactions (issue #11,
-// "Acceptance and failure-focused tests"). Every writer below is its own
-// transaction on its own pooled connection.
-//
-// The horizon is cluster-wide: a transaction in another test file's database
-// holds it back as much as one here. So assertions that something is withheld
-// rely only on transactions this file holds open, and assertions that
-// something arrives poll until it does, with a deadline.
-
 let testDb: TestDatabase;
 
 beforeAll(async () => {
@@ -48,7 +39,6 @@ type Step =
   | { kind: "run"; fn: (tx: Transaction) => Promise<unknown>; done: PromiseWithResolvers<unknown> }
   | { kind: "commit" | "rollback" };
 
-/** A transaction kept open on its own connection until the test ends it. */
 interface HeldTransaction {
   run<T>(fn: (tx: Transaction) => Promise<T>): Promise<T>;
   commit(): Promise<void>;
@@ -57,8 +47,6 @@ interface HeldTransaction {
 
 const openTransactions = new Set<HeldTransaction>();
 
-// A failed assertion must not leave a transaction holding the horizon back
-// for every other test file on the server.
 afterEach(async () => {
   for (const held of openTransactions) await held.rollback();
 });
@@ -67,7 +55,6 @@ async function holdTransaction(db: Db): Promise<HeldTransaction> {
   let next = Promise.withResolvers<Step>();
   const started = Promise.withResolvers<void>();
   const finished = db.transaction(async (tx) => {
-    // A bug must fail the run, not hang it.
     await tx.execute(sql`set local statement_timeout = '10s'`);
     await tx.execute(sql`set local lock_timeout = '5s'`);
     started.resolve();
@@ -75,7 +62,6 @@ async function holdTransaction(db: Db): Promise<HeldTransaction> {
       const step = await next.promise;
       next = Promise.withResolvers<Step>();
       if (step.kind !== "run") {
-        // Throws, which rolls back.
         if (step.kind === "rollback") tx.rollback();
         return;
       }
@@ -86,7 +72,6 @@ async function holdTransaction(db: Db): Promise<HeldTransaction> {
       }
     }
   });
-  // Surfaces a failure to start; `commit` and `rollback` await `finished`.
   await Promise.race([started.promise, finished]);
   const end = async (kind: "commit" | "rollback") => {
     if (!openTransactions.delete(held)) return;
@@ -110,7 +95,6 @@ async function holdTransaction(db: Db): Promise<HeldTransaction> {
   return held;
 }
 
-/** Inserts an Event through M2's writer, inside `tx`. */
 function writeEvent(tx: Transaction, projectId: string, message: string): Promise<Event> {
   return insertEvent(tx, {
     projectId,
@@ -121,7 +105,6 @@ function writeEvent(tx: Transaction, projectId: string, message: string): Promis
   });
 }
 
-/** Writes and commits one Event in its own transaction. */
 function commitEvent(projectId: string, message: string): Promise<Event> {
   return testDb.db.transaction((tx) => writeEvent(tx, projectId, message));
 }
@@ -137,10 +120,6 @@ async function currentXid(tx: Transaction): Promise<string> {
   return xid;
 }
 
-/**
- * Polls from `from`, as a stream would, until `done` holds for everything
- * delivered so far. Fails on a duplicate delivery or the deadline.
- */
 async function drain(
   projectId: string,
   from: FeedPosition,
@@ -178,7 +157,6 @@ async function drain(
 const hasAll = (wanted: Event[]) => (events: Event[]) =>
   wanted.every((row) => events.some((delivered) => delivered.id === row.id));
 
-/** A seq-only reader's poll: Events with a greater seq than the cursor (ADR-0010's hazard). */
 function naivePoll(projectId: string, afterSeq: string) {
   return testDb.db
     .select()
@@ -192,15 +170,12 @@ describeDb("event feed: commit order", () => {
     const projectId = await newProject();
     const fence = await withFeedSnapshot(testDb.db, async ({ fence }) => fence);
 
-    // A writes first, so it has the smaller seq and transaction id, and stays open.
     const a = await holdTransaction(testDb.db);
     const eventA = await a.run((tx) => writeEvent(tx, projectId, "A"));
-    // B writes later and commits first.
     const eventB = await commitEvent(projectId, "B");
     expect(BigInt(eventA.seq)).toBeLessThan(BigInt(eventB.seq));
     expect(BigInt(eventA.writerXid)).toBeLessThan(BigInt(eventB.writerXid));
 
-    // B is committed, but A could still commit below it: nothing is safe yet.
     const early = await pollEventFeed(testDb.db, { projectId, after: fence, limit: 100 });
     expect(early.events).toEqual([]);
     expect(early.next).toEqual(fence);
@@ -218,18 +193,15 @@ describeDb("event feed: commit order", () => {
     const eventA = await a.run((tx) => writeEvent(tx, projectId, "A"));
     const eventB = await commitEvent(projectId, "B");
 
-    // The seq-only reader sees B, and its cursor moves past A's seq.
     const first = await naivePoll(projectId, "0");
     expect(first.map((row) => row.id)).toEqual([eventB.id]);
     const cursor = eventB.seq;
 
     await a.commit();
-    // A is committed now, but below the cursor: the seq-only reader never sends it.
     expect(await naivePoll(projectId, cursor)).toEqual([]);
     const all = await naivePoll(projectId, "0");
     expect(all.map((row) => row.id)).toEqual([eventA.id, eventB.id]);
 
-    // The feed, resumed from where it was, delivers A.
     const { events } = await drain(projectId, FEED_ORIGIN, hasAll([eventA, eventB]));
     expect(events.map((row) => row.id)).toEqual([eventA.id, eventB.id]);
   });
@@ -237,10 +209,8 @@ describeDb("event feed: commit order", () => {
   it("resumes by (writer_xid, seq), not seq, when an older transaction writes the later seq", async () => {
     const projectId = await newProject();
     const otherProject = await newProject();
-    // `older` takes its transaction id first, writing elsewhere.
     const older = await holdTransaction(testDb.db);
     await older.run((tx) => writeEvent(tx, otherProject, "first write"));
-    // `younger` then writes the smaller seq in this Project and stays open.
     const younger = await holdTransaction(testDb.db);
     const low = await younger.run((tx) => writeEvent(tx, projectId, "low seq"));
     const high = await older.run((tx) => writeEvent(tx, projectId, "high seq"));
@@ -248,7 +218,6 @@ describeDb("event feed: commit order", () => {
     expect(BigInt(high.writerXid)).toBeLessThan(BigInt(low.writerXid));
     expect(BigInt(high.seq)).toBeGreaterThan(BigInt(low.seq));
 
-    // `high` is safe while `younger` runs; a seq cursor would now pass `low`.
     const first = await drain(projectId, FEED_ORIGIN, hasAll([high]));
     expect(first.events.map((row) => row.id)).toEqual([high.id]);
 
@@ -291,7 +260,6 @@ describeDb("event feed: commit order", () => {
   it("delivers more than one batch of Events across polls without loss or duplicates", async () => {
     const projectId = await newProject();
     const written: Event[] = [];
-    // Interleave two writers so seq order and (writer_xid, seq) order differ.
     for (let round = 0; round < 5; round++) {
       const first = await holdTransaction(testDb.db);
       const second = await holdTransaction(testDb.db);
@@ -307,7 +275,6 @@ describeDb("event feed: commit order", () => {
     }
     expect(written).toHaveLength(250);
 
-    // Asking for more than the cap returns at most the cap.
     const { events, batchSizes } = await drain(projectId, FEED_ORIGIN, hasAll(written), {
       limit: 500,
     });
@@ -325,7 +292,6 @@ describeDb("event feed: commit order", () => {
     const message = "x".repeat(1000);
     const written: Event[] = [];
     for (let index = 0; index < 4; index++) written.push(await commitEvent(projectId, message));
-    // `{"message": "xxx…"}` in jsonb's text form.
     const perEvent = 1000 + 15 + FEED_EVENT_OVERHEAD_BYTES;
     await drain(projectId, FEED_ORIGIN, hasAll(written));
 
@@ -358,23 +324,18 @@ describeDb("event feed: commit order", () => {
     const poll = (after: FeedPosition, limit: number, maxBytes?: number) =>
       pollEventFeed(testDb.db, { projectId, after, limit, maxBytes });
 
-    // The budget stops the batch after two of four Events.
     const cut = await poll(FEED_ORIGIN, 100, perEvent * 2);
     expect(cut.events).toHaveLength(2);
     expect(cut.truncated).toBe(true);
-    // Everything fits.
     const all = await poll(FEED_ORIGIN, 100, perEvent * 4);
     expect(all.events).toHaveLength(4);
     expect(all.truncated).toBe(false);
-    // The Event limit, not the budget, stops it: the caller sees a full batch.
     const limited = await poll(FEED_ORIGIN, 2, perEvent * 4);
     expect(limited.events).toHaveLength(2);
     expect(limited.truncated).toBe(false);
-    // The last two fit exactly; nothing follows them.
     const rest = await poll(cut.next, 100, perEvent * 2);
     expect(rest.events.map((row) => row.id)).toEqual(written.slice(2).map((row) => row.id));
     expect(rest.truncated).toBe(false);
-    // An empty poll.
     const empty = await poll(rest.next, 100, perEvent);
     expect(empty.events).toEqual([]);
     expect(empty.truncated).toBe(false);
@@ -382,7 +343,6 @@ describeDb("event feed: commit order", () => {
 
   it("orders and resumes exactly above Number.MAX_SAFE_INTEGER", async () => {
     const projectId = await newProject();
-    // The next two seqs are 2^53 and 2^53 + 1, equal as JavaScript numbers.
     await testDb.pool.query(
       "select setval(pg_get_serial_sequence('event', 'seq'), 9007199254740991)",
     );
@@ -395,7 +355,6 @@ describeDb("event feed: commit order", () => {
     const { events } = await drain(projectId, FEED_ORIGIN, hasAll(written), { limit: 1 });
     expect(events.map((row) => row.seq)).toEqual(["9007199254740992", "9007199254740993"]);
 
-    // A writer_xid above every assigned transaction id is never below the horizon.
     const highXid = "18446744073709551615";
     const forged = await commitEvent(projectId, "forged");
     await testDb.pool.query("update event set writer_xid = $1::xid8 where id = $2", [
@@ -479,25 +438,20 @@ describeDb("event feed: snapshot handoff", () => {
           (await tx.select({ id: event.id }).from(event).where(eq(event.projectId, projectId)))
             .length;
         const seenBefore = await count();
-        // Another connection commits a mutation while the projection is read.
         during = await commitEvent(projectId, "during");
         return { fence, seenBefore, seenAfter: await count() };
       },
     );
-    // The projection saw the snapshot only.
     expect(seenBefore).toBe(1);
     expect(seenAfter).toBe(1);
     expect(fence.seq).toBe("0");
     expect(await isIssuableFeedPosition(testDb.db, fence)).toBe(true);
 
-    // Committed between the snapshot and attaching the stream.
     const between = await commitEvent(projectId, "between");
     if (!during) throw new Error("unreachable");
     const { events } = await drain(projectId, fence, hasAll([during, between]));
     const ids = events.map((row) => row.id);
     expect(ids.indexOf(during.id)).toBeLessThan(ids.indexOf(between.id));
-    // The snapshot already showed `old`; it is redelivered only if a transaction
-    // older than it was still running when the snapshot was taken.
     expect(ids.includes(old.id)).toBe(BigInt(old.writerXid) >= BigInt(fence.xid));
   });
 
@@ -522,8 +476,6 @@ describeDb("event feed: snapshot handoff", () => {
     const written = await writer.run((tx) => writeEvent(tx, projectId, "at the fence"));
     const xid = await writer.run(currentXid);
 
-    // The fence is the oldest running transaction id; wait until other test
-    // files' transactions older than the writer have ended.
     let fence: FeedPosition | undefined;
     const deadline = Date.now() + DELIVERY_DEADLINE_MS;
     while (fence?.xid !== xid) {
@@ -547,7 +499,6 @@ describeDb("event feed: snapshot handoff", () => {
     const otherProject = await newProject();
     await holder.run((tx) => writeEvent(tx, otherProject, "held"));
     const fence = await withFeedSnapshot(testDb.db, async ({ tx, fence }) => {
-      // The snapshot keeps its horizon even after the holder commits.
       await holder.commit();
       expect(await readFeedHorizon(tx)).toBe(fence.xid);
       return fence;
@@ -564,7 +515,6 @@ describeDb("event feed: an unrelated open transaction", () => {
       const otherProject = await newProject();
       const fence = await withFeedSnapshot(testDb.db, async ({ fence }) => fence);
 
-      // Holds a transaction id while writing elsewhere.
       const unrelated = await holdTransaction(testDb.db);
       await unrelated.run((tx) => writeEvent(tx, otherProject, "elsewhere"));
       const newer = await commitEvent(projectId, "newer");
@@ -623,7 +573,6 @@ describeDb("event feed: position validation", () => {
     expect(await isIssuableFeedPosition(testDb.db, FEED_ORIGIN)).toBe(true);
     expect(await isIssuableFeedPosition(testDb.db, feedPositionOf(written))).toBe(true);
     expect(await isIssuableFeedPosition(testDb.db, { xid: xmax, seq: "0" })).toBe(true);
-    // Never compared with the greatest stored Event: a fence above it is valid.
     expect(BigInt(xmax)).toBeGreaterThan(BigInt(written.writerXid));
 
     const future = (BigInt(xmax) + 1_000_000n).toString();

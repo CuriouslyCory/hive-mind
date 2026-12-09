@@ -31,7 +31,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await api.close();
   harness.os.failWith = null;
-  // A terminal manager, so a login left in the OS store is cleaned up too.
   await terminalManager().remove(api.origin);
 });
 
@@ -54,7 +53,6 @@ async function loginAs(token = USER_TOKEN): Promise<void> {
 }
 
 let repoCounter = 0;
-/** A fresh git repository (real `git init`) with a nested directory; returns both paths. */
 function gitRepo(remote?: string): { root: string; nested: string } {
   const root = join(scratch, `repo-${repoCounter++}`);
   const nested = join(root, "packages", "app");
@@ -76,11 +74,6 @@ function bound(dir: string): unknown {
   return JSON.parse(readFileSync(join(dir, ".hivemind.json"), "utf8"));
 }
 
-/**
- * A fetch that forwards to the fake backend, except that a POST to a path
- * ending in `createSuffix` gets `respond()` instead: the server created the
- * thing, but the answer is unusable.
- */
 function failingCreate(createSuffix: string, respond: (init?: RequestInit) => Response) {
   return async (input: URL | Request | string, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -89,7 +82,6 @@ function failingCreate(createSuffix: string, respond: (init?: RequestInit) => Re
   };
 }
 
-/** Headers and the start of a body, then nothing until the request's signal aborts. */
 function stalledBody(init?: RequestInit): Response {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -108,11 +100,6 @@ const garbledBody = () =>
 
 const gatewayTimeout = () => new Response("FUNCTION_INVOCATION_TIMEOUT", { status: 504 });
 
-/**
- * A stalled body that aborts `controller` once the fake fetch has handed it
- * out. Aborting on a timer instead races the request on a slow runner: an
- * abort before the request is sent is a plain cancellation, not a lost answer.
- */
 function stalledThenAborted(controller: AbortController) {
   return (init?: RequestInit): Response => {
     const response = stalledBody(init);
@@ -270,7 +257,6 @@ describe("login over a stored login", () => {
   });
 
   it("warns that a login it cannot read was replaced without being revoked", async () => {
-    // A pointer to a store this platform does not have (a config dir copied from a Mac).
     mkdirSync(harness.configDir, { recursive: true, mode: 0o700 });
     writeFileSync(
       join(harness.configDir, "credentials.json"),
@@ -306,7 +292,6 @@ describe("login over a stored login", () => {
     });
     const [issued] = api.issuedTokens;
     expect(signOuts()).toEqual([expect.objectContaining({ authorization: `Bearer ${issued}` })]);
-    // The previous login is untouched and still valid.
     expect((await manager().readStored(api.origin))?.token).toBe(USER_TOKEN);
     expect(api.users.has(USER_TOKEN)).toBe(true);
   });
@@ -363,7 +348,6 @@ describe("logout", () => {
     expect(api.requests).toEqual([]);
     expect(harness.os.items.get(api.origin)).toBe(USER_TOKEN);
 
-    // The pointer survived, so a terminal logout can still revoke the token.
     const later = await run(["logout", "--json"], { interactive: true });
     expect(later.code, later.stderr).toBe(0);
     expect(data(later.stdout)).toMatchObject({ removed: true, revoked: true });
@@ -410,7 +394,6 @@ describe("init", () => {
       repoUrl: "https://github.com/acme/widgets.git",
     });
 
-    // A rerun reuses the Project and leaves the file alone.
     const again = await run(["init", "--name", "Widgets", "--slug", "widgets", "--json"], {
       cwd: root,
     });
@@ -465,7 +448,6 @@ describe("init", () => {
     const cases = [
       { respond: stalledThenAborted(controller), code: "CANCELLED", signal: controller.signal },
       { respond: garbledBody, code: "INVALID_RESPONSE", signal: undefined },
-      // A 5xx may come after the commit, e.g. a platform gateway timeout.
       { respond: gatewayTimeout, code: "GATEWAY_TIMEOUT", signal: undefined },
     ];
     for (const { respond, code, signal } of cases) {
@@ -485,7 +467,7 @@ describe("init", () => {
   });
 
   it("names the Project id when it was created but the file cannot be written", async () => {
-    if (process.getuid?.() === 0) return; // root ignores the read-only directory
+    if (process.getuid?.() === 0) return;
     await loginAs();
     const { root } = gitRepo();
     chmodSync(root, 0o555);
@@ -501,7 +483,6 @@ describe("init", () => {
     const message = (onlyJsonLine(result.stdout) as { error: { message: string } }).error.message;
     expect(message).toContain(`Project ${created?.id} was created on the server`);
     expect(message).toContain(`hivemind init --project ${created?.id}`);
-    // The suggested rerun finishes the job without creating anything else.
     const rerun = await run(["init", "--project", created?.id ?? "", "--json"], { cwd: root });
     expect(data(rerun.stdout)).toMatchObject({ config: { status: "created" } });
     expect(api.projects.size).toBe(1);
@@ -642,7 +623,6 @@ describe("key", () => {
       { respond: stalledThenAborted(controller), code: "CANCELLED", signal: controller.signal },
       { respond: garbledBody, code: "INVALID_RESPONSE", signal: undefined },
       {
-        // Valid JSON without the secret: the key exists, but we cannot show it.
         respond: () => Response.json({ projectKey: { id: "x" } }, { status: 201 }),
         code: "INVALID_RESPONSE",
         signal: undefined,

@@ -6,19 +6,10 @@ import { describeEvent } from "../src/server/dashboard/event-text";
 import { SafeMarkdown, safeLinkUrl } from "../src/server/dashboard/markdown";
 import { canary } from "./support/future-events";
 
-// The dashboard's markdown renderer with hostile input (issue #11, "Shared
-// content"): nothing in the output may run script, load a resource or carry
-// an attribute the document chose, while ordinary formatting survives.
-
 function render(source: string, headingOffset?: number): string {
   return renderToStaticMarkup(createElement(SafeMarkdown, { source, headingOffset }));
 }
 
-/**
- * Nothing in rendered HTML that could execute or fetch. Text is escaped
- * (`<` becomes `&lt;`), so every `<` starts a real tag; only tags are checked
- * for attributes, since hostile words may stay visible as inert text.
- */
 function expectInert(html: string) {
   expect(html).not.toMatch(
     /<(?:script|iframe|object|embed|style|img|svg|math|form|input|link|meta)/i,
@@ -98,7 +89,6 @@ describe("SafeMarkdown", () => {
       ].join("\n"),
     );
     expectInert(html);
-    // Only the renderer's own wrapper and paragraphs remain.
     expect(html.replace(/^<div class="markdown">/, "")).not.toMatch(/<(?:a|b|div|span)\b/);
     expect(html).toContain("inline");
   });
@@ -197,7 +187,6 @@ describe("SafeMarkdown", () => {
       "status: superseded",
       "---",
     ].join("\n");
-    // What the ADR page renders: the file after its frontmatter.
     const parsed = parseAdrContent(contents);
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
     const html = render(parsed.adr.body);
@@ -207,12 +196,9 @@ describe("SafeMarkdown", () => {
     expect(html).not.toContain("../README.md");
     expect(html).toContain("<span>ADR-0004</span>");
     expect(html).toContain("<span>up</span>");
-    // The real frontmatter is not in the body; a later `---` block is a rule
-    // and a heading, never metadata.
     expect(html).not.toContain("2026-10-01");
     expect(html).toContain("<hr/>");
     expect(html).toContain("<h4>status: superseded</h4>");
-    // The title as the page shows it: plain text.
     expect(renderToStaticMarkup(createElement("h1", null, parsed.adr.title))).toBe(
       "<h1>Use &lt;img src=x onerror=alert(1)&gt;</h1>",
     );

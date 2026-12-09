@@ -16,10 +16,6 @@ import { useTracker } from "./runner";
 import { ScanCard } from "./scan-card";
 import { DeleteButton, nextSortOrder, TimeText, useEditor } from "./shared";
 
-// The Backlog tab (docs/tracker.md → Backlog): Up next, then phases, their
-// GitHub issues and each issue's steps. Copying a prompt marks its step
-// complete.
-
 const ADD_PHASE_ID = "tracker-add-phase";
 const UP_NEXT_HEADING_ID = "tracker-up-next";
 
@@ -30,7 +26,6 @@ type BacklogEdit =
 
 type Editor = ReturnType<typeof useEditor<BacklogEdit>>;
 
-/** An issue with nothing left to do: closed, or with steps that are all complete. */
 function isFinished(issue: BacklogIssueView): boolean {
   if (issue.state === "closed") return true;
   return issue.steps.length > 0 && issue.steps.every((step) => step.completedAt !== null);
@@ -70,9 +65,6 @@ export function BacklogTab({
     return () => root.removeEventListener("focusin", onFocusIn);
   }, []);
 
-  // A refresh can remove the focused control: completing an issue's last step
-  // while completed issues are hidden removes its checkbox. Focus then moves
-  // to Up next, which names the step after it, instead of falling to <body>.
   useEffect(() => {
     const last = lastFocused.current;
     if (last === null || last.isConnected) return;
@@ -439,10 +431,6 @@ function Step({
   );
 }
 
-/**
- * A step's completion checkbox. It shows the requested state until the
- * refreshed step arrives (its `updatedAt` changes) or the write fails.
- */
 function StepCheckbox({ step, id }: { step: BacklogStepView; id: string }) {
   const { setStepComplete } = useTracker();
   const [requested, setRequested] = useState<{ checked: boolean; at: string } | null>(null);

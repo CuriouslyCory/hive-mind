@@ -7,10 +7,6 @@ import {
   SESSION_TABS,
 } from "./home-types";
 
-// The home page's state lives in its search params, so a filtered view is a
-// link and a live refresh re-reads exactly what is on screen. Defaults are
-// left out of the URL.
-
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,7 +28,6 @@ function oneOf<T extends string>(values: readonly T[], value: string | undefined
   return values.includes(value as T) ? (value as T) : fallback;
 }
 
-/** Reads the page state from search params. Unknown or malformed values fall back to the defaults. */
 export function parseHomeParams(searchParams: SearchParams): HomeParams {
   const project = first(searchParams.project);
   return {
@@ -45,7 +40,6 @@ export function parseHomeParams(searchParams: SearchParams): HomeParams {
   };
 }
 
-/** The `/` URL for `params` with `patch` applied, omitting defaults. */
 export function homeHref(params: HomeParams, patch: Partial<HomeParams> = {}): string {
   const next = { ...params, ...patch };
   const search = new URLSearchParams();

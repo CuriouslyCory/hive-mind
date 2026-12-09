@@ -55,7 +55,6 @@ function makeEvent(xid: number, seq: number, overrides: Record<string, unknown> 
 
 type TestEvent = ReturnType<typeof makeEvent>;
 
-/** oRPC's own encoder, as the server's OpenAPI handler writes each yielded frame. */
 const eventMessage = (event: TestEvent) =>
   encodeEventMessage({
     event: "message",
@@ -68,10 +67,6 @@ const heartbeat = (withheld = false) =>
   frameMessage({ type: "heartbeat", serverTime: "2026-10-01T00:00:00.000Z", withheld });
 
 const encoder = new TextEncoder();
-
-// ---------------------------------------------------------------------------
-// Fakes
-// ---------------------------------------------------------------------------
 
 interface Connection {
   lastEventId: string | null;
@@ -99,9 +94,7 @@ class FakeServer {
     const safely = (action: () => void) => {
       try {
         action();
-      } catch {
-        // Already closed or errored.
-      }
+      } catch {}
     };
     signal.addEventListener("abort", () =>
       safely(() => controller.error(new DOMException("aborted", "AbortError"))),
@@ -146,10 +139,8 @@ class FakeWindow extends EventTarget {
   }
 }
 
-/** Lets fetch, stream reads and promise chains run (timers stay fake). */
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** Advances fake time, then lets what the timers started run. */
 async function advance(ms: number) {
   await vi.advanceTimersByTimeAsync(ms);
   await flush();
@@ -190,10 +181,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-// ---------------------------------------------------------------------------
-// Decoding
-// ---------------------------------------------------------------------------
 
 describe("BoundedSseDecoder", () => {
   const wire = `${encodeEventMessage({ comments: [""] })}${eventMessage(makeEvent(101, 1))}${heartbeat()}`;
@@ -322,10 +309,6 @@ describe("interpretSseMessage", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Engine
-// ---------------------------------------------------------------------------
-
 describe("createProjectEventStream", () => {
   it("reads frames produced by oRPC's OpenAPI handler", async () => {
     const event = makeEvent(101, 1);
@@ -355,8 +338,6 @@ describe("createProjectEventStream", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(stream.getSnapshot()).toMatchObject({ cursor: eventCursor, withheld: true });
 
-    // The generator ended within a moment, so the client backs off and then
-    // resumes from the Event it processed.
     expect(stream.getSnapshot().status).toMatchObject({ kind: "reconnecting", attempt: 1 });
     await advance(1000);
     expect(lastEventIds).toEqual([FENCE, eventCursor]);
@@ -387,16 +368,13 @@ describe("createProjectEventStream", () => {
     const second = makeEvent(101, 2);
     server.last.send(eventMessage(first) + eventMessage(second));
     await flush();
-    // The second Event arrived during the first refresh.
     await finishRefresh();
     expect(refresh).toHaveBeenCalledTimes(2);
     await finishRefresh();
 
-    // At-least-once replay after a reconnect.
     server.last.fail();
     await flush();
     await advance(1000);
-    // Going live again reconciles once (time-based state may have changed).
     server.last.send(heartbeat());
     await flush();
     expect(refresh).toHaveBeenCalledTimes(3);
@@ -500,7 +478,6 @@ describe("createProjectEventStream", () => {
   });
 
   it("advances past an event.unavailable Event, refreshing once and applying a redelivery once", async () => {
-    // A Plan page the Event does not name: only the unknown type refreshes it.
     const planId = randomUUID();
     const { server, refresh, finishRefresh, stream } = setup({
       shouldRefresh: (event) => shouldRefreshFor({ kind: "plan", planId }, event),
@@ -522,12 +499,10 @@ describe("createProjectEventStream", () => {
     await flush();
     expect(refresh).toHaveBeenCalledTimes(1);
 
-    // At-least-once replay after a reconnect, which resumes past it.
     server.last.fail();
     await flush();
     await advance(1000);
     expect(server.last.lastEventId).toBe(cursorAt(101, 1));
-    // Going live again reconciles once; the replayed Event adds nothing.
     server.last.send(heartbeat());
     await flush();
     expect(refresh).toHaveBeenCalledTimes(2);
@@ -585,13 +560,10 @@ describe("createProjectEventStream", () => {
     await flush();
     expect(stream.getSnapshot().status).toMatchObject({ kind: "reconnecting" });
     expect(refresh).toHaveBeenCalledTimes(1);
-    // It waits for the fresh render rather than reconnecting without a cursor.
     await advance(30_000);
     expect(server.connections).toHaveLength(1);
-    // The rejected cursor itself is not a fresh fence.
     expect(stream.adoptFence(FENCE)).toBe(false);
 
-    // The refreshed page registers the fence of its new snapshot.
     const fresh = cursorAt(90, 0);
     expect(stream.adoptFence(fresh)).toBe(true);
     await flush();
@@ -606,7 +578,6 @@ describe("createProjectEventStream", () => {
     });
     await finishRefresh();
     expect(stream.getSnapshot().status).toEqual({ kind: "live" });
-    // Outside a resnapshot, a page's fence is not adopted.
     expect(stream.adoptFence(cursorAt(95, 0))).toBe(false);
     stream.close();
   });
@@ -642,12 +613,10 @@ describe("createProjectEventStream", () => {
     server.last.send(eventMessage(makeEvent(101, 1)));
     await flush();
     expect(refresh).toHaveBeenCalledTimes(1);
-    // The connection is rejected on resume while that refresh is in flight.
     server.responders.push(badRequest);
     server.last.end();
     await advance(1_000);
     expect(stream.getSnapshot().status).toMatchObject({ kind: "reconnecting" });
-    // A render read before the rejection is not fresh.
     expect(stream.adoptFence(cursorAt(90, 0))).toBe(false);
     await finishRefresh();
     expect(refresh).toHaveBeenCalledTimes(2);
@@ -735,7 +704,6 @@ describe("createProjectEventStream", () => {
     expect(server.last.lastEventId).toBe(cursorAt(101, 1));
     expect(stream.getSnapshot().status.kind).toBe("live");
 
-    // The backoff starts over after the healthy connection.
     server.last.fail();
     await flush();
     const status = stream.getSnapshot().status;
@@ -867,10 +835,6 @@ describe("createProjectEventStream", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Filters
-// ---------------------------------------------------------------------------
-
 describe("live update filters", () => {
   const planId = randomUUID();
   const taskId = randomUUID();
@@ -910,7 +874,6 @@ describe("live update filters", () => {
       false,
     );
     expect(affectsPlan(asStream({ type: "brand.new" }), scope)).toBe(true);
-    // ADR Events name their ADR in the payload and change nothing on a Plan page.
     for (const type of ["adr.reserved", "adr.synced"]) {
       expect(affectsPlan(asStream({ type, actorSessionId: sessionId }), scope)).toBe(false);
     }
@@ -931,14 +894,12 @@ describe("live update filters", () => {
       true,
     );
     expect(affectsSession(asStream({ type: "task.blocked", taskId }), scope)).toBe(true);
-    // It shows only its Plan's key, which never changes.
     expect(affectsSession(asStream({ type: "plan.status_changed", planId }), scope)).toBe(false);
     expect(affectsSession(asStream({ type: "task.added", planId }), scope)).toBe(false);
     expect(
       affectsSession(asStream({ type: "session.started", sessionId: randomUUID() }), scope),
     ).toBe(false);
     expect(affectsSession(asStream({ type: "brand.new" }), scope)).toBe(true);
-    // An ADR reserved through the Session is in its timeline; other ADR Events are not.
     expect(
       affectsSession(asStream({ type: "adr.reserved", actorSessionId: sessionId }), scope),
     ).toBe(true);
@@ -956,14 +917,11 @@ describe("live update filters", () => {
         type: "adr.synced",
         payload: { added: changes.length, updated: 0, removed: 0, changes, truncated },
       });
-    // [Event, ADR list, ADR 2's page, Plan page, Session page]
     const table: [StreamEvent, boolean, boolean, boolean, boolean][] = [
       [reserved(2), true, true, false, false],
       [reserved(7), true, false, false, false],
-      // Reserved through the Session: it is in that Session's timeline.
       [reserved(7, { actorSessionId: sessionId }), true, false, false, true],
       [synced([{ number: 2, change: "updated" }]), true, true, false, false],
-      // ADR 9 may supersede ADR 2, which the payload cannot say.
       [synced([{ number: 9, change: "added" }]), true, true, false, false],
       [synced([], true), true, true, false, false],
       [asStream({ type: "plan.updated", planId }), false, false, true, false],
@@ -979,7 +937,6 @@ describe("live update filters", () => {
       expect(shouldRefreshFor(sessionScope, event), event.type).toBe(session);
       expect(shouldRefreshFor({ kind: "project" }, event), event.type).toBe(true);
     }
-    // A number in another form, or a payload without one, is not this ADR's reservation.
     expect(
       affectsAdr(asStream({ type: "adr.reserved", payload: { number: "2" } }), { number: 2 }),
     ).toBe(false);
@@ -989,8 +946,6 @@ describe("live update filters", () => {
   });
 
   it("refreshes every page for event.unavailable, including the Plan a Session left", () => {
-    // A newer session.attached as this build reads it: the Session and the
-    // Plan it joined, without the payload that named the Plan it left.
     const unavailable = asStream({
       type: UNAVAILABLE_EVENT_TYPE,
       payload: {},
@@ -1007,8 +962,6 @@ describe("live update filters", () => {
     ] as const) {
       expect(shouldRefreshFor(scope, unavailable)).toBe(true);
     }
-    // Why the type cannot stay session.attached with its payload withheld:
-    // the Plan the Session left would not refresh.
     const withheld = { ...unavailable, type: "session.attached" };
     expect(shouldRefreshFor({ kind: "plan", planId }, withheld)).toBe(false);
   });

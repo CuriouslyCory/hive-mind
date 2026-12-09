@@ -27,10 +27,6 @@ import {
   waitForLockWaiters,
 } from "./support/lifecycle.ts";
 
-// Races between coordination operations, each on its own connection. A
-// holder transaction keeps the Project lock while the contenders queue
-// behind it (the lock grants waiters in arrival order), then lets them run.
-
 let testDb: TestDatabase;
 let pools: ReturnType<typeof onePools>;
 
@@ -70,7 +66,6 @@ async function setup(sessions: number) {
   return { ...base, sessions: rows, as, heartbeat };
 }
 
-/** Starts `operations` in order, each queued on the lock before the next starts. */
 async function queueBehindLock<T>(
   projectId: string,
   operations: ((index: number) => Promise<T>)[],
@@ -110,11 +105,6 @@ describeDb("coordination races", () => {
   });
 
   it("a heartbeat racing a claim at lease expiry cannot clear the new claim", async () => {
-    // A's lease has expired. B claims the Task while A heartbeats. A third
-    // transaction holds the Task's row lock so B's claim waits inside its
-    // transaction while A's heartbeat starts; without the Project lock, the
-    // heartbeat would read A's expired claim before B commits and then clear
-    // B's claim.
     const { project, task, sessions, as, heartbeat } = await setup(2);
     const [a, b] = sessions;
     if (!a || !b) throw new Error("setup");
@@ -251,8 +241,6 @@ describeDb("coordination races", () => {
     }
   });
 
-  // ADR-0014: the transaction rechecks access once it holds the Project lock,
-  // so a revocation committed while a request waited for the lock stops it.
   it("refuses a change whose caller lost access while it waited for the lock", async () => {
     const revocations = [
       {

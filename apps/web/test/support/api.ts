@@ -4,21 +4,11 @@ import { type TestHelpers, testUtils } from "better-auth/plugins";
 import { createApiHandler } from "../../src/server/api/router";
 import { allowedHosts, createAuth } from "../../src/server/auth";
 
-// Harness for `/api/v1` tests: a fresh migrated database, a real better-auth
-// instance on it (with the app's plugins, plus testUtils), and the same
-// request handler the Next.js route serves. Requests run in process.
-//
-// Credentials are real: a user's bearer token is the token of a login
-// session row created by better-auth (what the device flow hands the CLI),
-// and Project keys come from `POST /projects/{id}/keys`.
-
 export const ORIGIN = "http://localhost:3000";
 
 export interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
-  /** Sent as `Authorization: Bearer <token>`. */
   token?: string;
-  /** JSON-encoded unless it is already a string. */
   body?: unknown;
   headers?: Record<string, string>;
 }
@@ -27,15 +17,12 @@ export interface SignedInUser {
   id: string;
   name: string;
   email: string;
-  /** The user's personal organization, which they own. */
   organizationId: string;
-  /** Login session token, used as a bearer token. */
   token: string;
 }
 
 export type ApiHarness = Awaited<ReturnType<typeof createApiHarness>>;
 
-/** Call in `beforeAll` inside `describeDb`; call `drop` in `afterAll`. */
 export async function createApiHarness() {
   const testDb: TestDatabase = await createTestDatabase();
   const auth = createAuth({
@@ -53,7 +40,6 @@ export async function createApiHarness() {
   const test = ((await auth.$context) as unknown as { test: TestHelpers }).test;
   const handle = createApiHandler(() => ({ auth, db: testDb.db }));
 
-  /** A request to `/api/v1<path>` through the route handler. */
   async function request(path: string, options: RequestOptions = {}): Promise<Response> {
     const headers = new Headers(options.headers);
     if (options.token !== undefined) headers.set("authorization", `Bearer ${options.token}`);
@@ -71,7 +57,6 @@ export async function createApiHarness() {
     );
   }
 
-  /** A new user with their personal organization and a fresh login session. */
   async function signUp(): Promise<SignedInUser> {
     const user = await test.saveUser(test.createUser());
     const membership = await testDb.db.query.member.findFirst({
@@ -88,7 +73,6 @@ export async function createApiHarness() {
     };
   }
 
-  /** Adds `user` to an organization with `role`. */
   async function addMember(organizationId: string, userId: string, role: string) {
     await testDb.pool.query(
       "insert into member (organization_id, user_id, role) values ($1, $2, $3)",
@@ -105,7 +89,6 @@ export async function createApiHarness() {
 
   let projectCount = 0;
 
-  /** Creates a Project through the API and returns its id. */
   async function createProject(owner: SignedInUser, organizationId = owner.organizationId) {
     projectCount += 1;
     const response = await request("/projects", {
@@ -117,7 +100,6 @@ export async function createApiHarness() {
     return project.id;
   }
 
-  /** Creates a Project key through the API. */
   async function createKey(
     owner: SignedInUser,
     projectId: string,
@@ -150,7 +132,6 @@ export async function createApiHarness() {
   };
 }
 
-/** The `code` of an error response, after checking it is JSON with the contract's shape. */
 export async function errorCode(response: Response): Promise<string> {
   const body = (await response.json()) as { code?: unknown; status?: unknown; message?: unknown };
   if (body.status !== response.status || typeof body.message !== "string") {

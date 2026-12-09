@@ -12,12 +12,10 @@ import {
 const declared = (value: string) => ({ source: "declared", value }) as const;
 const touched = (value: string) => ({ source: "touched", value }) as const;
 
-/** Compares two declared patterns in a fresh context. */
 function intersect(a: string, b: string, context = new ScopeMatchContext()) {
   return context.compare(declared(a), declared(b));
 }
 
-/** Matches a declared pattern against a touched path in a fresh context. */
 function matches(pattern: string, path: string): boolean {
   return new ScopeMatchContext().compare(declared(pattern), touched(path)).status === "overlap";
 }
@@ -71,7 +69,6 @@ describe("normalizeDeclaredPattern", () => {
   it("bounds a pattern at 256 bytes of UTF-8, counting multi-byte characters", () => {
     expect(normalizeDeclaredPattern("a".repeat(256)).status).toBe("valid");
     expect(normalizeDeclaredPattern("a".repeat(257))).toMatchObject({ reason: "too_long" });
-    // 85 three-byte characters are 255 bytes.
     expect(normalizeDeclaredPattern(`${"日".repeat(85)}*`).status).toBe("valid");
     expect(normalizeDeclaredPattern(`${"日".repeat(85)}**`)).toMatchObject({ reason: "too_long" });
     expect(normalizeDeclaredPattern("😀".repeat(64)).status).toBe("valid");
@@ -152,11 +149,8 @@ describe("declared/declared intersection", () => {
     ["*", "*/*"],
     ["src/**", "apps/**"],
     ["a/*/b", "a/b"],
-    // The only common string is `..`, which is not a path.
     [".?", "?."],
-    // The only common string is `a/../b`.
     ["a/.?/b", "a/?./b"],
-    // The only common string is `a/./b`.
     ["a/.*/b", "a/?/b"],
   ])("%j and %j are disjoint", (a, b) => {
     expect(intersect(a, b)).toEqual({ status: "disjoint" });
@@ -169,15 +163,11 @@ describe("declared/declared intersection", () => {
     ["packages/**/x", "packages/x", "packages/x"],
     ["src/*", "src/**", "src/a"],
     ["**", "**", "a"],
-    // `*` may match nothing, and `.ts` is a dotfile.
     ["*.ts", "**", ".ts"],
-    // Shortest common string `a//b` has an empty segment.
     ["a/*/b", "a/**/b", "a/c/b"],
-    // Shortest common strings `.` and `..` are not paths.
     ["*", ".*", ".a"],
     ["**/*", ".?", ".a"],
     ["*/x", "..*/x", "..a/x"],
-    // Dotfiles and dot-directories are not special.
     ["**/config", ".git/*", ".git/config"],
     ["日*", "*本", "日本"],
     ["?.md", "😀*", "😀.md"],
@@ -200,13 +190,10 @@ describe("declared/declared intersection", () => {
       status: "unknown",
       reason: "state_budget_exhausted",
     });
-    // A pair that fits the budget still decides.
     expect(intersect("a", "b", context)).toEqual({ status: "disjoint" });
   });
 
   it("decides large patterns within the default budget, and not below what they need", () => {
-    // Two 256-byte patterns whose `?*` runs can advance independently: the
-    // search visits about 64,000 states before proving them disjoint.
     const a = `${"?*".repeat(127)}/x`;
     const b = `${"*?".repeat(127)}/y`;
     expect(new TextEncoder().encode(a)).toHaveLength(256);
@@ -259,7 +246,6 @@ describe("declared/touched and touched/touched comparison", () => {
   });
 });
 
-/** An independent matcher: splits into segments and recurses. */
 function bruteMatch(pattern: string, path: string): boolean {
   const patternSegments = pattern.split("/");
   const pathSegments = path.split("/");
@@ -283,7 +269,6 @@ function bruteMatch(pattern: string, path: string): boolean {
   return walk(0, 0);
 }
 
-/** A small seeded generator, so a failure reproduces. */
 function random(seed: number) {
   let state = seed;
   return (n: number) => {
@@ -302,7 +287,6 @@ function randomPattern(next: (n: number) => number): string {
   }
 }
 
-/** Every normalized path over `alphabet` up to `maxLength`, shortest first. */
 function allPaths(alphabet: string, maxLength: number): string[] {
   let level = [""];
   const paths: string[] = [];
@@ -338,7 +322,6 @@ describe("cross-check against a brute-force matcher", () => {
         expect(shortest, label).toBeUndefined();
       }
     }
-    // The generator must exercise both outcomes for the check to mean anything.
     expect(outcomes.overlap).toBeGreaterThan(50);
     expect(outcomes.disjoint).toBeGreaterThan(50);
   });
@@ -467,7 +450,6 @@ describe("findScopeOverlaps", () => {
     );
     expect(context.comparisonsUsed).toBe(SCOPE_COMPARISON_BUDGET);
     expect(report.complete).toBe(false);
-    // Every Session shares `shared.ts`, budget or not.
     expect(report.overlaps.filter((overlap) => overlap.witness === "shared.ts")).toHaveLength(
       sessions,
     );
@@ -476,9 +458,6 @@ describe("findScopeOverlaps", () => {
     );
     expect(exhausted).toBeDefined();
     if (exhausted?.kind !== "comparison_budget_exhausted") return;
-    // `src/**` vs `shared.ts` is compared once; then each other Session
-    // needs two comparisons, `shared.ts` and `src/**` against its `dirN/**`.
-    // The last two Sessions get one of their four.
     expect(exhausted.skippedComparisons).toBe(3);
     expect(exhausted.sessionIds).toEqual([`o${sessions - 2}`, `o${sessions - 1}`]);
   });

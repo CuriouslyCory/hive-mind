@@ -19,7 +19,6 @@ import { CliError } from "../src/errors.ts";
 import { bindingDirFor, findProjectConfig } from "../src/project-resolution.ts";
 import { runAsync, SHELL_BINARY } from "./helpers/binaries.ts";
 
-// realpath: on macOS tmpdir() is behind a symlink, and discovery reports physical paths.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "hivemind-config-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let counter = 0;
@@ -33,11 +32,6 @@ const ID_A = "3e0c4c38-8f3b-4c55-9d2f-0b9f6b1f3a21";
 const ID_B = "9a1d6e2f-4b7c-4d8e-8f9a-1b2c3d4e5f60";
 const config = (projectId: string) => serializeHivemindConfig({ version: 1, projectId });
 
-/**
- * Runs the shell once per argv, holding every process at a barrier until all
- * of them have started, then releasing them together. Without it, process
- * start-up spreads the writers out and a read-then-write race can go unseen.
- */
 async function released(argvs: string[][], options: { cwd: string; env: NodeJS.ProcessEnv }) {
   const barrier = mkdtempSync(join(root, "barrier-"));
   const runs = Promise.all(
@@ -151,7 +145,6 @@ describe("discovery", () => {
     const elsewhere = join(top, "elsewhere");
     mkdirSync(elsewhere);
     symlinkSync(join(top, "repo", "sub"), join(elsewhere, "link"));
-    // Logically elsewhere/link's parent has no file of its own; physically it is repo/.
     writeFileSync(join(elsewhere, CONFIG_FILENAME), config(ID_A));
     expect(await findProjectConfig({ cwd: join(elsewhere, "link") })).toMatchObject({
       dir: join(top, "repo"),
@@ -174,12 +167,10 @@ describe("git worktrees", () => {
     writeFileSync(join(repo, "README"), "x");
     git(repo, "add", "README");
     git(repo, "commit", "-q", "-m", "initial");
-    // A branch from before the binding existed, checked out *inside* the main worktree.
     git(repo, "worktree", "add", "-q", join(repo, ".worktrees", "old"), "-b", "old");
     writeFileSync(join(repo, CONFIG_FILENAME), config(ID_A));
     git(repo, "add", CONFIG_FILENAME);
     git(repo, "commit", "-q", "-m", "bind");
-    // Branches with the binding: one nested, one beside the repository.
     git(repo, "worktree", "add", "-q", join(repo, ".worktrees", "new"), "-b", "new");
     const sibling = join(repo, "..", "sibling");
     git(repo, "worktree", "add", "-q", sibling, "-b", "sibling");
@@ -200,7 +191,6 @@ describe("git worktrees", () => {
     });
     expect(await findProjectConfig({ cwd: sibling })).toMatchObject({ dir: sibling });
     expect(await findProjectConfig({ cwd: repo })).toMatchObject({ dir: repo });
-    // The old branch has no binding: the enclosing main checkout's file is not inherited.
     expect(await findProjectConfig({ cwd: old })).toBeNull();
     expect(await bindingDirFor({ cwd: join(nested, "src", "deep") })).toBe(nested);
     expect(await bindingDirFor({ cwd: old })).toBe(old);

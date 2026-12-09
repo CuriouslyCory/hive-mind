@@ -48,17 +48,6 @@ import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { projectEvent } from "../src/server/event-projection";
 
-// The Event catalog of @hivemind/db (src/event.ts) and the contract's
-// `knownEventSchema` must name the same types, versions and payloads. Reads
-// are tolerant: a row the reader cannot decode is returned as
-// `event.unavailable` (ADR-0015), so a writer that drifted from the contract
-// would no longer fail a read, only hide its own details. This test therefore
-// checks writers strictly and on its own terms: it writes one Event of every
-// type through the db helpers, builds each DTO from the row's columns, and
-// requires the strict known schema to accept it unchanged and the projection
-// to return it as it is, never as unavailable.
-
-/** The DTO a reader must return for `row`, built from its columns alone. */
 function dtoOf(row: EventRow) {
   return {
     id: row.id,
@@ -99,7 +88,6 @@ describeDb("the Event catalog", () => {
     for (const [type, version] of Object.entries(EVENT_PAYLOAD_VERSIONS)) {
       expect([type, version]).toEqual([type, EVENT_PAYLOAD_VERSION]);
     }
-    // `event.unavailable` is response-only; no writer may use its namespace.
     expect(Object.keys(EVENT_PAYLOAD_VERSIONS).filter((type) => type.startsWith("event."))).toEqual(
       [],
     );
@@ -116,7 +104,6 @@ describeDb("the Event catalog", () => {
       .values({ name: slug, email: `${slug}@example.com`, githubLogin: slug })
       .returning();
     if (!org || !user) throw new Error("setup");
-    // Mutations recheck Membership under the Project lock.
     await db.insert(schema.member).values({ organizationId: org.id, userId: user.id });
     const [project] = await db
       .insert(schema.project)
@@ -189,7 +176,6 @@ describeDb("the Event catalog", () => {
     expect(await claimTask(db, work(a, first.id))).toMatchObject(ok);
     expect(await endSession(db, { ...own(a), summary: "Done" })).toMatchObject(ok);
 
-    // B lapses with a claim: the sweep records stale, abandoned and the release.
     expect(await claimTask(db, work(b, first.id))).toMatchObject(ok);
     await db
       .update(schema.agentSession)
@@ -208,7 +194,6 @@ describeDb("the Event catalog", () => {
     ).toMatchObject({ sessionsAbandoned: 1, claimsReleased: 1 });
     expect(await endSession(db, { ...own(b), summary: "Late" })).toMatchObject(ok);
 
-    // Plans and Tasks.
     const writer = { projectId: project.id, principal };
     const planId = randomUUID();
     expect(await createPlan(db, { ...writer, id: planId, title: "Second" })).toMatchObject({
@@ -237,8 +222,6 @@ describeDb("the Event catalog", () => {
       changed: true,
     });
 
-    // Scopes and a touched-path collection, then a collection superseded
-    // before it was finalized, which loses coverage for good.
     const c = await start();
     const added = await addDeclaredScope(db, { ...own(c), pattern: "apps/web/**" });
     if (added.status !== "ok") throw new Error(`addDeclaredScope: ${added.status}`);
@@ -265,8 +248,6 @@ describeDb("the Event catalog", () => {
     expect(await heartbeatSession(db, { ...own(c), collectionId: randomUUID() })).toMatchObject(ok);
     expect(await heartbeatSession(db, { ...own(c), collectionId: randomUUID() })).toMatchObject(ok);
 
-    // ADRs: a reservation acted through a Session, then syncs that add,
-    // update, remove and restore ADRs, through the writers the API calls.
     expect(
       await reserveAdr(db, {
         ...own(c),
@@ -334,7 +315,6 @@ describeDb("the Event catalog", () => {
     const versions = new Map<string, number>(Object.entries(EVENT_PAYLOAD_VERSIONS));
     for (const row of rows) {
       const dto = dtoOf(row);
-      // Strict: undeclared, missing or mistyped fields throw here.
       expect(knownEventSchema.parse(dto)).toEqual(dto);
       expect([row.type, row.payloadVersion]).toEqual([row.type, versions.get(row.type)]);
       const projected = projectEvent(row);

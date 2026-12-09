@@ -5,31 +5,16 @@ import { createClient, createPool } from "../connection.ts";
 import { createDb, type Db } from "../index.ts";
 import { runMigrations } from "../migrate.ts";
 
-// Test harness for code that needs a real Postgres database. Each test file
-// gets its own freshly created and migrated database on the server named by
-// TEST_DATABASE_URL, so files can run in parallel without sharing state.
-//
-// Locally, with `docker compose up -d` at the repo root:
-//   TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres
-
 const testDatabaseUrl = process.env.TEST_DATABASE_URL || undefined;
 const inCi = Boolean(process.env.CI) && process.env.CI !== "false" && process.env.CI !== "0";
 
 export interface TestDatabase {
-  /** A pool connected to the test database. `drop` ends it. */
   pool: pg.Pool;
   db: Db;
-  /** Connection URL for the test database. */
   url: string;
-  /** Ends the pool and drops the database. Call it in `afterAll`. */
   drop: () => Promise<void>;
 }
 
-/**
- * Creates a database with a random name on the TEST_DATABASE_URL server and
- * applies every migration to it, unless `migrate` is false. Throws if
- * TEST_DATABASE_URL is unset, so call it only inside `describeDb`.
- */
 export async function createTestDatabase({ migrate = true } = {}): Promise<TestDatabase> {
   if (!testDatabaseUrl) {
     throw new Error("TEST_DATABASE_URL is not set.");
@@ -58,11 +43,6 @@ export async function createTestDatabase({ migrate = true } = {}): Promise<TestD
   };
 }
 
-/**
- * `describe` for tests that need Postgres. Without TEST_DATABASE_URL the block
- * is skipped locally but fails in CI, so a misconfigured CI job cannot pass by
- * skipping every database test.
- */
 export function describeDb(name: string, fn: () => void): void {
   if (testDatabaseUrl) {
     describe(name, fn);
@@ -73,7 +53,6 @@ export function describeDb(name: string, fn: () => void): void {
       });
     });
   } else {
-    // Vitest drops console output from files whose tests are all skipped.
     process.stderr.write(`Skipping "${name}": TEST_DATABASE_URL is not set.\n`);
     describe.skip(name, fn);
   }
@@ -81,11 +60,6 @@ export function describeDb(name: string, fn: () => void): void {
 
 async function dropDatabase(name: string): Promise<void> {
   await withAdminClient(async (client) => {
-    // pg-pool's end() resolves before its clients' backends have exited. A
-    // forced drop would terminate those backends, and a client that is still
-    // ending then emits an error nothing listens for, which fails the run.
-    // Wait briefly for them to go; `force` only covers connections a test
-    // leaked.
     const deadline = Date.now() + 5_000;
     while (Date.now() < deadline) {
       const result = await client.query<{ count: string }>(

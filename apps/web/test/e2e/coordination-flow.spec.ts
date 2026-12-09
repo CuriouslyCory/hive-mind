@@ -11,15 +11,6 @@ import { E2E_BASE_URL, e2eDatabaseUrl } from "./e2e-env";
 import { type FieldAddingProxy, startFieldAddingProxy } from "./field-adding-proxy";
 import { signedInPage, testUsers } from "./support";
 
-// M2 coordination with two compiled CLIs (issue #12, step 9): two linked git
-// worktrees of one repository, each with the committed Project binding, run
-// one agent each. Agent A is the User (device login); agent B is a Project key
-// and talks to the app through a proxy that adds unknown fields to every JSON
-// answer, so every command B runs also checks that the CLI tolerates added
-// response fields (ADR-0009). This is CLI/API acceptance only: no dashboard and
-// no hooks; heartbeats are explicit `session heartbeat` runs.
-
-/** Built by `pnpm --filter @hivemind/cli build` (turbo runs it before test:e2e). */
 const CLI_BINARY = fileURLToPath(new URL("../../../cli/dist/hivemind", import.meta.url));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -115,8 +106,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   const { run } = runner;
   const suffix = randomUUID().slice(0, 8);
 
-  // --- Setup: the User logs in, binds a repository, commits the binding and
-  // creates a Project key; two linked worktrees get the binding from git.
   const { user, page } = await signedInPage(browser, users);
   const login = runner.start(["login", "--json"], { cwd: sandbox, server: E2E_BASE_URL });
   await expect
@@ -166,14 +155,12 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
     env: { HIVEMIND_TOKEN: secret },
     sessionId: "",
   };
-  /** Runs as the agent, with its Session (once started) in HIVEMIND_SESSION. */
   const as = (agent: Agent, argv: string[]) =>
     run(argv, {
       ...agent,
       env: { ...agent.env, ...(agent.sessionId ? { HIVEMIND_SESSION: agent.sessionId } : {}) },
     });
 
-  // --- Distinct Sessions, one per worktree. Human mode prints only the UUID.
   const startedA = await as(a, ["session", "start", "--agent", a.name, "--intent", a.intent]);
   expect(startedA.status, describeRun(startedA)).toBe(0);
   a.sessionId = startedA.stdout.trim();
@@ -197,7 +184,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
     intent: a.intent,
   });
 
-  // --- A Plan with two Tasks, attributed to A's Session; both Sessions attach to it.
   const planCreated = await as(a, [
     "plan",
     "create",
@@ -222,8 +208,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
     expect(attached.session.attachedPlanKey).toBe("PLAN-1");
   }
 
-  // --- Declared Scopes that overlap, then real edits in each worktree,
-  // uploaded as touched paths by explicit heartbeats.
   okData(await as(a, ["scope", "add", "src/parser/**", "--json"]));
   okData(await as(b, ["scope", "add", "src/**/*.ts", "--json"]));
   okData(await as(b, ["scope", "add", "docs/**", "--json"]));
@@ -254,7 +238,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
     expect(touched.items.map((scope) => scope.value).sort()).toEqual([...paths]);
   }
 
-  // Each agent sees the overlap with the other, declared and touched.
   const checkA = okData<{ items: OverlapDto[]; complete: boolean }>(
     await as(a, ["scope", "check", "--json"]),
   );
@@ -297,7 +280,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   expect(checkBHuman.status, describeRun(checkBHuman)).toBe(0);
   expect(checkBHuman.stdout).toContain(a.sessionId);
   expect(checkBHuman.stdout).toContain("src/parser/lexer.ts");
-  // ... and so does the Project status, from either side.
   const liveStatus = okData<{
     liveSessions: { session: SessionDto; touchedScopeCount: number }[];
     overlaps: OverlapDto[];
@@ -310,8 +292,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
     expect.objectContaining({ sessionId: a.sessionId, otherSessionId: b.sessionId }),
   );
 
-  // --- Both claim the lexer Task at once: one wins, the other gets exit 2
-  // naming the holder's Session UUID and intent.
   const [claimA, claimB] = await Promise.all([
     as(a, ["task", "claim", lexerTask, "--json"]),
     as(b, ["task", "claim", lexerTask, "--json"]),
@@ -337,7 +317,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   expect(lostHuman.stderr).toContain(holder.sessionId);
   expect(lostHuman.stderr).toContain(holder.intent);
 
-  // The holder starts the Task, logs progress and renews its lease.
   expect(
     okData<{ task: TaskDto }>(await as(holder, ["task", "start", lexerTask, "--json"])).task,
   ).toMatchObject({ status: "in_progress", claim: { sessionId: holder.sessionId } });
@@ -351,8 +330,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   const renewed = okData<HeartbeatData>(await as(holder, ["session", "heartbeat", "--json"]));
   expect(renewed.heartbeat.renewedClaims.items).toContain(lexerTask);
 
-  // --- The other agent takes the claim over with --steal; the former holder
-  // can no longer act on the Task.
   const stolen = await as(other, ["task", "claim", lexerTask, "--steal", "--json"]);
   expect(okData(stolen)).toMatchObject({
     task: { id: lexerTask, claim: { sessionId: other.sessionId } },
@@ -384,8 +361,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   const formerBeat = okData<HeartbeatData>(await as(holder, ["session", "heartbeat", "--json"]));
   expect(formerBeat.heartbeat.renewedClaims.items).not.toContain(lexerTask);
 
-  // The new holder finishes it and logs that; the former holder moves to the
-  // grammar Task and starts it.
   expect(
     okData<{ task: TaskDto }>(await as(other, ["task", "done", lexerTask, "--json"])).task,
   ).toMatchObject({ status: "done" });
@@ -394,8 +369,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   okData(await as(holder, ["task", "claim", grammarTask, "--json"]));
   okData(await as(holder, ["task", "start", grammarTask, "--json"]));
 
-  // A Session acts only for its own principal: the User and the key cannot
-  // act through each other's Session (FORBIDDEN, exit 3).
   const borrowedLog = await run(["plan", "log", "PLAN-1", "--message", "Not mine.", "--json"], {
     ...b,
     env: { ...b.env, HIVEMIND_SESSION: a.sessionId },
@@ -407,8 +380,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   });
   expect(failure(borrowedClaim, 3).code).toBe("FORBIDDEN");
 
-  // --- Final summaries. Ending releases claims and keeps Task progress; the
-  // same summary again is a no-op, a different one is a conflict.
   const otherSummary = "Finished the lexer after taking it over.";
   const ended = okData<{ session: SessionDto; changed: boolean }>(
     await as(other, ["session", "end", "--summary", otherSummary, "--json"]),
@@ -441,7 +412,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   const afterEnd = failure(await as(holder, ["task", "claim", grammarTask, "--json"]), 2);
   expect(afterEnd.code).toBe("CONFLICT");
 
-  // --- Eventual status and history, read without a Session.
   const noSession = { ...owner, cwd: worktreeA };
   const finalStatus = okData<{
     selectedSessionId: string | null;
@@ -480,7 +450,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   const messages = planLog.items
     .filter((event) => event.type === "plan.log_appended")
     .map((event) => event.payload.message);
-  // Newest first.
   expect(messages).toEqual([takeover, progress]);
   expect(planLog.items).toEqual(
     expect.arrayContaining([
@@ -505,7 +474,6 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
   expect(planLogHuman.stdout).toContain(takeover);
 
   for (const agent of [holder, other]) {
-    // B reads through the proxy: history of either Session, whoever owns it.
     const shown = okData<{
       session: SessionDto;
       scopes: { items: ScopeDto[] };
@@ -534,10 +502,7 @@ test("two worktrees coordinate a Plan through claims, Scopes, heartbeats, a stea
     [a.sessionId, b.sessionId].sort(),
   );
 
-  // --- Agent B's commands all went through the field-adding proxy.
   expect(proxy.changedAnswers()).toBeGreaterThan(20);
-  // No secret was printed or passed as an argument (except the one intended
-  // `key create` output on stdout).
   for (const entry of runner.transcript) {
     const ownOutput =
       entry.argv.includes("create") && entry.argv.includes("key")

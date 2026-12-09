@@ -20,8 +20,6 @@ describe("planBatches", () => {
   });
 
   it("closes a batch early when its JSON body would exceed 16 KiB", () => {
-    // 256-byte paths of control characters: each escapes to 6 bytes per
-    // character in JSON, so 16 of them would be about 24 KiB.
     const paths = Array.from(
       { length: 16 },
       (_, i) => `${String.fromCharCode(0x41 + i)}${"\u0001".repeat(255)}`,
@@ -32,7 +30,6 @@ describe("planBatches", () => {
     for (const [index, batch] of batches.entries()) {
       expect(batch.length).toBeLessThanOrEqual(MAX_COLLECTION_BATCH_PATHS);
       expect(batchBodyBytes(index, batch)).toBeLessThanOrEqual(MAX_MANAGEMENT_BODY_BYTES);
-      // Every batch is what the contract accepts.
       const input = { id: ID, sessionId: ID, collectionId: ID, batchIndex: index, paths: batch };
       expect(uploadCollectionBatchInputSchema.safeParse(input).success).toBe(true);
     }

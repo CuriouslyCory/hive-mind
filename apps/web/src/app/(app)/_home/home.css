@@ -1,13 +1,3 @@
-/* The signed-in home page, `/` (page.tsx and ./*.tsx), inside the app shell
-   (../_shell). Every rule is scoped under .hm-home: Next keeps global
-   stylesheets loaded after client navigation and Cache Components keeps a
-   visited page mounted but hidden, so an unscoped rule would reach the
-   Project pages. The element defaults, the focus ring and the theme come
-   from the design system's baseline (ADR-0019). Breakpoints are 1024px and
-   720px, as on the public pages. */
-
-/* Element defaults, at zero specificity so every class below and in the
-   design system wins over them. */
 :where(.hm-home) :where(h1, h2, p, ul, ol, dl, dd, figure) {
   margin: 0;
 }
@@ -31,7 +21,6 @@
   width: 1px;
 }
 
-/* Text helpers */
 .hm-home .home-eyebrow {
   font: 700 12px / 16px var(--font-sans);
   letter-spacing: 0.06em;
@@ -80,8 +69,6 @@
   text-underline-offset: 3px;
 }
 
-/* Body: the Projects rail and the page's content, side by side; the rail
-   wraps above the content when there is no room for both. */
 .hm-home .home-body {
   margin-top: var(--space-4);
   display: flex;
@@ -90,11 +77,8 @@
   gap: var(--space-8);
 }
 
-/* Projects rail */
 .hm-home .home-rail {
   flex: 1 1 220px;
-  /* Not the default min-content: a long Project name (which does not wrap)
-     would otherwise widen the rail and squeeze main into one column. */
   min-width: 0;
   max-width: 100%;
   display: flex;
@@ -169,7 +153,6 @@
   color: var(--ink);
 }
 
-/* Main */
 .hm-home .home-main {
   flex: 999 1 500px;
   min-width: 0;
@@ -221,7 +204,6 @@
   color: var(--ink-faint);
 }
 
-/* Filters */
 .hm-home .home-filter-row {
   display: flex;
   flex-wrap: wrap;
@@ -239,7 +221,6 @@
   gap: var(--space-3);
 }
 
-/* Summary cells: whole tiles are links. */
 .hm-home .home-cells {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
@@ -261,7 +242,6 @@
   box-shadow: var(--shadow-float);
 }
 
-/* Overlap alerts */
 .hm-home .home-overlaps {
   display: flex;
   flex-direction: column;
@@ -277,7 +257,6 @@
   flex: 1 1 320px;
 }
 
-/* The two columns under the cells: tables on the left, feeds on the right. */
 .hm-home .home-columns {
   display: flex;
   flex-wrap: wrap;
@@ -299,7 +278,6 @@
   gap: var(--space-6);
 }
 
-/* Cards */
 .hm-home .home-card {
   padding: 0;
   overflow: hidden;
@@ -355,7 +333,6 @@
   gap: var(--space-3);
 }
 
-/* Tables: scroll sideways on narrow screens rather than squeeze. */
 .hm-home .home-table-scroll {
   overflow-x: auto;
   padding: 0 var(--space-5);
@@ -443,7 +420,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Progress meters (decorative: the text beside them carries the number). */
 .hm-home .home-meter {
   height: 6px;
   margin-top: 6px;
@@ -460,7 +436,6 @@
   background: var(--chart-2);
 }
 
-/* Feeds: Needs attention, Activity, Decisions, Hot paths. */
 .hm-home .home-feed {
   display: flex;
   flex-direction: column;
@@ -544,7 +519,6 @@
   margin-top: 0;
 }
 
-/* Throughput */
 .hm-home .home-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
@@ -611,7 +585,6 @@
   }
 }
 
-/* Touch targets: at least 44px tall on small screens and on any touch screen. */
 @media (max-width: 720px), (pointer: coarse) {
   .hm-home .home-rail-item {
     min-height: 44px;
@@ -622,7 +595,6 @@
   }
 }
 
-/* Under reduced motion the cells keep still on hover. */
 @media (prefers-reduced-motion: reduce) {
   .hm-home .home-cell-link .hm-cell {
     transition: none;

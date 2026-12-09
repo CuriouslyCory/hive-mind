@@ -7,21 +7,12 @@ export type SwitchProps = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
   "onChange" | "type" | "role" | "children" | "defaultChecked"
 > & {
-  /** Controlled state. Leave undefined to let the switch keep its own. */
   checked?: boolean;
-  /** Initial state when uncontrolled. */
   defaultChecked?: boolean;
-  /** Called with the new state on every toggle. */
   onChange?: (checked: boolean) => void;
-  /** Visible label inside the control. Without it, pass `aria-label`. */
   label?: ReactNode;
 };
 
-/**
- * What a click on the switch does: null when it is disabled (or the click
- * was cancelled), else the new state, and whether the switch stores it
- * itself. A controlled switch only reports the new state through onChange.
- */
 export function switchToggle({
   on,
   controlled,
@@ -35,7 +26,6 @@ export function switchToggle({
   return { checked: !on, storeOwnState: !controlled };
 }
 
-/** An on/off setting, as `role="switch"` on a button. */
 export function Switch({
   checked,
   defaultChecked = false,

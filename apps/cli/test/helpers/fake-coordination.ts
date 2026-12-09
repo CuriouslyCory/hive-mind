@@ -12,18 +12,6 @@ import {
 import { sendJson, sendOrpcError } from "./api-server.ts";
 import { createFakeAdrs, type FakeAdrs } from "./fake-adrs.ts";
 
-/**
- * In-memory coordination routes for the fake backend (fake-backend.ts):
- * Plans, Tasks, Sessions, Scopes, collections, Events and status under
- * `/api/v1/projects/{id}/...`, answering with the contract's DTO shapes. It
- * models what the CLI depends on (creation replay by caller UUID, claim
- * conflicts with the holder in the message, `--steal`, Session ownership,
- * collection manifest/batch/finalize checks including the content hash and
- * batch order) and simplifies the rest: liveness is the stored status, and
- * overlaps are equal declared globs. The real rules are tested in packages/db
- * and apps/web.
- */
-
 export type FakeOwner = { kind: "user"; userId: string } | { kind: "key"; keyId: string };
 
 interface PlanRow {
@@ -124,7 +112,6 @@ export interface FakeCoordination {
   scopes: Map<string, ScopeRow>;
   collections: Map<string, CollectionRow>;
   events: EventRow[];
-  /** ADR reservations, content and syncs (fake-adrs.ts). */
   adrs: FakeAdrs;
   handle(request: CoordinationRequest, response: ServerResponse): void | Promise<void>;
 }
@@ -132,7 +119,6 @@ export interface FakeCoordination {
 export interface CoordinationRequest {
   method: string;
   projectId: string;
-  /** Path segments after `projects/{id}/`. */
   parts: string[];
   query: URLSearchParams;
   body: Record<string, unknown>;
@@ -243,10 +229,6 @@ export function createFakeCoordination(): FakeCoordination {
     return event;
   };
 
-  /**
-   * Creation replay: the same id, input and principal returns the existing
-   * record; anything else with that id is CONFLICT.
-   */
   const replay = (
     kind: string,
     id: string,
@@ -275,7 +257,6 @@ export function createFakeCoordination(): FakeCoordination {
       [...plans.values()].find(
         (plan) => plan.projectId === projectId && (plan.id === ref || plan.key === ref),
       );
-    /** The caller's own Session in this Project (404 otherwise). */
     const ownSession = (id: unknown) => {
       const session = typeof id === "string" ? sessions.get(id) : undefined;
       return session && session.projectId === projectId && sameOwner(session.owner, owner)
@@ -291,7 +272,6 @@ export function createFakeCoordination(): FakeCoordination {
     const [group, ref, sub, subId, action] = parts;
     if (group === "adrs") return adrs.handle(request, response);
 
-    // ---- Plans ----------------------------------------------------------
     if (group === "plans" && ref === undefined) {
       if (method === "GET") {
         const status = query.get("status");
@@ -432,7 +412,6 @@ export function createFakeCoordination(): FakeCoordination {
       return notFound();
     }
 
-    // ---- Task work --------------------------------------------------------
     if (group === "tasks" && ref && sub) {
       const task = tasks.get(ref);
       if (!task || task.projectId !== projectId) return notFound();
@@ -504,7 +483,6 @@ export function createFakeCoordination(): FakeCoordination {
       return ok({ task: taskDto(task), changed: true });
     }
 
-    // ---- Sessions ------------------------------------------------------------
     if (group === "sessions" && ref === undefined) {
       if (method === "GET") {
         const status = query.get("status");
@@ -865,7 +843,6 @@ export function createFakeCoordination(): FakeCoordination {
       return notFound();
     }
 
-    // ---- Events and status ---------------------------------------------------
     if (group === "events" && method === "GET") return ok(page([...events].reverse(), query));
     if (group === "status" && method === "GET") {
       const selected = query.get("sessionId");

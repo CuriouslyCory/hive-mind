@@ -1,18 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// The stylesheet contract of ADR-0019. The design system's baseline is the
-// one stylesheet that styles elements on every page, and it is layered so
-// any other rule overrides it. Every other stylesheet in the app is a frame's
-// or a page's and is scoped under its root class: Next keeps global
-// stylesheets loaded after client navigation, and Cache Components keeps a
-// visited page mounted but hidden, so an unscoped rule would reach every
-// page visited later.
-
 const SRC = new URL("../src/", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, SRC), "utf8");
 
-/** Each stylesheet outside the design system, and the class its rules are scoped under. */
 const SCOPES: Record<string, string> = {
   "site/site.css": "hm-site",
   "app/(app)/_shell/app-shell.css": "app-shell",
@@ -24,12 +15,10 @@ const SCOPES: Record<string, string> = {
   "app/device/device.css": "hm-device",
 };
 
-/** The source without comments. */
 function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-/** Splits a selector list on its top-level commas (not those inside `:is(...)`). */
 function splitSelectors(list: string): string[] {
   const parts: string[] = [];
   let depth = 0;
@@ -47,7 +36,6 @@ function splitSelectors(list: string): string[] {
   return parts.map((part) => part.trim().replace(/\s+/g, " "));
 }
 
-/** Every style rule's selectors, skipping at-rule preludes and keyframe steps. */
 function selectors(css: string): string[] {
   return [...stripComments(css).matchAll(/([^{};]+)\{/g)]
     .map((match) => (match[1] ?? "").trim())
@@ -67,7 +55,6 @@ describe("the baseline theme", () => {
   it("puts every rule of base.css in the hm-base layer", () => {
     const css = stripComments(read("design-system/base.css")).trim();
     expect(css.startsWith("@layer hm-base {")).toBe(true);
-    // The layer's block closes at the end of the file, so nothing is outside it.
     let depth = 0;
     let closedAt = -1;
     for (let index = 0; index < css.length; index++) {

@@ -8,8 +8,6 @@ import { adrListPath } from "../../../../_components/paths";
 
 type Props = PageProps<"/projects/[projectId]/adrs/[number]">;
 
-// `/projects/[projectId]/adrs/[number]`: one ADR (issue #19). The login
-// session, params and data are request-time reads, inside Suspense.
 export default function AdrPage({ params }: Props) {
   return (
     <div>
@@ -32,7 +30,6 @@ async function Adr({ params }: Pick<Props, "params">) {
     `${adrListPath(projectId)}/${encodeURIComponent(number)}`,
   );
   const { data } = await loadAdrDetail(getDb(), user.id, projectId, number);
-  // An absent ADR, a malformed number and an unreadable Project look the same.
   if (!data) notFound();
   return <AdrDetailView detail={data} />;
 }

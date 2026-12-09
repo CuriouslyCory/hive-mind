@@ -12,18 +12,10 @@ const toneIcons: Record<AlertTone, IconName> = {
 };
 
 export type AlertProps = Omit<HTMLAttributes<HTMLDivElement>, "title" | "role"> & {
-  /** Defaults to `info`. `danger` is announced at once (`role="alert"`); the rest politely (`role="status"`). */
   tone?: AlertTone;
-  /**
-   * Whether the Alert is a live region. Defaults to true. Pass false for a
-   * notice that is part of the page and should not be announced: it then
-   * renders `role="note"`.
-   */
   live?: boolean;
   title?: ReactNode;
-  /** What happened and the next step. A string becomes a paragraph. */
   children?: ReactNode;
-  /** A control on the right, such as a Button. */
   action?: ReactNode;
 };
 
@@ -35,7 +27,6 @@ function AlertBody({ children }: { children: ReactNode }) {
   return <div className="hm-alert-body">{children}</div>;
 }
 
-/** An inline message. Each tone travels with its glyph, never colour alone. */
 export function Alert({
   tone = "info",
   live = true,

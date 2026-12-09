@@ -6,20 +6,9 @@ import { type ReactNode, useId, useOptimistic, useTransition } from "react";
 import { type TabItem, Tabs, tabElementId } from "../../../design-system/tabs";
 
 export type NavTabItem = Omit<TabItem, "panel"> & {
-  /** The page URL with this tab selected (`homeHref`). */
   href: string;
 };
 
-/**
- * Design-system `Tabs` whose selection lives in the URL: choosing a tab
- * replaces the URL and the server renders the page for it. The tab shows as
- * selected at once, while the new page loads.
- *
- * Every selection is a server read, so activation is manual: arrow keys move
- * focus, and Enter or Space selects. With `children`, the tabs control a
- * `tabpanel` holding them (`panelId`), labelled by the tab whose content it
- * shows; otherwise `controls` names the elements the selection changes.
- */
 export function NavTabs({
   items,
   value,
@@ -34,7 +23,6 @@ export function NavTabs({
   items: readonly NavTabItem[];
   value: string;
   className?: string;
-  /** Wraps the tablist alone, for spacing around it. */
   wrapperClassName?: string;
   panelId?: string;
   controls?: string;

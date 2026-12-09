@@ -2,12 +2,10 @@ import type { CredentialFailureReason, CredentialStore } from "../../src/credent
 
 export interface MemoryStore extends CredentialStore {
   readonly items: Map<string, string>;
-  /** Make every call fail with this reason (null restores normal behavior). */
   failWith: CredentialFailureReason | null;
   calls: string[];
 }
 
-/** An in-memory stand-in for the Keychain or Secret Service, with switchable availability. */
 export function memoryStore(id: "keychain" | "libsecret"): MemoryStore {
   const store: MemoryStore = {
     id,

@@ -9,8 +9,6 @@ import {
   SitePage,
   ThemeSwitch,
 } from "../../../site";
-// After the site import, which loads the design system's styles, so this
-// page's rules come after them.
 import "./landing.css";
 import { fullCommand, INSTALL_COMMAND, TYPICAL_RUN } from "./_components/content";
 import { CopyButton } from "./_components/copy-button";
@@ -22,8 +20,6 @@ const DESCRIPTION =
   "HiveMind gives coding agents working on the same codebase from different machines a shared, live view of the project.";
 
 export const metadata: Metadata = {
-  // Only this page needs absolute URLs (og:url, the canonical link), so the
-  // production origin is set here rather than in the root layout.
   metadataBase: new URL("https://hivemind.curiouslycory.com"),
   title: TITLE,
   description: DESCRIPTION,
@@ -31,11 +27,6 @@ export const metadata: Metadata = {
   openGraph: { title: TITLE, description: DESCRIPTION, type: "website", url: "/" },
 };
 
-// The public landing page. `apps/web/src/proxy.ts` rewrites a signed-out
-// visit to `/` here, so visitors usually see it at `/`. It reads no request
-// data, so it prerenders. Every style in landing.css is scoped under
-// `.hm-landing`, because global stylesheets stay loaded after client
-// navigation.
 export default function WelcomePage() {
   return (
     <SitePage className="hm-landing" mainId="main" header={<TopBar />}>
@@ -85,8 +76,6 @@ const PRIMARY_NAV = [
 function TopBar() {
   return (
     <SiteHeader homeHref="#top" nav={PRIMARY_NAV}>
-      {/* Hidden below 720px: a non-essential badge, and the top bar has no
-          room for it there. */}
       <Badge tone="neutral" pill className="lp-hide-sm">
         Early access
       </Badge>
@@ -255,10 +244,6 @@ function Terminal() {
         <span className="lp-terminal-dot" />
         <span className="lp-terminal-label">A typical run</span>
       </div>
-      {/* Long lines wrap instead of scrolling, so the block never needs a
-          keyboard scroll stop. Each line is its own block, indented so its
-          wrapped rows hang under the text after "$ " or "# ". The "\n" at
-          the end of each line keeps copied text one command per line. */}
       <pre className="lp-term">
         {TYPICAL_RUN.map((line, index) => {
           const key = `${index}`;
@@ -536,7 +521,6 @@ function GetStartedBand() {
         </div>
         <div className="lp-lockup-slot">
           <div className="lp-lockup-tile">
-            {/* Decorative: read out, it would only say "HiveMind" once more. */}
             <LogoLockup decorative />
           </div>
         </div>

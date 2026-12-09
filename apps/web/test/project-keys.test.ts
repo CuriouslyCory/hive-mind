@@ -68,7 +68,6 @@ describeDb("/api/v1 Project keys", () => {
       expect(binding.rows).toEqual([
         { project_id: projectId, organization_id: owner.organizationId },
       ]);
-      // Only the hash is stored.
       const stored = await api.testDb.pool.query("select key from apikey where id = $1", [
         projectKey.id,
       ]);
@@ -100,8 +99,6 @@ describeDb("/api/v1 Project keys", () => {
 
     it("deletes the key and returns no secret when binding fails", async () => {
       const before = await keyCount();
-      // Injected failure: the binding insert raises after the plugin has
-      // created the key.
       await api.testDb.pool.query(`
         create function fail_binding() returns trigger language plpgsql as $$
         begin raise exception 'injected binding failure'; end $$;
@@ -132,7 +129,6 @@ describeDb("/api/v1 Project keys", () => {
       const project = await api.createProject(user);
       const keys = [];
       for (let i = 0; i < 3; i++) keys.push(await api.createKey(user, project, { name: `k${i}` }));
-      // Expired and revoked keys are not listed.
       await api.testDb.pool.query(
         "update apikey set expires_at = now() - interval '1 second' where id = $1",
         [keys[1]?.id],

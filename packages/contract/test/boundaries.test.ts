@@ -3,10 +3,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// The contract is shared by the server and the compiled CLI. Importing server
-// code (the database, better-auth, Next) would drag it into the CLI binary and
-// tie the wire contract to implementation details (ADR-0009). The checks use an
-// allowlist, so a new dependency needs a deliberate edit here.
 const ALLOWED_RUNTIME_DEPENDENCIES = ["@orpc/contract", "zod"];
 const ALLOWED_DEV_DEPENDENCIES = [
   "@hivemind/config",
@@ -16,8 +12,6 @@ const ALLOWED_DEV_DEPENDENCIES = [
   "vitest",
 ];
 
-// fileURLToPath, not URL.pathname: pathname keeps percent-encoding (a space
-// is %20), so a checkout path with a space would not be found.
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 
 function sourceFiles(dir: string): string[] {
@@ -28,7 +22,6 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-// Static imports and re-exports, side-effect imports, dynamic import() and require().
 const SPECIFIER =
   /\b(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']|\b(?:import|require)\s*\(\s*["']([^"']+)["']/g;
 

@@ -103,7 +103,6 @@ describe("defaultBacklogSteps", () => {
     });
     const prompt = implement?.prompt ?? "";
     expect(prompt.startsWith(`${url}\n`)).toBe(true);
-    // The four checks from AGENTS.md, then the review, then the PR.
     const checks = [
       "`pnpm lint`",
       "`pnpm typecheck`",

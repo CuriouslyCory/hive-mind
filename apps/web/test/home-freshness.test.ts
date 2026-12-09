@@ -7,9 +7,6 @@ import {
   HOME_REFRESH_TIMEOUT_MS,
 } from "../src/app/(app)/_home/freshness-controller";
 
-// The home page's refresh schedule (docs/dashboard.md → Home page → Live
-// behavior), with fake timers and a fake document and window.
-
 const T0 = Date.UTC(2026, 9, 5, 12, 0, 0);
 const iso = (offsetMs: number) => new Date(T0 + offsetMs).toISOString();
 
@@ -64,7 +61,6 @@ function setup() {
   return { env, refresh, log, freshness, make };
 }
 
-/** Mounts (or reveals) `freshness` showing `asOf`, as the component's effects do. */
 function show(freshness: ReturnType<typeof createHomeFreshness>, asOf: string) {
   freshness.receive(asOf);
   freshness.settle();
@@ -91,8 +87,6 @@ describe("the home page's refresh schedule", () => {
     vi.advanceTimersByTime(1);
     expect(refresh).toHaveBeenCalledTimes(1);
 
-    // The new snapshot arrives 2 s later; the next refresh is due 15 s after
-    // it arrived.
     vi.advanceTimersByTime(2_000);
     freshness.receive(iso(HOME_REFRESH_MS + 2_000));
     expect(freshness.getSnapshot().receivedAt).toBe(T0 + HOME_REFRESH_MS + 2_000);
@@ -108,15 +102,12 @@ describe("the home page's refresh schedule", () => {
 
     vi.advanceTimersByTime(HOME_REFRESH_MS);
     expect(refresh).toHaveBeenCalledTimes(1);
-    // No snapshot comes back: the next tick is skipped.
     vi.advanceTimersByTime(HOME_REFRESH_MS);
     expect(refresh).toHaveBeenCalledTimes(1);
-    // After 20 s the refresh is treated as finished.
     expect(HOME_REFRESH_MS * 2).toBeGreaterThanOrEqual(HOME_REFRESH_TIMEOUT_MS);
     vi.advanceTimersByTime(HOME_REFRESH_MS);
     expect(refresh).toHaveBeenCalledTimes(2);
 
-    // A transition that ends without a snapshot frees the next tick too.
     freshness.settle();
     vi.advanceTimersByTime(HOME_REFRESH_MS);
     expect(refresh).toHaveBeenCalledTimes(3);
@@ -133,8 +124,6 @@ describe("the home page's refresh schedule", () => {
     env.show();
     expect(refresh).toHaveBeenCalledTimes(1);
 
-    // Back and forth within 5 s of the new snapshot costs no read, and the
-    // interval is not shortened by the visit.
     freshness.receive(iso(HOME_REFRESH_MS * 4 + 3_000));
     vi.advanceTimersByTime(HOME_CATCH_UP_MS - 1_000);
     env.hide();
@@ -182,7 +171,6 @@ describe("the home page's refresh schedule", () => {
     vi.advanceTimersByTime(HOME_REFRESH_MS * 3);
     expect(refresh).not.toHaveBeenCalled();
 
-    // Revealed with the same snapshot: still read at T0, and refreshed at once.
     show(freshness, iso(0));
     expect(freshness.getSnapshot().receivedAt).toBe(T0);
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -210,14 +198,12 @@ describe("the home page's refresh schedule", () => {
     expect(freshness.getSnapshot().receivedAt).toBe(T0 + 3_000);
     freshness.stop();
 
-    // Back shows a remembered render of the first snapshot in a new component.
     vi.advanceTimersByTime(1_000);
     const restored = make();
     show(restored, iso(0));
     expect(restored.getSnapshot().receivedAt).toBe(T0);
     expect(refresh).toHaveBeenCalledTimes(1);
 
-    // The same, in a component that is still shown.
     restored.receive(iso(4_000));
     restored.receive(iso(3_000));
     expect(restored.getSnapshot().receivedAt).toBe(T0 + 3_000);
@@ -229,7 +215,6 @@ describe("the home page's refresh schedule", () => {
     freshness.receive(iso(0));
     vi.advanceTimersByTime(HOME_REFRESH_MS * 2);
     expect(refresh).not.toHaveBeenCalled();
-    // Started with 30 s old data: one refresh at once, then none once stopped.
     freshness.start();
     expect(refresh).toHaveBeenCalledTimes(1);
     freshness.stop();
@@ -245,7 +230,6 @@ describe("createReceiptLog", () => {
     expect(log.receive(iso(0), 20)).toEqual({ receivedAt: 10, fresh: false, older: false });
     expect(log.receive(iso(5), 30)).toEqual({ receivedAt: 30, fresh: true, older: false });
     expect(log.receive(iso(0), 40)).toEqual({ receivedAt: 10, fresh: false, older: true });
-    // Evicted: the earliest receipt still remembered bounds its age.
     log.receive(iso(9), 50);
     expect(log.receive(iso(0), 60)).toEqual({ receivedAt: 30, fresh: false, older: true });
   });

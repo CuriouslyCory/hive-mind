@@ -9,20 +9,12 @@ import type { CommandDefinition, OptionSpec } from "../command.ts";
 import { CliError, isCliError, isUncertainOutcome, usageError } from "../errors.ts";
 import { resolveProjectId } from "../project-resolution.ts";
 
-/**
- * Project key management. Keys are minted by the server for one Project and
- * carry the coordination permissions within that Project only (ADR-0014);
- * only organization owners manage them. `key create` is the one command that
- * prints a secret.
- */
-
 const PROJECT_OPTION = {
   type: "string",
   valueName: "id",
   description: "Project id (default: the Project in the nearest .hivemind.json)",
 } as const satisfies OptionSpec;
 
-/** Pages fetched by `key list` before it stops and reports `nextCursor`. */
 const MAX_LIST_PAGES = 20;
 
 function expiry(key: ApiProjectKey): string {
@@ -88,8 +80,6 @@ export const keyCreate: CommandDefinition = {
     try {
       created = await api.createProjectKey(projectId, { name, expiresInDays });
     } catch (error) {
-      // The request may have reached the server: point at the safe follow-up
-      // instead of encouraging a blind rerun that could mint a second key.
       if (isCliError(error) && isUncertainOutcome(error)) {
         throw new CliError(error.code, error.message, {
           hint: `The key may have been created anyway. Check 'hivemind key list --project ${projectId}' and revoke any key you did not receive.`,

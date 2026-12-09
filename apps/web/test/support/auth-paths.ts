@@ -1,11 +1,3 @@
-/**
- * Spellings of an auth route path (relative to the auth base path, such as
- * `/device/approve`) that a router could read as that route: trailing,
- * doubled and leading slashes, encoded and double-encoded slashes, a
- * backslash, an encoded first letter, other case, and dot segments. Tests of
- * routes closed over HTTP run every one, so a router upgrade that normalizes
- * paths differently cannot reopen a route without a test failing.
- */
 export function authPathVariants(path: string): string[] {
   const [first = "", ...rest] = path.split("/").filter(Boolean);
   const tail = rest.join("/");

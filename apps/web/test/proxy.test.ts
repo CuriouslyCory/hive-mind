@@ -11,18 +11,14 @@ import { homeHref, parseHomeParams } from "../src/server/dashboard/home-params";
 
 const PROJECT_ID = "0b6f2a2e-6a1d-4a43-9f43-3c3f4d1f2a10";
 
-// Next.js keeps the proxy matcher helper under its old name,
-// `unstable_doesMiddlewareMatch` (the proxy file-convention docs use it too).
 function matches(url: string) {
   return unstable_doesMiddlewareMatch({ config, url });
 }
 
-/** Whether the proxy shows the landing page for a signed-out request to `url`. */
 function showsLanding(url: string): boolean {
   return isRewrite(proxy(new NextRequest(url)));
 }
 
-/** The query as the home page receives it in `searchParams`. */
 function pageSearchParams(url: string): Record<string, string | string[]> {
   const { searchParams } = new URL(url);
   return Object.fromEntries(
@@ -113,8 +109,6 @@ describe("proxy", () => {
   });
 
   it("never carries a path that leaves the origin", () => {
-    // `//evil.example` as a request path is `/evil.example` on this origin
-    // after URL parsing, so the worst case is a same-origin path.
     const response = proxy(new NextRequest("https://hive-mind.example//evil.example/x"));
     const target = new URL(getRedirectUrl(response) ?? "");
     expect(target.origin).toBe("https://hive-mind.example");

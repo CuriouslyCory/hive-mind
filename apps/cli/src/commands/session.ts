@@ -38,13 +38,6 @@ import {
   taskLine,
 } from "./coordination.ts";
 
-/**
- * Sessions: one agent run in one Project, owned by the login or Project key
- * that started it. A child process cannot set its caller's environment, so
- * `session start` prints the id and an `export HIVEMIND_SESSION=...` line for
- * the caller to run; later commands take `--session` or that variable.
- */
-
 const STATUS_OPTION = {
   type: "string",
   valueName: "status",
@@ -69,7 +62,6 @@ function sessionLines(session: ApiSession): string[] {
   ];
 }
 
-/** The machine's hostname when it is valid to send, else undefined (never guessed). */
 function machineName(): string | undefined {
   const name = hostname();
   return hostnameSchema.safeParse(name).success ? name : undefined;
@@ -142,11 +134,9 @@ export const sessionStart: CommandDefinition = {
 };
 
 interface HeartbeatData {
-  /** The heartbeat's answer; null with --collection-id, which sends none. */
   heartbeat: ApiHeartbeat | null;
   collection: ApiCollectionState | null;
   touchedPathsAvailable: boolean;
-  /** Whether this run renewed the Session and its claims. */
   leaseRenewed: boolean;
   collectionId: string;
   pathCount: number | null;
@@ -193,8 +183,6 @@ async function heartbeatRun(context: CommandContext) {
   const projectId = await projectOf(context);
   const api = await context.api();
 
-  // Renew first, before any git work: the server opens the collection and
-  // records its coverage as incomplete until finalize.
   let heartbeat: ApiHeartbeat | null = null;
   if (resumeId === undefined) {
     heartbeat = await api.heartbeatSession(projectId, { sessionId, status });
@@ -220,9 +208,6 @@ async function heartbeatRun(context: CommandContext) {
   const renewal = heartbeat
     ? "The heartbeat itself succeeded (leases renewed)."
     : "No heartbeat was sent.";
-  // The next heartbeat replaces an unfinished collection, which marks the
-  // Session's Scope history incomplete for good (docs/cli.md, "Resuming an
-  // upload"), so the only safe remedy is a resume before then.
   const resumeFirst = `Resume with '${resume}' before the next heartbeat (pause any heartbeat loop first), while the worktree is unchanged. A new heartbeat instead of a resume leaves this Session's Scope coverage incomplete until it ends; only a new Session resets it.`;
 
   const touched = await collectTouchedPaths(context.cwd, context.env);
@@ -485,7 +470,6 @@ export const sessionList: CommandDefinition = {
   },
 };
 
-/** The Session given as `<sessionId>` or by `--session`/`HIVEMIND_SESSION`. */
 function shownSessionOf(context: CommandContext): string {
   const positional = context.args[0];
   if (positional !== undefined && context.options.session !== undefined) {

@@ -6,11 +6,6 @@ import { requireUser } from "./authorize";
 import { api } from "./implementer";
 import { after, decodeCursor, pageLimit, positionOf, toPage } from "./pagination";
 
-/**
- * `GET /me`. A user's organizations come from their current memberships, so
- * a removed membership disappears on the next request. A Project key
- * describes itself: its key, organization, Project and permissions.
- */
 export const me = api.me.handler(async ({ context: { principal, db } }) => {
   if (principal.kind === "projectKey") {
     const { keyId, organizationId, projectId, permissions } = principal;
@@ -20,7 +15,6 @@ export const me = api.me.handler(async ({ context: { principal, db } }) => {
   return { kind: "user", user: principal.user, organizations: items };
 });
 
-/** `GET /organizations`: the user's organizations, by membership. Users only. */
 export const listOrganizations = api.organizations.list.handler(
   async ({ input, context: { principal, db } }) => {
     const user = requireUser(principal);
@@ -28,10 +22,6 @@ export const listOrganizations = api.organizations.list.handler(
   },
 );
 
-/**
- * A page of the user's memberships, oldest first, so the first is the
- * personal organization. `/me` uses the first page.
- */
 async function organizationsOf(
   db: Db,
   userId: string,

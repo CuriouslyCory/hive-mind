@@ -1,15 +1,3 @@
-/* The baseline theme: element defaults for every page (ADR-0019). The root
-   layout loads it with the rest of the design system, and <html> is the
-   design-system root (hm-root, the fonts and data-theme), so a page with no
-   stylesheet of its own is already on the brand's surfaces, type, links,
-   tables, form controls and focus ring.
-
-   Everything here is in the hm-base cascade layer. Unlayered rules win over
-   layered ones whatever their specificity, so every component class, the
-   site and app frames and each page's stylesheet override these defaults
-   without raising specificity. Colours, lengths and radii are tokens from
-   tokens.css. */
-
 @layer hm-base {
   *,
   *::before,
@@ -32,13 +20,11 @@
     color: var(--on-honey);
   }
 
-  /* One ring for everything focusable (docs/design-system.md → Tokens → Focus). */
   :focus-visible {
     outline: var(--border-focus) solid var(--focus);
     outline-offset: 2px;
   }
 
-  /* Type: Sora for headings, the product's sizes from the type scale. */
   h1,
   h2,
   h3 {
@@ -94,7 +80,6 @@
     text-decoration-color: currentColor;
   }
 
-  /* Code, IDs and commands: mono, inline ones on a sunken chip. */
   code,
   kbd,
   samp,
@@ -123,7 +108,6 @@
     border-top: var(--border-hair) solid var(--line);
   }
 
-  /* Tables: label-style headers, hairline rows. */
   table {
     width: 100%;
     border-collapse: collapse;
@@ -144,9 +128,6 @@
     color: var(--ink-muted);
   }
 
-  /* Form controls take the page's type. Controls without a design-system
-     class (no `hm-` in their class names) look like the outline Button and
-     the Input; Button, Input, Switch and Tabs style their own. */
   button,
   input,
   select,

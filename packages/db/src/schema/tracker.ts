@@ -3,13 +3,6 @@ import { check, date, index, integer, pgTable, text, unique, uuid } from "drizzl
 import { createdAt, id, timestamptz, updatedAt } from "../columns.ts";
 import { oneOf } from "./checks.ts";
 
-// The dev-only tracker (docs/tracker.md): the changelog, blog ideas, the
-// backlog of GitHub issues with their step prompts, and the scan cursors the
-// tracker skills record. The rows are about developing this repository, not
-// Project data, so they have no project_id and no Events. Every write goes
-// through @hivemind/tracker (packages/tracker), which holds the rules; the
-// checks here hold the invariants a buggy writer could otherwise break.
-
 export const TRACKER_SCAN_KINDS = ["git_history", "backlog"] as const;
 export type TrackerScanKind = (typeof TRACKER_SCAN_KINDS)[number];
 
@@ -19,18 +12,13 @@ export type TrackerBlogStatus = (typeof TRACKER_BLOG_STATUSES)[number];
 export const TRACKER_ISSUE_STATES = ["open", "closed"] as const;
 export type TrackerIssueState = (typeof TRACKER_ISSUE_STATES)[number];
 
-/** A completed run of a tracker scan skill and the source cursor it reviewed through. */
 export const trackerScan = pgTable(
   "tracker_scan",
   {
     id: id(),
     kind: text({ enum: TRACKER_SCAN_KINDS }).notNull(),
-    // When the scan finished. Never used as the source cursor.
     completedAt: timestamptz().notNull().defaultNow(),
-    // Inclusive source cursor: the newest reviewed PR merge time (git_history)
-    // or issue updatedAt (backlog). The next scan starts at it again.
     throughAt: timestamptz().notNull(),
-    // The exact origin/main commit a git_history scan reviewed.
     throughSha: text(),
     note: text(),
     createdAt: createdAt(),
@@ -52,7 +40,6 @@ export const trackerChangelogEntry = pgTable(
   "tracker_changelog_entry",
   {
     id: id(),
-    // The UTC merge date the entry is grouped under.
     date: date({ mode: "string" }).notNull(),
     category: text().notNull(),
     title: text().notNull(),
@@ -73,7 +60,6 @@ export const trackerBlogIdea = pgTable(
     notes: text(),
     prNumbers: integer().array().notNull().default([]),
     status: text({ enum: TRACKER_BLOG_STATUSES }).notNull().default("idea"),
-    // The publication date (YYYY-MM-DD); set exactly while published.
     publishedAt: date({ mode: "string" }),
     publishedUrl: text(),
     sortOrder: integer().notNull().default(0),
@@ -102,7 +88,6 @@ export const trackerBacklogPhase = pgTable("tracker_backlog_phase", {
   updatedAt: updatedAt(),
 });
 
-/** A GitHub issue on the backlog, identified by its number in the repository. */
 export const trackerBacklogIssue = pgTable(
   "tracker_backlog_issue",
   {
@@ -111,10 +96,8 @@ export const trackerBacklogIssue = pgTable(
     title: text().notNull(),
     note: text(),
     state: text({ enum: TRACKER_ISSUE_STATES }).notNull().default("open"),
-    // The issue's updatedAt on GitHub when the backlog review last read it.
     githubUpdatedAt: timestamptz(),
     sortOrder: integer().notNull().default(0),
-    // A phase is deleted only once it is empty.
     phaseId: uuid()
       .notNull()
       .references(() => trackerBacklogPhase.id, { onDelete: "restrict" }),
@@ -129,7 +112,6 @@ export const trackerBacklogIssue = pgTable(
   ],
 );
 
-/** One ordered step of a backlog issue, usually a prompt that starts an agent session. */
 export const trackerBacklogStep = pgTable(
   "tracker_backlog_step",
   {

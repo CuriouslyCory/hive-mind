@@ -17,13 +17,6 @@ import {
   watchDialogs,
 } from "./support";
 
-// The dashboard's pages, rendered from real M2 data (issue #11, step 7):
-// keyboard navigation through `/` → Project → Plan → Session, empty states,
-// one not-found answer for everything a User cannot read, the sign-in
-// redirect, and untrusted markdown and labels staying inert. Live updates are
-// in dashboard-live.spec.ts. Events written by a newer deployment render as
-// unavailable, without their details (issue #15).
-
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 let pool: pg.Pool;
@@ -38,14 +31,12 @@ test.afterAll(async () => {
   await pool?.end();
 });
 
-/** Waits for the Project page's subscription to be live, so it renders from the server. */
 async function expectLive(page: Page) {
   await expect(page.getByTestId("live-status")).toHaveAttribute("data-state", "live", {
     timeout: 20_000,
   });
 }
 
-/** The "Not found" page, and none of the Project's pages. */
 async function expectNotFound(page: Page, secrets: string[]) {
   await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
   for (const testId of ["project-overview", "plan-detail", "session-detail"]) {
@@ -82,9 +73,6 @@ test("a Member follows / → Project → Plan → Session by keyboard and sees e
   await api.addScope(project.id, sessionId, "src/lexer/**");
   const emptyPlan = await api.createPlan(project.id, { title: "Nothing here yet" });
 
-  // `/`: the home page's rail lists the User's Projects, each under its
-  // Organization's name. Choosing one scopes the page to it, and Open
-  // Project leads to the Project overview.
   await page.goto("/");
   const rail = page.getByRole("navigation", { name: "Projects" });
   const projectLink = rail.getByRole("link").filter({ hasText: project.name });
@@ -94,7 +82,6 @@ test("a Member follows / → Project → Plan → Session by keyboard and sees e
   await expect(page.getByRole("heading", { level: 1, name: project.name })).toBeVisible();
   await followByKeyboard(page, page.getByRole("link", { name: "Open Project" }));
 
-  // The Project overview.
   await expect(page).toHaveURL(`/projects/${project.id}`);
   const overview = page.getByTestId("project-overview");
   await expect(overview.getByRole("heading", { level: 1, name: project.name })).toBeVisible();
@@ -127,7 +114,6 @@ test("a Member follows / → Project → Plan → Session by keyboard and sees e
   await expect(overview).toContainText("No ended or abandoned Sessions.");
   await followByKeyboard(page, planRow.getByRole("link", { name: `${plan.key}: Lexer rewrite` }));
 
-  // The Plan.
   await expect(page).toHaveURL(`/projects/${project.id}/plans/${plan.key}`);
   const planPage = page.getByTestId("plan-detail");
   await expect(planPage.getByRole("heading", { level: 1 })).toHaveText(
@@ -138,7 +124,6 @@ test("a Member follows / → Project → Plan → Session by keyboard and sees e
   await expect(facts.nth(0)).toContainText("Active");
   await expect(facts.nth(1)).toContainText("0 of 2 Tasks done");
   await expect(facts.nth(2)).toContainText(user.name);
-  // The body as sanitized markdown, its heading shifted below the page's.
   await expect(planPage.getByRole("heading", { name: "Goal" })).toBeVisible();
   await expect(planPage.locator("strong", { hasText: "faster" })).toBeVisible();
   await expect(planPage.getByRole("link", { name: "the notes" })).toHaveAttribute(
@@ -162,7 +147,6 @@ test("a Member follows / → Project → Plan → Session by keyboard and sees e
   }
   await followByKeyboard(page, tasks.nth(0).getByRole("link", { name: "lexer-agent" }));
 
-  // The Session.
   await expect(page).toHaveURL(`/projects/${project.id}/sessions/${sessionId}`);
   const sessionPage = page.getByTestId("session-detail");
   await expect(sessionPage.getByRole("heading", { level: 1 })).toHaveText("Session: lexer-agent");
@@ -182,7 +166,6 @@ test("a Member follows / → Project → Plan → Session by keyboard and sees e
     await expect(timeline.and(page.locator(`[data-event-type="${type}"]`)).first()).toBeVisible();
   }
 
-  // A Plan with nothing in it says so.
   await page.goto(`/projects/${project.id}/plans/${emptyPlan.key}`);
   const empty = page.getByTestId("plan-detail");
   await expect(empty).toContainText("No description.");
@@ -195,7 +178,6 @@ test("a User with no Projects is told how to create one, and an empty Project sa
 }) => {
   const { user, page } = await signedInPage(browser, users);
   await page.goto("/");
-  // The empty state, not the Projects rail beside it (both are in main).
   const empty = page.getByRole("main").getByRole("region", { name: "No Projects yet" });
   await expect(empty).toContainText("You have no Projects yet.");
   await expect(empty.locator("code", { hasText: "hivemind init" })).toBeVisible();
@@ -245,7 +227,6 @@ test("another User's Project, another Project's Plan and Session, and bogus ids 
   });
   await owner.page.close();
 
-  // The viewer's own Project has no Plans or Sessions.
   const { user, page } = await signedInPage(browser, users);
   const api = await coordinationApi(users, user.id);
   const own = await api.createProject(await personalOrganizationId(pool, user.id), "Own project");
@@ -273,18 +254,13 @@ test("another User's Project, another Project's Plan and Session, and bogus ids 
 test("a signed-out visitor sees the landing page at /, and is sent to sign in from other pages", async ({
   page,
 }) => {
-  // The proxy rewrites `/` to the landing page, so the URL stays `/`.
   await page.goto("/");
   await expect(page).toHaveURL("/");
-  // The landing headline only renders on the landing page, so this waits for
-  // it rather than passing before the home page could stream in.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Many agents, one codebase, no collisions.",
   );
   await expect(page.getByRole("navigation", { name: "Projects" })).toHaveCount(0);
 
-  // A query the home page ignores (here the old Projects list's cursor, an
-  // unknown view and an empty filter) still shows the landing page.
   for (const query of ["?cursor=abc", "?view=agents", "?q="]) {
     await page.goto(`/${query}`);
     await expect(page).toHaveURL(`/${query}`);
@@ -292,9 +268,6 @@ test("a signed-out visitor sees the landing page at /, and is sent to sign in fr
       "Many agents, one codebase, no collisions.",
     );
   }
-
-  // A link to a state of the home page redirects like any other signed-in
-  // page (home.spec.ts).
 
   const path = `/projects/${randomUUID()}/plans/PLAN-1`;
   await page.goto(path);
@@ -334,7 +307,6 @@ test("hostile Plan markdown, summaries and labels render as inert text", async (
       await expect(content).toBeVisible();
       await expectLive(page);
       if (testId !== "project-overview") {
-        // Safe formatting stays readable; the javascript: link is plain text.
         await expect(content.locator("strong", { hasText: "safe bold" }).first()).toBeVisible();
         await expect(content.getByRole("link", { name: "safe link" }).first()).toHaveAttribute(
           "href",
@@ -343,7 +315,6 @@ test("hostile Plan markdown, summaries and labels render as inert text", async (
         await expect(content.getByText("click me").first()).toBeVisible();
         await expect(content.getByRole("link", { name: "click me" })).toHaveCount(0);
         await expect(content.getByRole("link", { name: "raw link" })).toHaveCount(0);
-        // The label is shown as the text it is.
         await expect(content.getByText(HOSTILE.label).first()).toBeVisible();
       }
       await expectInert(content);
@@ -370,9 +341,6 @@ test("Events from a newer deployment show as unavailable in place, without their
   await api.attach(project.id, sessionId, plan.key, taskId);
   await api.appendLog(project.id, plan.key, "Known entry before", sessionId);
 
-  // Between two known log entries, three Events this build cannot read: an
-  // unknown type, a known type with a newer reason, and a known type at a
-  // newer payload version whose familiar field holds the secret.
   const secret = canary();
   const future = { projectId: project.id, actorUserId: user.id, actorSessionId: sessionId };
   await insertFutureEvent(pool, {
@@ -409,7 +377,6 @@ test("Events from a newer deployment show as unavailable in place, without their
       await page.goto(path);
       await expectLive(page);
       const items = page.getByTestId(testId).getByTestId("timeline-item");
-      // Newest first: each in its feed position between the known entries.
       const expected = [
         "plan.log_appended",
         unavailable,
@@ -424,23 +391,19 @@ test("Events from a newer deployment show as unavailable in place, without their
       await expect(items.nth(4)).toContainText("Known entry before");
       for (const index of [1, 2, 3]) {
         const item = items.nth(index);
-        // The fixed text, with the attribution and affected records kept.
         await expect(item).toContainText(`${user.name}: Event details unavailable`);
         await expect(item.getByRole("link", { name: plan.key })).toBeVisible();
       }
-      // The newer release keeps its Task and Session.
       await expect(items.nth(2)).toContainText("Survive newer Events");
       await expect(
         items.nth(2).getByRole("link", { name: "Session", exact: true }),
       ).toHaveAttribute("href", `/projects/${project.id}/sessions/${sessionId}`);
       await expect(page.locator("body")).not.toContainText(secret);
-      // The HTML includes the inline Server Component payload.
       expect(await page.content()).not.toContain(secret);
     });
   }
 
   await test.step("the Project overview", async () => {
-    // The overview has no timeline; it still renders, without the details.
     await page.goto(`/projects/${project.id}`);
     await expectLive(page);
     await expect(page.getByTestId("project-overview")).toContainText("future-agent");

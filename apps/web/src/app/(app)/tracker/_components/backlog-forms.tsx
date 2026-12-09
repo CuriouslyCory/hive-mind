@@ -9,9 +9,6 @@ import type {
 import { useTracker } from "./runner";
 import { EditorForm, Field, formNumber, formText } from "./shared";
 
-// The Backlog tab's add and edit forms. Each closes itself on success and
-// stays open, with the server's message in the status line, on failure.
-
 export function PhaseForm({
   phase,
   defaultOrder,

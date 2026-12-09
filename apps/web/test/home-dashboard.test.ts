@@ -11,12 +11,6 @@ import {
 import { likePattern } from "../src/server/dashboard/like-pattern";
 import { type ApiHarness, createApiHarness, type SignedInUser } from "./support/api";
 
-// The home page's read (`loadHomeDashboard`) against a real database, with
-// data written through the real `/api/v1` handler and aged in SQL where a
-// record has to look old: membership scoping, the selected Project, the
-// filter text (wildcards included), Session and Plan tabs, row limits,
-// every kind of attention item and Project-key attribution.
-
 describeDb("home dashboard", () => {
   let api: ApiHarness;
   let owner: SignedInUser;
@@ -113,7 +107,6 @@ describeDb("home dashboard", () => {
     await sql("update project set name = $2 where id = $1", [projectC, "Gamma secret"]);
     keyA = await api.createKey(owner, projectA, { name: "ci-key" });
 
-    // Project A: PLAN-1 to PLAN-8.
     planA = await createPlan(owner.token, projectA, { title: "Ship the dashboard" });
     tasks = [];
     for (const title of ["Wire API", "Lease task", "Expired task", "Swept task"]) {
@@ -156,13 +149,11 @@ describeDb("home dashboard", () => {
     }
 
     const [wire, lease, expired, swept] = tasks.map((task) => task.id);
-    // Blocked, keeping its claim.
     await claim(wire ?? "");
     await ok(owner.token, `/projects/${projectA}/tasks/${wire}/block`, {
       sessionId: userSession,
       reason: "Waiting on API keys",
     });
-    // A lease the sweep reconciles: a `task.released` with `lease_expired`.
     await claim(swept ?? "");
     await sql(
       "update task set lease_expires_at = clock_timestamp() - interval '5 minutes' where id = $1",
@@ -173,20 +164,16 @@ describeDb("home dashboard", () => {
       sessionBatch: 100,
       deadline: new Date(Date.now() + 60_000),
     });
-    // An expired lease nothing has reconciled yet.
     await claim(expired ?? "");
     await sql(
       "update task set lease_expires_at = clock_timestamp() - interval '1 minute' where id = $1",
       [expired],
     );
-    // A lease ending within LEASE_ENDING_SECONDS.
     await claim(lease ?? "");
     await sql(
       "update task set lease_expires_at = clock_timestamp() + interval '60 seconds' where id = $1",
       [lease],
     );
-    // An active Plan with an open Task, unclaimed for two days, and one
-    // edited as long ago whose Task was claimed (and released) just now.
     const recent = await createPlan(owner.token, projectA, { title: "Recently claimed" });
     const recentTask = await addTask(owner.token, projectA, recent.key, "Picked up");
     await claim(recentTask.id);
@@ -403,7 +390,6 @@ describeDb("home dashboard", () => {
         taskTitle: "Lease task",
         holder: { id: userSession, agent: "claude", status: "active" },
       });
-      // The unreconciled lease expired a minute ago, the swept one five.
       expect(lapsedA).toMatchObject({
         taskId: expired?.id,
         taskTitle: "Expired task",
@@ -466,8 +452,6 @@ describeDb("home dashboard", () => {
     });
   });
 
-  // Each test here signs up its own User with its own Project, so the shared
-  // fixture's counts above are unaffected.
   describe("in a Project of their own", () => {
     async function ownProject() {
       const someone = await api.signUp();
@@ -494,7 +478,6 @@ describeDb("home dashboard", () => {
         "update agent_session set ended_at = clock_timestamp() - interval '30 minutes' where id = $1",
         [endedLate],
       );
-      // Still stored as active, but its heartbeat is past the abandoned threshold.
       await sql(
         "update agent_session set last_heartbeat_at = clock_timestamp() - interval '1 hour' where id = $1",
         [silent],
@@ -514,7 +497,6 @@ describeDb("home dashboard", () => {
     it("counts a Plan as unclaimed from its last usable claim, release or finished Task, not its last claim", async () => {
       const { user: someone, projectId } = await ownProject();
       const sessionId = await startSession(someone.token, projectId, { intent: "Long run" });
-      /** An active Plan with one Task claimed through `sessionId`, last updated two days ago. */
       async function claimedPlan(title: string) {
         const plan = await createPlan(someone.token, projectId, { title });
         const { id: taskId } = await addTask(someone.token, projectId, plan.key, "Work");
@@ -540,17 +522,14 @@ describeDb("home dashboard", () => {
         return result.rows[0]?.lease_expires_at as Date;
       };
 
-      // Claimed two days ago and held until its lease expired ten minutes ago.
       const justLapsed = await claimedPlan("Just lapsed");
       await ageClaim(justLapsed.taskId, "2 days");
       await expireLease(justLapsed.taskId, "10 minutes");
-      // Claimed two days ago and released just now.
       const released = await claimedPlan("Just released");
       await ok(someone.token, `/projects/${projectId}/tasks/${released.taskId}/release`, {
         sessionId,
       });
       await ageClaim(released.taskId, "2 days");
-      // Claimed two days ago and finished just now; its other Task is open.
       const finished = await claimedPlan("Just finished");
       await addTask(someone.token, projectId, finished.plan.key, "Next");
       await ok(someone.token, `/projects/${projectId}/tasks/${finished.taskId}/done`, {
@@ -561,7 +540,6 @@ describeDb("home dashboard", () => {
         "update plan set updated_at = clock_timestamp() - interval '2 days' where id = $1",
         [finished.plan.id],
       );
-      // Claimed three days ago; its lease expired two days ago.
       const longIdle = await claimedPlan("Long idle");
       await ageClaim(longIdle.taskId, "3 days");
       const expiredAt = await expireLease(longIdle.taskId, "2 days");

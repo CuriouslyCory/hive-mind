@@ -16,13 +16,6 @@ import {
   watchDialogs,
 } from "./support";
 
-// The signed-in home page, `/` (docs/dashboard.md → Home page), rendered from
-// data written through `/api/v1`: the Projects rail, the summary cells, the
-// Sessions and Plans tables, scoping to one Project, the filter, the list
-// views and their breadcrumb, Decisions, and the 15-second refresh that
-// keeps it current (it opens no Event stream). Every state is in the URL.
-
-/** `HOME_REFRESH_MS` in `apps/web/src/app/(app)/_home/freshness-controller.ts`. */
 const HOME_REFRESH_MS = 15_000;
 
 let pool: pg.Pool;
@@ -37,13 +30,10 @@ test.afterAll(async () => {
   await pool?.end();
 });
 
-/** Two Projects in the User's Organization: one with a parser Session and six Plans, one with a docs Session and one Plan. */
 async function seedTwoProjects(api: CoordinationApi, organizationId: string) {
   const suffix = randomUUID().slice(0, 6);
   const alpha = await api.createProject(organizationId, `Home alpha ${suffix}`);
   const beta = await api.createProject(organizationId, `Home beta ${suffix}`);
-  // Older Plans first: the home page's Plans table shows the five most
-  // recently updated, so the named ones are among them.
   for (let n = 1; n <= 5; n++) await api.createPlan(alpha.id, { title: `Filler plan ${n}` });
 
   const parserSession = await api.startSession(alpha.id, {
@@ -89,7 +79,6 @@ test("the home page shows every readable Project, scopes to one, filters and ope
   await expect(page.getByTestId("home-freshness")).toHaveAttribute("data-state", "live");
   await expect(page.getByTestId("home-freshness").getByRole("status")).toHaveText("Live");
 
-  // The rail: all Projects, then each one under its Organization's name.
   const rail = page.getByRole("navigation", { name: "Projects" });
   const allProjects = rail.getByRole("link").filter({ hasText: "All Projects" });
   await expect(allProjects).toHaveAttribute("aria-current", "page");
@@ -99,13 +88,11 @@ test("the home page shows every readable Project, scopes to one, filters and ope
     await expect(rail.getByRole("link").filter({ hasText: project.name })).toContainText(orgName);
   }
 
-  // The summary cells count across both Projects.
   const cells = page.getByRole("list", { name: "Summary" });
   await expect(cells.getByRole("link", { name: /^Active Plans: 7\./ })).toBeVisible();
   await expect(cells.getByRole("link", { name: /^Buzzing: 2\./ })).toBeVisible();
   await expect(cells.getByRole("link", { name: /^Open Tasks: 1\./ })).toBeVisible();
 
-  // Both tables span both Projects.
   await expect(sessionsTable(page)).toContainText("Tune the parser");
   await expect(sessionsTable(page)).toContainText("Write the guide");
   await expect(sessionsTable(page)).toContainText("parser-agent");
@@ -113,7 +100,6 @@ test("the home page shows every readable Project, scopes to one, filters and ope
   await expect(plansTable(page)).toContainText("Docs refresh");
   await expect(plansTable(page)).toContainText("Showing 5 of 7 Plans");
 
-  // Choosing a Project in the rail scopes the whole page to it.
   await rail.getByRole("link").filter({ hasText: beta.name }).click();
   await expect(page).toHaveURL(`/?project=${beta.id}`);
   await expect(page.getByRole("heading", { level: 1, name: beta.name })).toBeVisible();
@@ -126,7 +112,6 @@ test("the home page shows every readable Project, scopes to one, filters and ope
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 
-  // Typing in the filter puts it in the URL, and the tables follow.
   const filter = page.getByRole("searchbox", { name: "Filter Plans and Sessions" });
   await filter.fill("parser");
   await expect(page).toHaveURL("/?q=parser");
@@ -140,7 +125,6 @@ test("the home page shows every readable Project, scopes to one, filters and ope
   await expect(filter).toHaveValue("");
   await expect(plansTable(page)).toContainText("Showing 5 of 7 Plans");
 
-  // "See all" opens the Plans list, and the breadcrumb leads back.
   await plansTable(page).getByRole("link", { name: "See all 7 Plans" }).click();
   await expect(page).toHaveURL("/?view=plans");
   await expect(page.getByRole("heading", { level: 1, name: "Plans" })).toBeVisible();
@@ -164,16 +148,11 @@ test("a decision recorded through the API reaches an open home page on its next 
   const organizationId = await personalOrganizationId(pool, user.id);
   const { alpha, parserPlan, parserSession } = await seedTwoProjects(api, organizationId);
 
-  // A controllable clock: the refresh runs on a 15-second interval, and the
-  // test moves time forward instead of waiting for it.
   await page.clock.install();
   await page.goto("/");
   const decisions = page.getByTestId("home-decisions");
   await expect(decisions).toContainText("No decisions recorded here yet.");
   await expect(page.getByTestId("home-freshness")).toHaveAttribute("data-state", "live");
-  // The server render is already "live", but the refresh timer is scheduled
-  // only when Freshness mounts, which is also when the data's age first
-  // shows. Moving the clock before that skips a timer that does not exist yet.
   await expect(page.getByTestId("home-freshness").locator("time")).toBeVisible();
 
   const text = `Keep the hand-written lexer ${randomUUID().slice(0, 6)}`;
@@ -212,7 +191,6 @@ test("a long Project name is cut off in the rail and leaves room for both column
   const cut = await projectName.evaluate((element) => element.scrollWidth > element.clientWidth);
   expect(cut).toBe(true);
 
-  // The feeds sit beside the tables, not under them.
   const sessions = await sessionsTable(page).boundingBox();
   const decisions = await page.getByTestId("home-decisions").boundingBox();
   expect(sessions && decisions).toBeTruthy();
@@ -257,12 +235,10 @@ test("hostile Session intents, Plan titles and decisions render as literal text 
   await expect(
     page.getByTestId("home-decisions").getByText(decision, { exact: true }),
   ).toBeVisible();
-  // The markdown links are text inside the Plan's own link, never links.
   await expect(main.getByRole("link", { name: "click me", exact: true })).toHaveCount(0);
   await expect(main.getByRole("link", { name: "raw", exact: true })).toHaveCount(0);
   await expectInert(main);
 
-  // The filter is shown as typed, in the heading and in the field.
   await page.goto(`/?view=sessions&q=${encodeURIComponent(HOSTILE.label)}`);
   await expect(page.locator(".home-meta")).toHaveText(
     `1 active Session in all Projects matching “${HOSTILE.label}”.`,
@@ -290,9 +266,6 @@ test("the Sessions tabs move focus with the arrow keys and load a tab only when 
   const active = tabs.getByRole("tab", { name: /^Active/ });
   const ended = tabs.getByRole("tab", { name: /^Ended/ });
   await expect(active).toHaveAttribute("aria-selected", "true");
-  // The tab reads its count after a separator ("Active, 2", where the
-  // browser may add a space before the comma: the chip is a flex item), and
-  // controls the table's panel.
   await expect(active).toHaveAccessibleName(/^Active ?, 2$/);
   await expect(active).toHaveAttribute("aria-controls", "home-sessions-panel");
 

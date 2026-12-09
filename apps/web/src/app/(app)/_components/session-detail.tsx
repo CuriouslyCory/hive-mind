@@ -9,7 +9,6 @@ import { Pager } from "./pager";
 import type { CursorParams } from "./paths";
 import { ProjectHeading } from "./project-heading";
 
-/** A Session page's content, from one snapshot. */
 export function SessionDetailView({
   detail,
   path,

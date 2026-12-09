@@ -6,13 +6,8 @@ import {
   TYPICAL_RUN,
 } from "../src/app/(marketing)/welcome/_components/content";
 
-// The landing page shows the install command and a typical run. Both are
-// copied from docs/cli.md, which is the reference; these checks fail when the
-// doc changes and the page does not.
-
 const cliDoc = readFileSync(new URL("../../../docs/cli.md", import.meta.url), "utf8");
 
-/** The first fenced code block after `heading`, as lines. */
 function codeBlockAfter(heading: string): string[] {
   const start = cliDoc.indexOf(heading);
   if (start === -1) throw new Error(`docs/cli.md has no "${heading}" heading.`);
@@ -21,7 +16,6 @@ function codeBlockAfter(heading: string): string[] {
   return block[1].split("\n").filter((line) => line.trim() !== "");
 }
 
-/** A shell line without its trailing comment, with runs of spaces collapsed. */
 function normalize(line: string): string {
   return line
     .replace(/\s+#.*$/, "")

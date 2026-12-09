@@ -73,8 +73,6 @@ describe("parseEnv", () => {
     expect(parseEnv(source)).toEqual(REQUIRED);
   });
 
-  // The Cron secret is validated by the Cron route alone (readCronSecret), so
-  // a malformed value cannot take down the database, sign-in or /api/v1.
   it.each(["short", `${"a".repeat(16)} b`, `${"a".repeat(16)}\n`])(
     "ignores an invalid CRON_SECRET %j",
     (value) => {
@@ -130,7 +128,6 @@ describe("readCronSecret", () => {
 describe(".env.example", () => {
   it("lists every variable in envSchema", () => {
     const example = readFileSync(new URL("../.env.example", import.meta.url), "utf8");
-    // Commented-out lines count: optional and Vercel-set variables are listed that way.
     const listed = new Set(
       example.split("\n").flatMap((line) => line.match(/^#?\s*([A-Z][A-Z0-9_]*)=/)?.[1] ?? []),
     );

@@ -10,14 +10,6 @@ import {
 } from "./coordination-dto";
 import { api } from "./implementer";
 
-/**
- * `GET /projects/{id}/status` (issue #12, "Project status"): active Plans,
- * live Sessions with their declared Scopes, the selected Session's claims,
- * recent terminal Sessions and overlap warnings, all computed by
- * `@hivemind/db` from one database time and without writing. `myClaims` is
- * filled only for a Session the caller names (any Session of the Project, as
- * every Session is visible to it); the server never guesses one.
- */
 export const getProjectStatus = api.projects.status.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, [

@@ -24,11 +24,6 @@ import {
 } from "./format";
 import { NavTabs } from "./nav-tabs";
 
-// Needs attention and the Sessions and Plans tables: the home view shows the
-// first rows of each table, the list views (`view=sessions|plans`) up to
-// `LIST_TABLE_ROWS`.
-
-/** A time relative to the snapshot, with the exact time machine-readable. */
 export function When({ date, asOf, prefix }: { date: Date; asOf: Date; prefix?: string }) {
   return (
     <time dateTime={date.toISOString()} title={formatUtc(date)}>
@@ -38,7 +33,6 @@ export function When({ date, asOf, prefix }: { date: Date; asOf: Date; prefix?: 
   );
 }
 
-/** A card section with an `h2`: the frame every block of the page shares. */
 export function HomeCard({
   id,
   title,
@@ -50,14 +44,12 @@ export function HomeCard({
   ruled = true,
 }: {
   id: string;
-  /** The section's own id, for controls elsewhere that change it. */
   regionId?: string;
   title: string;
   count?: number;
   aside?: ReactNode;
   children: ReactNode;
   testId?: string;
-  /** A rule under the header; off for a header followed by tabs. */
   ruled?: boolean;
 }) {
   return (
@@ -79,7 +71,6 @@ export function HomeCard({
   );
 }
 
-/** The grey strip under a table: how many rows are shown, and the way to the rest. */
 function TableFooter({ showing, more }: { showing: string; more: ReactNode }) {
   if (showing === "" && !more) return null;
   return (
@@ -93,8 +84,6 @@ function TableFooter({ showing, more }: { showing: string; more: ReactNode }) {
 function quote(q: string): string {
   return `“${q}”`;
 }
-
-// --- Needs attention --------------------------------------------------------------
 
 export function NeedsAttention({ dashboard }: { dashboard: HomeDashboard }) {
   const { attention, asOf, selected } = dashboard;
@@ -159,8 +148,6 @@ export function NeedsAttention({ dashboard }: { dashboard: HomeDashboard }) {
     </HomeCard>
   );
 }
-
-// --- Sessions --------------------------------------------------------------------
 
 const SESSION_TAB_LABELS: Record<SessionTab, string> = {
   active: "Active",
@@ -323,8 +310,6 @@ export function SessionsSection({ dashboard }: { dashboard: HomeDashboard }) {
     </HomeCard>
   );
 }
-
-// --- Plans -------------------------------------------------------------------------
 
 const PLAN_TAB_LABELS: Record<PlanTab, string> = {
   all: "All",

@@ -10,7 +10,6 @@ import { AttributionText, formatUtc, Optional, Timestamp } from "./format";
 import { adrListPath, adrPath } from "./paths";
 import { ProjectHeading } from "./project-heading";
 
-/** An ADR page's content, from one snapshot. */
 export function AdrDetailView({ detail }: { detail: AdrDetail }) {
   const { project, adr, asOf } = detail;
   const name = formatAdrNumber(adr.number);
@@ -117,11 +116,6 @@ export function AdrDetailView({ detail }: { detail: AdrDetail }) {
   );
 }
 
-/**
- * The ADR's supersedes links in sentences: the ones it names directly, then
- * the rest of the chain, as far as the loader followed it. A number with no
- * synced file is marked "not found" rather than linked.
- */
 function AdrChain({ projectId, detail }: { projectId: string; detail: AdrDetail }) {
   const back = detail.supersedes;
   const forward = detail.supersededBy;

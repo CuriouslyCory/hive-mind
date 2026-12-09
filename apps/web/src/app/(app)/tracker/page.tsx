@@ -13,12 +13,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// `/tracker`: the dev tracker (docs/tracker.md), inside the app shell; every
-// rule of tracker.css is scoped under .tracker. It is a 404 outside local
-// `next dev`. NODE_ENV is inlined at build time, so a production build
-// prerenders the 404 with its status; checking it inside Suspense would stream
-// a 200 first. The heading is the static shell; the host and login session
-// checks, `?tab=` and the snapshot are request-time reads, inside Suspense.
 export default function TrackerPage({ searchParams }: PageProps<"/tracker">) {
   if (process.env.NODE_ENV !== "development") notFound();
   return (

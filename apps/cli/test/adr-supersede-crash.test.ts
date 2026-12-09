@@ -7,10 +7,6 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { commandHarness } from "./helpers/commands.ts";
 import { adrText } from "./helpers/git-fixture.ts";
 
-// A rename into docs/adr/ fails with EIO once `afterRenames` renames there
-// have succeeded, as if the process died between `adr supersede`'s two
-// renames; everything else is the real fs. The mock is file-wide, so this
-// lives apart from adr.test.ts.
 const crash = vi.hoisted(() => ({ afterRenames: Number.POSITIVE_INFINITY, seen: 0 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -68,7 +64,6 @@ describe("adr supersede after a crash between its renames", () => {
     expect(failed.stderr).toContain("1 of 2 files were replaced");
     expect(failed.stderr).toContain("Run 'hivemind adr supersede 2 --by 4' again to finish.");
     const [oldAfterCrash, newAfterCrash] = files(dir);
-    // <new> was renamed first; <old> is untouched, and no temp file is left.
     expect(oldAfterCrash).toBe(before[0]);
     expect(newAfterCrash).toBe(expected[1]);
     expect(readdirSync(join(dir, "docs/adr")).sort()).toEqual(["0002-b.md", "0004-d.md"]);

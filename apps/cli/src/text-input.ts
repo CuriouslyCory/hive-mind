@@ -4,20 +4,7 @@ import { MAX_MARKDOWN_BYTES, markdownSchema } from "@hivemind/contract";
 import type { CommandContext } from "./command.ts";
 import { CLI_ERROR_CODES, CliError, usageError } from "./errors.ts";
 
-/**
- * Bounded multi-line text from a pair of mutually exclusive flags, such as
- * `--body <text>` and `--body-file <path>`. `--body-file -` reads stdin, and
- * only then: nothing here opens an editor or waits on stdin unasked. The text
- * is checked locally against the contract's markdown rules (at most 8 KiB of
- * UTF-8, not blank, no control characters except tabs and line breaks), so an
- * oversized or binary input is a usage error before any request is sent.
- *
- * The file path is never echoed in an error: like every argument, it may be
- * something the user did not mean to print.
- */
-
 export interface TextFlags {
-  /** Long option names without dashes, e.g. `body` and `body-file`. */
   text: string;
   file: string;
 }
@@ -57,7 +44,6 @@ async function readBoundedFile(path: string, maxBytes: number, flag: string): Pr
   }
 }
 
-/** The text of whichever flag was given, or undefined for neither. */
 export async function readTextFlags(
   context: Pick<CommandContext, "options" | "cwd" | "readStdin">,
   flags: TextFlags,

@@ -129,7 +129,6 @@ describe("API client", () => {
       expect(error.message).not.toContain("token=leak");
       expect(redirector.requests).toHaveLength(1);
     }
-    // Same-origin redirects are not followed either (an API never redirects).
     const self = await serve((_request, response) => {
       response.writeHead(302, { location: "/sign-in" });
       response.end();
@@ -191,10 +190,6 @@ describe("API client", () => {
     expect((await pending).code).toBe("CANCELLED");
   });
 
-  // The timeout and the abort signal cover the whole exchange, so a server
-  // that sends its headers and then stalls must fail the same way as one that
-  // never answers: TIMEOUT or CANCELLED, never a raw DOMException turned into
-  // INVALID_RESPONSE or INTERNAL_ERROR.
   const stallAfterHeaders = (status: number) =>
     serve((_request, response) => {
       response.writeHead(status, { "content-type": "application/json" });
@@ -236,7 +231,6 @@ describe("API client", () => {
   it("refuses a body over the size cap without reading it all", async () => {
     const huge = await serve((_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
-      // Never ends: the cap, not the end of the stream, must stop the read.
       const chunk = "x".repeat(64 * 1024);
       const pump = () => {
         while (!response.destroyed && response.write(chunk));
@@ -253,9 +247,6 @@ describe("API client", () => {
 });
 
 describe("Events the server cannot read", () => {
-  // After a rollback the server returns Events a newer deployment wrote as
-  // `event.unavailable` (ADR-0015, issue #15). The CLI reads them like any
-  // other Event, so a page mixing them with known Events still parses.
   const SESSION_ID = "9d7c1f0a-2b3c-4d5e-8f60-718293a4b5c6";
   const base = (seq: number) => ({
     id: `00000000-0000-4000-8000-00000000000${seq}`,
@@ -290,7 +281,6 @@ describe("Events the server cannot read", () => {
   };
 
   it("parses a page mixing known and unavailable Events with the lenient schema", () => {
-    // The fixture is what the server's contract returns.
     expect(eventPageSchema.parse(mixedPage)).toEqual(mixedPage);
     expect(unavailableEventSchema.parse(mixedPage.items[1])).toEqual(mixedPage.items[1]);
     expect(lenientSchemas.eventPage.parse(mixedPage)).toEqual(mixedPage);

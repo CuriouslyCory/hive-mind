@@ -16,11 +16,6 @@ function collector(): { stream: PassThrough; text: () => string } {
   return { stream, text: () => Buffer.concat(chunks).toString("utf8") };
 }
 
-/**
- * Runs the shell in-process with captured streams. Defaults: non-interactive,
- * an empty environment (no HIVEMIND_* from the developer's shell), the test
- * commands, and cwd = process.cwd().
- */
 export async function runShell(
   argv: readonly string[],
   options: Partial<Omit<CliRuntime, "argv" | "stdout" | "stderr">> & {
@@ -47,12 +42,10 @@ export async function runShell(
     },
     options.commands ?? TEST_COMMANDS,
   );
-  // Let the PassThrough deliver what was written.
   await new Promise((resolve) => setImmediate(resolve));
   return { code, stdout: stdout.text(), stderr: stderr.text() };
 }
 
-/** Parses stdout as exactly one JSON line. */
 export function onlyJsonLine(stdout: string): unknown {
   const lines = stdout.split("\n");
   if (lines.length !== 2 || lines[1] !== "" || !lines[0])

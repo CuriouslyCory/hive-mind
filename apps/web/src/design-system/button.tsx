@@ -8,11 +8,8 @@ export type ButtonVariant = "primary" | "honey" | "outline" | "quiet" | "danger"
 export type ButtonSize = "sm" | "lg";
 
 type ButtonOwnProps = {
-  /** Defaults to `outline`. */
   variant?: ButtonVariant;
-  /** Omit for the default 36px control. */
   size?: ButtonSize;
-  /** A glyph from the icon set (`iconNames`), drawn before the label at 20px. */
   icon?: IconName;
   className?: string;
   children?: ReactNode;
@@ -25,7 +22,6 @@ export type ButtonAsButtonProps = ButtonOwnProps &
 
 export type ButtonAsLinkProps<T extends string = string> = ButtonOwnProps &
   Omit<AnchorHTMLAttributes<HTMLAnchorElement>, keyof ButtonOwnProps | "href"> & {
-    /** An app route renders a Next `Link`; anything else (`https:`, `#id`) a plain `<a>`. */
     href: Route<T>;
   };
 
@@ -47,10 +43,6 @@ function isAppRoute(href: string): boolean {
   return href.startsWith("/") && !href.startsWith("//");
 }
 
-/**
- * Every action. Renders `<button type="button">`, or a link styled the same
- * way when given `href`.
- */
 export function Button(props: ButtonAsButtonProps): ReactElement;
 export function Button<T extends string>(props: ButtonAsLinkProps<T>): ReactElement;
 export function Button<T extends string>(props: ButtonProps<T>): ReactElement {

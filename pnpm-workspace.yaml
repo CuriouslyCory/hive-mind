@@ -2,10 +2,7 @@ packages:
   - apps/*
   - packages/*
 
-# Shared version pins. Workspaces reference these with "catalog:".
 catalog:
-  # Every @orpc/* package must use this same exact version: they depend on each
-  # other at exact versions, so a range could install two copies.
   "@orpc/client": 1.17.3
   "@orpc/contract": 1.17.3
   "@orpc/openapi": 1.17.3
@@ -22,28 +19,10 @@ catalog:
   vitest: ^5.1.2
   zod: ^4.6.7
 
-# Every dependency with a build script must be reviewed here: true runs it,
-# false skips it. strictDepBuilds (default true) fails the install on any
-# package that is not listed. Never set dangerouslyAllowAllBuilds.
 allowBuilds:
-  # macOS-only optional dependency of vite. It ships a prebuilt fsevents.node
-  # and no binding.gyp, so its "node-gyp rebuild" install script cannot succeed.
   fsevents: false
-  # Pulled in by drizzle-kit (directly and via tsx and @esbuild-kit). The install
-  # script only verifies the platform binary, which pnpm already installs from
-  # the matching optional @esbuild/* package, so skipping it is safe.
   esbuild: false
-  # Bun's npm package (apps/cli devDependency, pinned per ADR-0012). Its
-  # postinstall resolves the platform binary from the optional @oven/bun-*
-  # package, then moves it into bun/bin, mutating the store; if that package is
-  # missing it falls back to a nested `npm install` or a registry download with
-  # no integrity check. Skipped: apps/cli/scripts/build.ts resolves the
-  # lockfile-verified @oven/bun-* binary itself, so the bun/bin shim is unused.
   bun: false
 
 overrides:
-  # drizzle-orm has an optional peer on kysely, which better-auth brings into
-  # apps/web. That gave apps/web a second copy of drizzle-orm, whose types
-  # don't match the tables from @hivemind/db. Nothing here uses
-  # drizzle-orm/kysely, so the peer is dropped to keep a single copy.
   "drizzle-orm>kysely": "-"

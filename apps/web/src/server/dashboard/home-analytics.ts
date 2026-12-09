@@ -13,38 +13,12 @@ import {
 import { likePattern } from "./like-pattern";
 
 export interface HomeAnalyticsInput {
-  /** The Projects in scope: every readable one, or the selected one. Never empty. */
   projects: { id: string; name: string }[];
-  /** The filter text (./home-types.ts `HomeParams.q`); empty means none. */
   q: string;
   range: HomeRange;
-  /** The snapshot's database time. */
   now: Date;
-  /** The Scopes of current overlaps, to flag hot paths. */
   overlappingScopes: { projectId: string; scope: string }[];
 }
-
-// The home page's Throughput, Agents and Hot paths panels (docs/dashboard.md),
-// read with three set-based statements over every Project in scope, inside
-// the caller's snapshot. Every boundary derives from the snapshot's `now`:
-//
-// - The range is `count` buckets of one `unit` (an hour for 24h, a UTC day
-//   for 7d and 30d) ending with the bucket that holds `now`, so the last one
-//   is partial. The previous range, which the stats compare against, covers
-//   the same elapsed time one range earlier: [cur_start − count·unit,
-//   now − count·unit). Comparing with `count` whole buckets instead would
-//   make a steady rate read as a drop (−14% at 01:00 UTC on 7d).
-//   Boundaries are computed in SQL with `date_trunc(unit, now, 'UTC')`.
-// - Throughput counts Events by type through
-//   `event_project_id_type_effective_at_idx`; a done Task's time is measured
-//   from the Task's latest `task.claimed` Event before its `task.done`
-//   (`event_task_id_seq_idx`).
-// - Agents sum each Session's heartbeat gaps shorter than
-//   `ACTIVE_GAP_SECONDS` (from `session.started` and `session.heartbeat`
-//   Events), clipped to the range.
-// - Hot paths count touched-path collection batches
-//   (`scope_collection_batch_project_id_created_at_idx`), which outlive their
-//   Session, so history survives it.
 
 const RANGE_SHAPE: Record<HomeRange, { unit: "hour" | "day"; count: number }> = {
   "24h": { unit: "hour", count: 24 },
@@ -52,7 +26,6 @@ const RANGE_SHAPE: Record<HomeRange, { unit: "hour" | "day"; count: number }> = 
   "30d": { unit: "day", count: 30 },
 };
 
-/** Throughput, agents and hot paths for the home page. */
 export async function loadHomeAnalytics(
   tx: Transaction,
   input: HomeAnalyticsInput,
@@ -71,13 +44,9 @@ export async function loadHomeAnalytics(
 }
 
 interface QueryContext {
-  /** The Project ids, as one uuid[] parameter. */
   projectIds: SQL;
-  /** Their names, in the same order, as one text[] parameter. */
   projectNames: SQL;
-  /** The ILIKE pattern for `q`, or null when there is no filter. */
   pattern: string | null;
-  /** A CTE body yielding one row: cur_start, cur_end, prev_start, prev_end, step, n. */
   bounds: SQL;
 }
 
@@ -102,7 +71,6 @@ function boundsSql(now: Date, unit: "hour" | "day", count: number): SQL {
   `;
 }
 
-/** Epoch milliseconds of a timestamptz, as int8 text (read back with `fromMillis`). */
 function millis(expression: SQL): SQL {
   return sql`floor(extract(epoch from ${expression}) * 1000)::bigint::text`;
 }
@@ -112,8 +80,6 @@ function fromMillis(value: string): Date {
   if (!Number.isSafeInteger(ms)) throw new Error(`Not an epoch millisecond value: ${value}`);
   return new Date(ms);
 }
-
-// --- Throughput ----------------------------------------------------------------
 
 interface ThroughputRow extends Record<string, unknown> {
   bucket_starts: string[];
@@ -200,8 +166,6 @@ async function readThroughput(
   };
 }
 
-// --- Agents --------------------------------------------------------------------
-
 interface AgentRow extends Record<string, unknown> {
   agent: string;
   machines: string[] | null;
@@ -219,8 +183,6 @@ async function readAgents(tx: Transaction, context: QueryContext): Promise<HomeA
       : sql`(s.agent ilike ${context.pattern} escape '\\'
           or s.machine ilike ${context.pattern} escape '\\'
           or p.name ilike ${context.pattern} escape '\\')`;
-  // Each Session's start and heartbeats, from one gap before the range so a
-  // gap that crosses the range start counts its part inside the range.
   const result = await tx.execute<AgentRow>(sql`
     with b as (${context.bounds}),
     projects as (
@@ -298,8 +260,6 @@ async function readAgents(tx: Transaction, context: QueryContext): Promise<HomeA
   }));
 }
 
-// --- Hot paths -----------------------------------------------------------------
-
 interface HotPathRow extends Record<string, unknown> {
   project_id: string;
   project_name: string;
@@ -357,11 +317,6 @@ async function readHotPaths(
   }));
 }
 
-/**
- * Whether a stored Scope (a declared glob or a touched path) matches a
- * touched path. A comparison the matcher could not decide counts as a match,
- * as an undecided overlap is shown as possible, never as disjoint.
- */
 function scopeMatchesPath(matcher: ScopeMatchContext, scope: string, path: string): boolean {
   if (scope === path) return true;
   const declared = normalizeDeclaredPattern(scope);

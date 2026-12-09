@@ -6,8 +6,6 @@ import { requireFreshLoginSession } from "../../../../server/login-session";
 import { projectPath, withParams } from "../../_components/paths";
 import { ProjectOverviewView } from "../../_components/project-overview";
 
-// `/projects/[projectId]`: the Project overview (issue #11). The login
-// session, params and data are request-time reads, inside Suspense.
 export default function ProjectPage({ params, searchParams }: PageProps<"/projects/[projectId]">) {
   return (
     <div>
@@ -34,7 +32,6 @@ async function Overview({
   const path = projectPath(projectId);
   const { user } = await requireFreshLoginSession(withParams(path, cursors));
   const { data } = await loadProjectOverview(getDb(), user.id, projectId, cursors);
-  // An absent Project and one the User cannot read look the same.
   if (!data) notFound();
   return <ProjectOverviewView overview={data} path={path} cursors={cursors} />;
 }

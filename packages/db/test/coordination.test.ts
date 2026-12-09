@@ -21,7 +21,6 @@ import { createTestDatabase, describeDb, type TestDatabase } from "../src/testin
 import { insertPlan, insertProject, insertUser } from "./support/fixtures.ts";
 
 let testDb: TestDatabase;
-/** Pools of one connection each, so concurrent transactions use separate connections. */
 let pools: pg.Pool[];
 let dbs: Db[];
 
@@ -43,7 +42,6 @@ function db(index: number): Db {
   return found;
 }
 
-/** A promise and the function that resolves it. */
 function gate() {
   let open = () => {};
   const opened = new Promise<void>((resolve) => {
@@ -52,11 +50,6 @@ function gate() {
   return { open, opened };
 }
 
-/**
- * Waits until a backend of the test database is blocked on a lock of this
- * kind: `advisory` (the coordination lock) or `transactionid` (another
- * transaction's uncommitted row).
- */
 async function waitForLockWait(kind: "advisory" | "transactionid"): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt++) {
     const result = await testDb.pool.query<{ count: string }>(
@@ -78,7 +71,6 @@ async function eventCount(projectId: string): Promise<number> {
   return row?.n ?? 0;
 }
 
-/** Creates a Plan the way a handler will: number allocation and Event in one transaction. */
 async function createPlan(tx: Transaction, now: Date, projectId: string, principal: Principal) {
   const number = await allocatePlanNumber(tx, projectId);
   const [row] = await tx
@@ -110,7 +102,6 @@ describeDb("withCoordinationRead", () => {
       (await tx.select({ n: count() }).from(plan).where(eq(plan.projectId, target.id)))[0]?.n;
     const read = await withCoordinationRead(db(0), async ({ tx, now }) => {
       const before = await plans(tx);
-      // Committed by another connection between two statements of the read.
       const added = await insertPlan(testDb.db, target.id, {
         kind: "user",
         userId: (await insertUser(testDb.db)).id,
@@ -118,12 +109,10 @@ describeDb("withCoordinationRead", () => {
       return { now, before, after: await plans(tx), added };
     });
     expect([read.before, read.after]).toEqual([0, 0]);
-    // The snapshot predates the Plan, as `now` does.
     expect(read.now.getTime()).toBeLessThanOrEqual(read.added.createdAt.getTime());
     const refused = await withCoordinationRead(db(0), ({ tx }) =>
       tx.update(project).set({ name: "Renamed" }).where(eq(project.id, target.id)),
     ).catch((error: unknown) => error);
-    // Drizzle wraps the driver's error in `cause`.
     expect(String((refused as { cause?: unknown }).cause)).toMatch(/read-only transaction/);
     const [stored] = await testDb.db.select().from(project).where(eq(project.id, target.id));
     expect(stored?.name).toBe(target.name);
@@ -154,7 +143,6 @@ describeDb("withCoordinationLock", () => {
     });
     await waitForLockWait("advisory");
 
-    // Another Project's lock is free, so this commits while the holder waits.
     await withCoordinationLock(db(2), second.id, async () => {
       order.push("other project");
     });
@@ -169,7 +157,6 @@ describeDb("withCoordinationLock", () => {
     release.open();
     const [holderNow, waiterNow] = await Promise.all([holder, waiter]);
     expect(order).toEqual(["other project", "holder", "waiter"]);
-    // The waiter reads the time after acquiring the lock.
     expect(waiterNow.getTime()).toBeGreaterThan(holderNow.getTime());
   });
 
@@ -217,7 +204,6 @@ describeDb("allocatePlanNumber", () => {
     expect(plans.map((row) => row.number).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     const [row] = await testDb.db.select().from(project).where(eq(project.id, target.id));
     expect(row?.nextPlanNumber).toBe(9);
-    // Allocation leaves the Project's own updated_at alone.
     expect(row?.updatedAt).toEqual(target.updatedAt);
     expect(await eventCount(target.id)).toBe(8);
   });
@@ -239,7 +225,6 @@ describeDb("createOnce", () => {
     return { kind: "plan", projectId, id, principal, fingerprint: creationFingerprint({ title }) };
   }
 
-  /** createOnce for a Plan, inside the Project's lock, creating it with `request`'s id and fingerprint. */
   function createPlanOnce(client: Db, request: CreationRequest<"plan">, title: string) {
     return withCoordinationLock(client, request.projectId, ({ tx, now }) =>
       createOnce(tx, request, async (savepoint) => {
@@ -311,7 +296,6 @@ describeDb("createOnce", () => {
     const id = randomUUID();
     await createPlanOnce(testDb.db, planRequest(a.project.id, a.principal, id, "Mine"), "Mine");
 
-    // Even the identical principal and input do not reveal the other Project's record.
     const sameEverything = planRequest(b.project.id, a.principal, id, "Mine");
     expect(await createPlanOnce(testDb.db, sameEverything, "Mine")).toEqual({
       status: "not_found",
@@ -351,14 +335,12 @@ describeDb("createOnce", () => {
     });
     await inserted.opened;
 
-    // B's insert waits on A's uncommitted row, then fails on the primary key.
     const second = createPlanOnce(db(1), planRequest(b.project.id, b.principal, id, "B"), "B");
     await waitForLockWait("transactionid");
     commit.open();
 
     expect(await first).toMatchObject({ status: "created" });
     expect(await second).toEqual({ status: "not_found" });
-    // B's savepoint was rolled back: its Plan number and Event are gone.
     const [row] = await testDb.db.select().from(project).where(eq(project.id, b.project.id));
     expect(row?.nextPlanNumber).toBe(1);
     expect(await eventCount(b.project.id)).toBe(0);
@@ -438,7 +420,6 @@ describeDb("createOnce", () => {
       status: "conflict",
     });
 
-    // A log id equal to another kind of Event's id conflicts.
     const other = await withCoordinationLock(testDb.db, target.id, ({ tx, now }) =>
       insertEvent(tx, {
         projectId: target.id,

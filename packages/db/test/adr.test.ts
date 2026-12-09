@@ -109,8 +109,6 @@ describeDb("ADR reservations", () => {
     const first = await reserve({ id, floor: 0 });
     const before = await projectAdrState(testDb.db, project.id);
 
-    // A retry may recompute its floor; the floor is not part of the request's
-    // identity, and a replay does not apply it.
     const again = await reserve({ id, floor: 5 });
 
     expect(first.status).toBe("created");
@@ -203,7 +201,6 @@ describeDb("ADR reservations", () => {
       expect(await reserve({ floor: 14 })).toMatchObject({ adr: { number: 15 } });
       expect(await reserve({ floor: 3 })).toMatchObject({ adr: { number: 16 } });
       expect(await reserve()).toMatchObject({ adr: { number: 17 } });
-      // The Event records the floor the client sent, not the counter.
       const events = await adrEvents(testDb.db, project.id);
       expect(events.map((e) => (e.payload as { number: number; floor: number }).floor)).toEqual([
         14, 3, 0,
@@ -213,8 +210,6 @@ describeDb("ADR reservations", () => {
     it("starts above the highest existing number even if the counter is behind it", async () => {
       const { project, reserved } = await setup();
       await reserved();
-      // A counter behind the rows cannot happen through these functions; a
-      // reservation still never reuses a number.
       await setNextAdrNumber(project.id, 1);
       expect(await reserved()).toMatchObject({ number: 2 });
     });
@@ -307,7 +302,6 @@ describeDb("ADR content", () => {
     expect(rows).toEqual([]);
   });
 
-  // The API's output schemas bound these, so a stored row must fit them.
   it.each([
     ["a title over 200 characters", { title: "x".repeat(MAX_ADR_TITLE_LENGTH + 1) }],
     ["a blank title", { title: "\u3000" }],
@@ -396,7 +390,6 @@ describeDb("ADR sync", () => {
     const events = await adrEvents(testDb.db, project.id);
     expect(events).toHaveLength(1);
     expect(events[0]?.type).toBe("adr.synced");
-    // Exactly the Event catalog's payload: no paths, titles or content.
     expect(events[0]?.payload).toEqual({
       commitSha: sha,
       previousCommitSha: null,
@@ -739,7 +732,6 @@ describeDb("ADR sync", () => {
       const before = await projectAdrState(testDb.db, project.id);
       const rows = await adrRows(testDb.db, project.id);
 
-      // The lost answer's retry still names the old base.
       const replay = await uploadAndSync(testDb.db, context, files, { commitSha: sha });
 
       expect(replay).toEqual({
@@ -902,7 +894,6 @@ describeDb("ADR sync", () => {
     const rows = await adrRows(testDb.db, project.id);
     const state = await projectAdrState(testDb.db, project.id);
     const events = await adrEvents(testDb.db, project.id);
-    // project.id is a generated uuid, so it is safe to inline.
     await testDb.db.execute(
       sql.raw(`
         create function adr_test_fail_event() returns trigger language plpgsql as $$

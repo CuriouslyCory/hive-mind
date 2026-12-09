@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The tracker page's server action (apps/web/src/app/(app)/tracker/
-// actions.ts) is a public POST endpoint, so it checks access itself before
-// it opens the database or runs the command. The access check, the database
-// and the command runner are stand-ins.
-
 const access = vi.hoisted(() => ({ denial: null as Error | null }));
 const NOT_FOUND = new Error("NEXT_NOT_FOUND");
 const DB = { name: "stand-in db" };

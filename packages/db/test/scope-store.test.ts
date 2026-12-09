@@ -36,7 +36,6 @@ const EMPTY_HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852
 describe("touchedPathsContentHash", () => {
   it("matches the fixed test vector: distinct paths in code point order, each NUL-terminated", () => {
     const paths = ["b", "a/x.ts", "�", "\u{1F600}", "a/x.ts", ".env", "src/*.ts"];
-    // Code point order puts U+FFFD before U+1F600; UTF-16 order would not.
     expect(canonicalTouchedPaths(paths)).toEqual([
       ".env",
       "a/x.ts",
@@ -71,7 +70,6 @@ afterAll(async () => {
 
 const asUser = (userId: string): Principal => ({ kind: "user", userId });
 
-/** A Project with a User acting in it and a helper that starts that User's Sessions. */
 async function setup() {
   const { project, user } = await insertProject(db);
   const principal = asUser(user.id);
@@ -80,11 +78,6 @@ async function setup() {
   return { projectId: project.id, principal, start };
 }
 
-/**
- * What heartbeat does when it opens a collection (the lifecycle rule): an
- * unfinished previous generation makes history incomplete, then the new
- * generation starts with no manifest.
- */
 async function openCollection(sessionId: string): Promise<string> {
   const [row] = await db.select().from(agentSession).where(eq(agentSession.id, sessionId));
   if (!row) throw new Error("no session");
@@ -111,7 +104,6 @@ function batchesOf(paths: readonly string[]): string[][] {
   return batches;
 }
 
-/** Runs a whole collection: open, manifest, every batch, finalize. */
 async function collect(
   base: { projectId: string; principal: Principal },
   sessionId: string,
@@ -136,7 +128,6 @@ async function collect(
   return { collectionId, finalized };
 }
 
-/** Starts a Session whose last heartbeat was `ago` (a Postgres interval) before database now. */
 async function startAgo(start: () => ReturnType<typeof insertSession>, ago: string) {
   const session = await start();
   await db
@@ -171,7 +162,6 @@ async function insertScopes(
   await db.insert(scope).values(values.map((value) => ({ projectId, sessionId, source, value })));
 }
 
-/** Marks a Session's coverage complete, as a finalized collection would. */
 async function markComplete(sessionId: string) {
   await db
     .update(agentSession)
@@ -274,7 +264,6 @@ describeDb("declared Scopes", () => {
     const session = await start();
     const values = Array.from({ length: MAX_DECLARED_SCOPES_PER_SESSION }, (_, i) => `d${i}/**`);
     await insertScopes(projectId, session.id, "declared", values);
-    // A touched Scope does not count toward the declared limit.
     await insertScopes(projectId, session.id, "touched", ["t.ts"]);
     const input = { projectId, sessionId: session.id, principal };
 
@@ -504,7 +493,6 @@ describeDb("touched-path collections", () => {
     });
     expect((await sessionRow(session.id)).collectionComplete).toBe(false);
 
-    // The retry repeats everything; accepted steps are no-ops.
     await recordCollectionManifest(db, {
       ...input,
       expectedBatches: 2,
@@ -535,7 +523,6 @@ describeDb("touched-path collections", () => {
     });
     await uploadCollectionBatch(db, { ...oldInput, batchIndex: 0, paths });
 
-    // A newer heartbeat supersedes the unfinished collection.
     const current = await openCollection(session.id);
     expect(current).not.toBe(old);
 
@@ -595,7 +582,6 @@ describeDb("touched-path collections", () => {
       pathCount: 2,
       contentHash: touchedPathsContentHash(["a", "b"]),
     });
-    // The same path in both batches: right count of batches, wrong content.
     await uploadCollectionBatch(db, { ...input, batchIndex: 0, paths: ["a"] });
     await uploadCollectionBatch(db, { ...input, batchIndex: 1, paths: ["a"] });
     expect(await finalizeCollection(db, input)).toMatchObject({
@@ -608,7 +594,6 @@ describeDb("touched-path collections", () => {
   it("keeps lost history sticky across later complete and empty collections", async () => {
     const base = await setup();
     const session = await base.start();
-    // An unfinished collection is superseded: its missing paths are unknown.
     await openCollection(session.id);
     const { finalized } = await collect(base, session.id, ["a.ts"]);
     expect(finalized).toMatchObject({
@@ -646,7 +631,6 @@ describeDb("touched-path collections", () => {
     );
     const collectionId = await openCollection(session.id);
     const input = { ...base, sessionId: session.id, collectionId };
-    // Ten paths, one already stored: nine new, six fit.
     const paths = canonicalTouchedPaths([
       "old/0",
       ...Array.from({ length: 9 }, (_, i) => `new/${i}`),
@@ -753,7 +737,6 @@ describeDb("touched-path collections", () => {
   });
 });
 
-/** Overlap items as `selected value ~ other value @ witness`. */
 function describeItems(items: readonly ScopeOverlapItem[]): string[] {
   return items.map(
     (item) =>
@@ -762,7 +745,6 @@ function describeItems(items: readonly ScopeOverlapItem[]): string[] {
 }
 
 describeDb("checkScopeOverlap", () => {
-  /** Two complete live Sessions with the given Scopes, compared from the first. */
   async function pair(
     mine: { declared?: string[]; touched?: string[] },
     theirs: { declared?: string[]; touched?: string[] },
@@ -883,7 +865,6 @@ describeDb("checkScopeOverlap", () => {
     const selected = await start();
     const other = await start();
     await markComplete(selected.id);
-    // `other` never finalized a collection.
     const result = await checkScopeOverlap(db, { projectId, sessionId: selected.id });
     expect(result).toMatchObject({
       status: "ok",
@@ -952,7 +933,7 @@ describeDb("checkScopeOverlap", () => {
     const { projectId, start } = await setup();
     const selected = await start();
     await markComplete(selected.id);
-    await start(); // incomplete coverage
+    await start();
     const complete = await start();
     await markComplete(complete.id);
 

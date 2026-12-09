@@ -22,30 +22,18 @@ import { api } from "./implementer";
 import { decodeKeysetCursor, encodeKeysetCursor, UUID_POSITION } from "./keyset";
 import { pageLimit } from "./pagination";
 
-// Sessions (issue #12 step 6): start, read, change, heartbeat and end. Reads
-// cover every Session of the Project, whoever owns it; changes need the
-// caller's own Session, and another principal's Session of the Project is 403
-// (`coordination-auth.ts`). `@hivemind/db` applies the lifecycle rules under
-// the Project lock and returns outcomes, which are mapped to HTTP here.
-
-/** The contract DTO of one Session, with its attached Plan's key. */
 export async function sessionDto(db: Db, projectId: string, session: SessionState) {
   const [view] = await sessionViews(db, projectId, [session]);
   if (!view) throw new Error("sessionViews returned nothing");
   return toSessionDto(view);
 }
 
-/**
- * The 404 for a `not_found` from a route that names a Session and one more
- * record: the Session if it is not in the Project, otherwise `other`.
- */
 export async function missingRecord(db: Db, projectId: string, sessionId: string, other: string) {
   return (await projectHasSession(db, projectId, sessionId))
     ? apiError("NOT_FOUND", other)
     : sessionNotFound();
 }
 
-/** `GET /projects/{id}/sessions`: most recently started first, optionally filtered. */
 export const listSessions = api.projects.sessions.list.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["session:read"]);
@@ -68,7 +56,6 @@ export const listSessions = api.projects.sessions.list.handler(
   },
 );
 
-/** `POST /projects/{id}/sessions`: start a Session owned by the caller, replay-safe. */
 export const startSession = api.projects.sessions.start.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["session:write"]);
@@ -81,11 +68,8 @@ export const startSession = api.projects.sessions.start.handler(
       machine: input.hostname ?? null,
       gitBranch: input.gitBranch ?? null,
       gitCommit: input.gitCommit ?? null,
-      // The contract has no worktree path; the CLI does not send one.
       worktreePath: null,
     });
-    // `not_found`: the UUID is taken in another Project, answered like an
-    // absent resource without saying which.
     if (outcome.status !== "ok") throw lifecycleError(outcome, () => apiError("NOT_FOUND"));
     return {
       session: await sessionDto(db, input.id, outcome.session),
@@ -94,7 +78,6 @@ export const startSession = api.projects.sessions.start.handler(
   },
 );
 
-/** `GET /projects/{id}/sessions/{sessionId}`: any Session of the Project. */
 export const getSession = api.projects.sessions.get.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["session:read"]);
@@ -104,7 +87,6 @@ export const getSession = api.projects.sessions.get.handler(
   },
 );
 
-/** `PATCH /projects/{id}/sessions/{sessionId}`: metadata or active/idle of the caller's Session. */
 export const updateSession = api.projects.sessions.update.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["session:write"]);
@@ -133,7 +115,6 @@ function toPlanRef(ref: string): PlanRef {
   return key ? { number: Number(key[1]) } : { id: ref.toLowerCase() };
 }
 
-/** `POST /projects/{id}/sessions/{sessionId}/attach`: set or clear the caller's Session focus. */
 export const attachSession = api.projects.sessions.attach.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["session:write"]);
@@ -153,12 +134,6 @@ export const attachSession = api.projects.sessions.attach.handler(
   },
 );
 
-/**
- * `POST /projects/{id}/sessions/{sessionId}/heartbeat`. Every call opens a
- * new touched-path collection under a UUID generated here, so a delayed or
- * repeated heartbeat can never resume an older collection; resuming one is
- * done by calling the collection routes with its UUID instead.
- */
 export const heartbeatSession = api.projects.sessions.heartbeat.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["session:write"]);
@@ -182,7 +157,6 @@ export const heartbeatSession = api.projects.sessions.heartbeat.handler(
   },
 );
 
-/** `POST /projects/{id}/sessions/{sessionId}/end`: final summary; releases the claims. */
 export const endSession = api.projects.sessions.end.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["session:write"]);
@@ -201,7 +175,6 @@ export const endSession = api.projects.sessions.end.handler(
   },
 );
 
-/** `GET /projects/{id}/sessions/{sessionId}/claims`: the Session's usable claims, oldest first. */
 export const listSessionClaims = api.projects.sessions.claims.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["session:read", "task:read"]);
@@ -224,7 +197,6 @@ export const listSessionClaims = api.projects.sessions.claims.handler(
     return {
       items: page.items.map((task) => {
         const planNumber = numbers.get(task.planId);
-        // Every listed claim is usable at the read's time, so all are set.
         if (planNumber === undefined || !task.claimedAt || !task.leaseExpiresAt) {
           throw new Error(`Claimed task ${task.id} is missing its Plan or claim.`);
         }

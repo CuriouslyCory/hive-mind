@@ -11,7 +11,6 @@ import { Pager } from "./pager";
 import { adrListPath, adrPath, type CursorParams, planPath, sessionPath } from "./paths";
 import { ProjectHeading } from "./project-heading";
 
-/** The Project overview's content, from one snapshot. */
 export function ProjectOverviewView({
   overview,
   path,

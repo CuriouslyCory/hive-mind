@@ -5,21 +5,16 @@ import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "re
 import { buttonClassName } from "../../../../design-system/button";
 import { formatUtc } from "../../_components/format";
 
-// Pieces the tracker's tabs share: forms, fields, times and PR links.
-
-/** A form field's text value, or "" when it is absent. */
 export function formText(data: FormData, name: string): string {
   const value = data.get(name);
   return typeof value === "string" ? value : "";
 }
 
-/** A number field's value; NaN when empty, so the server reports the field. */
 export function formNumber(data: FormData, name: string): number {
   const value = formText(data, name).trim();
   return value === "" ? Number.NaN : Number(value);
 }
 
-/** "12, #14 15" as [12, 14, 15]. Anything else becomes NaN, which the server reports. */
 export function parsePrNumbers(raw: string): number[] {
   return raw
     .split(/[\s,]+/)
@@ -28,13 +23,11 @@ export function parsePrNumbers(raw: string): number[] {
     .map(Number);
 }
 
-/** The order for a new row: after the last one. */
 export function nextSortOrder(rows: readonly { sortOrder: number }[]): number {
   if (rows.length === 0) return 0;
   return Math.min(10_000, Math.max(...rows.map((row) => row.sortOrder)) + 1);
 }
 
-/** A stored time as UTC to the minute; the same text on the server and in the browser. */
 export function TimeText({ iso }: { iso: string }) {
   return (
     <time dateTime={iso} title={iso}>
@@ -45,7 +38,6 @@ export function TimeText({ iso }: { iso: string }) {
 
 const dayFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
 
-/** A calendar date stored as `YYYY-MM-DD`, as "October 2, 2026". */
 export function DateText({ date }: { date: string }) {
   return <time dateTime={date}>{dayFormat.format(new Date(`${date}T00:00:00Z`))}</time>;
 }
@@ -69,7 +61,6 @@ export interface FieldControlProps {
   "aria-describedby": string | undefined;
 }
 
-/** A labelled form control, with an optional hint tied to it by `aria-describedby`. */
 export function Field({
   label,
   hint,
@@ -98,11 +89,6 @@ export function Field({
 
 const FIRST_CONTROL = "input:not([readonly]):not([disabled]), textarea:not([disabled]), select";
 
-/**
- * An add or edit form. It moves focus to its first editable field when it
- * opens, and ignores a second submit while the first is saving. `onSave`
- * resolves true when the form can close.
- */
 export function EditorForm({
   title,
   submitLabel,
@@ -150,10 +136,6 @@ export function EditorForm({
   );
 }
 
-/**
- * Which row a tab is adding or editing, if any. Closing the form returns
- * focus to the button that opened it.
- */
 export function useEditor<T>() {
   const [editing, setEditing] = useState<T | null>(null);
   const opener = useRef<string | null>(null);
@@ -167,7 +149,6 @@ export function useEditor<T>() {
 
   return {
     editing,
-    /** Opens the form for `value`; `openerId` is the button that opened it. */
     open(value: T, openerId: string) {
       opener.current = openerId;
       setEditing(value);
@@ -179,12 +160,6 @@ export function useEditor<T>() {
   };
 }
 
-/**
- * A button that asks once more in place, rather than in a dialog, before an
- * action that cannot be undone. `context` names the row, for screen readers.
- * The confirm button is disabled while the action runs, so a double click
- * sends it once; `aria-disabled` rather than `disabled` keeps it focused.
- */
 export function ConfirmButton({
   label,
   context,
@@ -196,7 +171,6 @@ export function ConfirmButton({
   context: string;
   confirmText: string;
   confirmLabel: string;
-  /** Resolves true when the action succeeded. */
   onConfirm: () => Promise<boolean>;
 }) {
   const [armed, setArmed] = useState(false);
@@ -254,7 +228,6 @@ export function ConfirmButton({
   );
 }
 
-/** Delete, confirmed in place. `label` names what is deleted. */
 export function DeleteButton({
   label,
   onDelete,

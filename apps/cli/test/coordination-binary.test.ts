@@ -16,13 +16,6 @@ import { type FakeBackend, ORG_A, startFakeBackend, USER_TOKEN } from "./helpers
 import { adrText, gitFixture } from "./helpers/git-fixture.ts";
 import { expectGolden } from "./helpers/golden.ts";
 
-/**
- * The shipped binary as an agent runs it: no TTY, and a stdin pipe that is
- * never closed (an agent harness often leaves it open). A command must not
- * wait on it unless it was given `-`; the timeout below turns a hang into a
- * failure instead of a stuck suite.
- */
-
 const base = mkdtempSync(join(tmpdir(), "hivemind-coordination-bin-"));
 let api: FakeBackend;
 let projectId: string;
@@ -50,7 +43,6 @@ interface Result {
   stderr: string;
 }
 
-/** Runs the binary with stdin left open; `input`, when given, is written but stdin is still not closed. */
 function hivemind(
   args: string[],
   env: NodeJS.ProcessEnv = {},
@@ -114,13 +106,10 @@ describe("compiled binary coordination commands", () => {
     );
     expectGolden(envelope(await hivemind(["status"], env)), "cli.status.json");
 
-    // `.git` here is an empty directory, not a repository: heartbeat still
-    // renews and reports touched paths as unavailable.
     const beat = envelope(await hivemind(["session", "heartbeat"], env));
     expectGolden(beat, "cli.session-heartbeat.json");
     expect(beat).toMatchObject({ data: { touchedPathsAvailable: false, leaseRenewed: true } });
 
-    // Too much text on a pipe that stays open: refused, and the process exits.
     const tooLong = await hivemind(
       ["plan", "create", "--title", "Big", "--body-file", "-"],
       {},
@@ -140,8 +129,6 @@ describe("compiled binary coordination commands", () => {
     const env = { HIVEMIND_SESSION: sessionId };
     for (const title of ["One", "Two"])
       envelope(await hivemind(["plan", "create", "--title", title], env));
-    // The middle Event as a server after a rollback returns one a newer
-    // deployment wrote (ADR-0015, issue #15).
     const stored = api.coordination.events.find(
       (event) => event.actorSessionId === sessionId && event.type === "plan.created",
     );

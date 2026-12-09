@@ -8,7 +8,6 @@ import { insertProject, insertProjectKey } from "./support/fixtures.ts";
 
 const script = path.join(import.meta.dirname, "..", "src", "preview-credentials.ts");
 
-/** Runs the script as the Vercel build does: under plain Node, with `VERCEL_ENV` set or not. */
 async function runScript(url: string, vercelEnv: string | undefined): Promise<string> {
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, DATABASE_URL_UNPOOLED: url };
   if (vercelEnv) env.VERCEL_ENV = vercelEnv;
@@ -67,7 +66,6 @@ describeDb("preview credentials", () => {
     );
   }
 
-  // Runs first: the preview test below deletes the rows these check.
   it.each([undefined, "production", "development"])(
     "changes nothing when VERCEL_ENV is %s",
     async (vercelEnv) => {

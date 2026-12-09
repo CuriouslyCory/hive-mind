@@ -10,9 +10,6 @@ import {
   workingSecretTool,
 } from "./helpers/fake-secret-tool.ts";
 
-// Spike (c): libsecret through a `secret-tool` subprocess. The real tool is not
-// installed here, so fakes on PATH stand in for it.
-
 const root = mkdtempSync(join(tmpdir(), "hivemind-libsecret-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let counter = 0;
@@ -30,7 +27,6 @@ function storeWith(dir: string, timeoutMs = 2_000) {
   });
 }
 
-/** Waits until `pid` no longer exists (a SIGKILLed child is reaped asynchronously). */
 async function gone(pid: number): Promise<boolean> {
   for (let i = 0; i < 40; i++) {
     try {

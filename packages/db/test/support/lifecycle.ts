@@ -9,13 +9,9 @@ import { event } from "../../src/schema/event.ts";
 import type { TestDatabase } from "../../src/testing/harness.ts";
 import { insertPlan, insertProject, insertSession, insertTask } from "./fixtures.ts";
 
-// Helpers for the lifecycle, claim and sweep tests. Times are set relative to
-// the database clock, never by sleeping.
-
 export const SECOND = 1000;
 export const MINUTE = 60 * SECOND;
 
-/** The database's current time, truncated to milliseconds like `CoordinationContext.now`. */
 export async function dbNow(db: Db): Promise<Date> {
   const result = await db.execute<{ ms: string }>(
     sql`select floor(extract(epoch from clock_timestamp()) * 1000)::bigint as ms`,
@@ -31,7 +27,6 @@ export function later(now: Date, ms: number): Date {
   return new Date(now.getTime() + ms);
 }
 
-/** A Project with a User principal, an active Plan and one Task. */
 export async function setupProject(db: Db) {
   const { project, user, organization } = await insertProject(db);
   const principal: Principal = { kind: "user", userId: user.id };
@@ -40,7 +35,6 @@ export async function setupProject(db: Db) {
   return { project, user, organization, principal, plan, task: firstTask };
 }
 
-/** A Session whose last heartbeat was `age` ago in database time. */
 export async function sessionAged(
   db: Db,
   projectId: string,
@@ -56,7 +50,6 @@ export async function sessionAged(
   });
 }
 
-/** Stores a claim directly, with its lease `leaseIn` from database now (negative = expired). */
 export async function setClaim(db: Db, taskId: string, sessionId: string, leaseIn: number) {
   const now = await dbNow(db);
   await db
@@ -85,7 +78,6 @@ export async function sessionRow(db: Db, id: string) {
   return row;
 }
 
-/** A second User principal. */
 export function otherUser(userId: string): Principal {
   return { kind: "user", userId };
 }
@@ -94,7 +86,6 @@ export function uuid(): string {
   return randomUUID();
 }
 
-/** Pools of one connection each, so concurrent operations use separate connections. */
 export function onePools(testDb: TestDatabase, count: number) {
   const pools = Array.from(
     { length: count },
@@ -111,7 +102,6 @@ export function onePools(testDb: TestDatabase, count: number) {
   };
 }
 
-/** A promise and the function that resolves it. */
 export function gate() {
   let open = () => {};
   const opened = new Promise<void>((resolve) => {
@@ -120,11 +110,6 @@ export function gate() {
   return { open, opened };
 }
 
-/**
- * Waits until at least `count` backends of the test database are blocked on
- * a lock: `advisory` (the coordination lock) or, with `any`, any heavyweight
- * lock (advisory, row or transaction).
- */
 export async function waitForLockWaiters(
   testDb: TestDatabase,
   count = 1,
@@ -143,11 +128,6 @@ export async function waitForLockWaiters(
   throw new Error(`Fewer than ${count} connections waited on a ${kind} lock.`);
 }
 
-/**
- * Holds the Project's coordination lock on `db` (use its own pool) until
- * `release` is called, so operations started meanwhile queue behind it in
- * the order they were started.
- */
 export async function holdProjectLock(db: Db, projectId: string) {
   const held = gate();
   const released = gate();

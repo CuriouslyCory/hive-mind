@@ -8,12 +8,6 @@ import { ChangelogTab } from "./changelog-tab";
 import { TrackerProvider, useTrackerRunner } from "./runner";
 import { TRACKER_TAB_LABELS, TRACKER_TABS, type TrackerTab } from "./tabs";
 
-// The tracker page's client side: the status line and three tabs. Every tab
-// stays rendered (hidden when not selected), so an open form survives a tab
-// switch. The selected tab is written to `?tab=` with `history.replaceState`,
-// which Next.js syncs with its router, so a reload or `router.refresh()`
-// keeps it without a server round trip on each switch.
-
 function tabId(tab: TrackerTab): string {
   return `tracker-tab-${tab}`;
 }
@@ -40,8 +34,6 @@ export function TrackerWorkspace({
     window.history.replaceState(null, "", url);
   }
 
-  // Arrow keys, Home and End move between tabs and select them (the ARIA
-  // tabs pattern with automatic activation); Tab moves into the panel.
   function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const last = TRACKER_TABS.length - 1;
     let target: number;

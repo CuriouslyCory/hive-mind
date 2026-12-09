@@ -7,12 +7,6 @@ export interface BacklogStepDefinition {
   sortOrder: number;
 }
 
-/**
- * The steps a backlog issue gets when it is created without its own: plan it,
- * then implement it through to an open PR. Each prompt starts a fresh agent
- * session, so it names the issue and says what done means. The checks are the
- * ones AGENTS.md lists under "Done".
- */
 export function defaultBacklogSteps(issueNumber: number): BacklogStepDefinition[] {
   const url = issueUrl(issueNumber);
   return [

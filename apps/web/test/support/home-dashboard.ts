@@ -6,10 +6,6 @@ import type {
   HomeThroughputBucket,
 } from "../../src/server/dashboard/home-types";
 
-// A hand-written `HomeDashboard` for rendering the home page without a
-// database: two Projects, every attention kind, a Project-key Session and a
-// null median.
-
 export const AS_OF = new Date("2026-10-05T12:00:00.000Z");
 
 export const PROJECT_A = "0a0a0a0a-0000-4000-8000-00000000000a";

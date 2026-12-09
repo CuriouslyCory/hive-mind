@@ -3,13 +3,6 @@ import { Badge, type BadgeTone } from "../../../design-system/badge";
 import type { Attribution } from "../../../server/dashboard/queries";
 import { planStatusBadge } from "../_home/format";
 
-// Small display pieces shared by the dashboard pages. Everything renders as
-// React text: status is a Badge whose word carries it (the dot's colour only
-// repeats it, with the home page's tones), and times are
-// shown relative to the snapshot's database time with the exact UTC time in
-// the `<time>` element.
-
-/** Who did something: a User's name, a Project key's name, or the system. */
 export function AttributionText({ value }: { value: Attribution }) {
   switch (value.kind) {
     case "user":
@@ -68,7 +61,6 @@ export function TaskStatusText({ status }: { status: TaskStatus }) {
   return <StatusBadgeView badge={TASK_STATUS[status]} prefix={false} />;
 }
 
-/** "3 of 5 Tasks done" with the other counts, and a progress bar repeating it. */
 export function ProgressText({ progress }: { progress: PlanProgress }) {
   if (progress.total === 0) return <span data-testid="plan-progress">No Tasks yet</span>;
   const rest = [
@@ -88,12 +80,10 @@ export function ProgressText({ progress }: { progress: PlanProgress }) {
   );
 }
 
-/** A UTC date and time, to the minute. */
 export function formatUtc(date: Date): string {
   return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
-/** How far `date` is from `asOf`, in words ("5 min ago", "in 3 min"). */
 export function relativeTo(date: Date, asOf: Date): string {
   const seconds = Math.round((date.getTime() - asOf.getTime()) / 1000);
   const magnitude = Math.abs(seconds);
@@ -106,7 +96,6 @@ export function relativeTo(date: Date, asOf: Date): string {
   return seconds < 0 ? `${amount} ago` : `in ${amount}`;
 }
 
-/** A time shown relative to the snapshot, with the exact time machine-readable. */
 export function Timestamp({ date, asOf }: { date: Date; asOf: Date }) {
   return (
     <time dateTime={date.toISOString()} title={formatUtc(date)}>
@@ -115,7 +104,6 @@ export function Timestamp({ date, asOf }: { date: Date; asOf: Date }) {
   );
 }
 
-/** A value the client could not determine, shown as such rather than blank. */
 export function Optional({
   value,
   fallback = "unknown",

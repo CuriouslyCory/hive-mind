@@ -18,13 +18,6 @@ import {
   stringOption,
 } from "./coordination.ts";
 
-/**
- * Tasks: steps of a Plan, addressed by UUID. Work on a Task (claim, release,
- * start, block, done) goes through the caller's own live Session, from
- * `--session` or HIVEMIND_SESSION. A claim held by another live Session is
- * CONFLICT (exit 2); its message names the holder's Session and intent.
- */
-
 const TASK_ARG: ArgSpec = {
   name: "taskId",
   description: "The Task's id (from 'hivemind plan show')",

@@ -17,12 +17,6 @@ import { api } from "./implementer";
 import { decodeKeysetCursor, encodeKeysetCursor, INT4_POSITION, UUID_POSITION } from "./keyset";
 import { pageLimit } from "./pagination";
 
-// Plans, their Tasks (add and list), their log (issue #12 step 5) and their
-// recorded decisions. Each handler authorizes the Project and the route's
-// permissions first (`coordination-auth.ts`), then calls `@hivemind/db`, which
-// resolves the Plan within that Project and maps nothing to HTTP itself.
-
-/** `GET /projects/{id}/plans`: newest Plan first, optionally one status. */
 export const listPlans = api.projects.plans.list.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["plan:read"]);
@@ -46,7 +40,6 @@ export const listPlans = api.projects.plans.list.handler(
   },
 );
 
-/** `POST /projects/{id}/plans`: create under the client's UUID, replay-safe. */
 export const createPlan = api.projects.plans.create.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["plan:write"]);
@@ -66,7 +59,6 @@ export const createPlan = api.projects.plans.create.handler(
   },
 );
 
-/** `GET /projects/{id}/plans/{planRef}`: the Plan and its progress, no Tasks or Events. */
 export const getPlan = api.projects.plans.get.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["plan:read"]);
@@ -76,7 +68,6 @@ export const getPlan = api.projects.plans.get.handler(
   },
 );
 
-/** `PATCH /projects/{id}/plans/{planRef}`: title and/or body of an open Plan. */
 export const updatePlan = api.projects.plans.update.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["plan:write"]);
@@ -93,7 +84,6 @@ export const updatePlan = api.projects.plans.update.handler(
   },
 );
 
-/** `POST /projects/{id}/plans/{planRef}/status`: one lifecycle transition. */
 export const setPlanStatus = api.projects.plans.setStatus.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["plan:write"]);
@@ -113,7 +103,6 @@ export const setPlanStatus = api.projects.plans.setStatus.handler(
   },
 );
 
-/** `GET /projects/{id}/plans/{planRef}/log`: the Plan's Events, newest first. */
 export const listPlanLog = api.projects.plans.log.list.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["plan:read", "event:read"]);
@@ -123,7 +112,6 @@ export const listPlanLog = api.projects.plans.log.list.handler(
   },
 );
 
-/** `POST /projects/{id}/plans/{planRef}/log`: append an entry, replay-safe. */
 export const appendPlanLog = api.projects.plans.log.append.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["plan:write"]);
@@ -142,10 +130,6 @@ export const appendPlanLog = api.projects.plans.log.append.handler(
   },
 );
 
-/**
- * `POST /projects/{id}/plans/{planRef}/decisions`: record a one-line decision,
- * replay-safe, with the Plan log's permission and replay rules.
- */
 export const recordPlanDecision = api.projects.plans.decisions.record.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["plan:write"]);
@@ -164,13 +148,10 @@ export const recordPlanDecision = api.projects.plans.decisions.record.handler(
   },
 );
 
-/** `GET /projects/{id}/plans/{planRef}/tasks`: by position, claims judged at read time. */
 export const listPlanTasks = api.projects.plans.tasks.list.handler(
   async ({ input, context: { principal, db } }) => {
     await authorizeProject(db, principal, input.id, ["task:read"]);
     const limit = pageLimit(input.limit);
-    // Bound to the Plan reference as given; PLAN-N and the UUID of the same
-    // Plan are different lists as far as cursors go.
     const scope = ["plan-tasks", input.id, input.planRef, input.status];
     let after: { position: number; id: string } | undefined;
     if (input.cursor) {
@@ -199,7 +180,6 @@ export const listPlanTasks = api.projects.plans.tasks.list.handler(
   },
 );
 
-/** `POST /projects/{id}/plans/{planRef}/tasks`: add a `todo` Task, replay-safe. */
 export const addTask = api.projects.plans.tasks.add.handler(
   async ({ input, context: { principal, db } }) => {
     const access = await authorizeProject(db, principal, input.id, ["task:write"]);
