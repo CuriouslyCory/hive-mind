@@ -359,6 +359,16 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after", "nested"]);
   });
 
+  it("keeps command position after coproc and its optional name", () => {
+    const source = [
+      `printf '%s\\n' "$(coproc case x in x) printf '%s' "hello # world";; esac)" # real`,
+      `coproc [[ "x#y" =~ (x)#y ]] # after`,
+      `coproc named case y in y) printf '%s' "hello # world";; esac # name`,
+      "coproc cat case # word",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after", "name", "word"]);
+  });
+
   it("opens a conditional timed with time -p", () => {
     const source = `time -p [[ "x#suffix" =~ (x)#suffix ]] && echo match # real`;
     expect(texts("a.sh", source)).toEqual(["real"]);

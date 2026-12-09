@@ -256,6 +256,7 @@ const SHELL_RESERVED_BEFORE_COMMAND = new Set([
   "!",
   "{",
 ]);
+const SHELL_COMPOUND_START = new Set(["{", "case", "if", "while", "until", "for", "select", "[["]);
 const WORD_LEVEL = new Set<ShellContext>([
   "command",
   "substitution",
@@ -275,6 +276,7 @@ function shellComments(source: string): RawComment[] {
   let command = true;
   let casePattern = false;
   let afterTime = false;
+  let afterCoproc = false;
   let functionName = false;
   let index = source.startsWith("#!") ? lineEndAt(source, 0) : 0;
   const push = (context: ShellContext, width: number): void => {
@@ -320,7 +322,9 @@ function shellComments(source: string): RawComment[] {
       const atCommand = command;
       const inPattern = context === "caseStatement" && casePattern;
       const timed = afterTime;
+      const coprocessed = afterCoproc;
       afterTime = false;
+      afterCoproc = false;
       command = false;
       if (context === "caseHeader") {
         const words = caseHeaderWords.pop() ?? 0;
@@ -351,6 +355,11 @@ function shellComments(source: string): RawComment[] {
           continue;
         } else if (atCommand && word.text === "function") {
           functionName = true;
+        } else if (atCommand && word.text === "coproc") {
+          command = true;
+          afterCoproc = true;
+        } else if (coprocessed && SHELL_COMPOUND_START.has(nextPlainWord(source, word.end) ?? "")) {
+          command = true;
         } else if (
           (atCommand && SHELL_RESERVED_BEFORE_COMMAND.has(word.text ?? "")) ||
           (timed && word.text === "-p")
@@ -567,6 +576,17 @@ function closesAsArithmetic(source: string, start: number): boolean {
     }
   }
   return false;
+}
+
+function nextPlainWord(source: string, from: number): string | null {
+  let index = from;
+  while (
+    /[ \t]/.test(source[index] ?? "") ||
+    (source[index] === "\\" && source[index + 1] === "\n")
+  ) {
+    index += source[index] === "\\" ? 2 : 1;
+  }
+  return plainWordAt(source, index).text;
 }
 
 function plainWordAt(source: string, start: number): { text: string | null; end: number } {
