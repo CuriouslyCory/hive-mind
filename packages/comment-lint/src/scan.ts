@@ -243,17 +243,39 @@ const CLOSED_BY_PARENTHESIS = new Set<ShellContext>([
   "processSubstitution",
 ]);
 const SHELL_METACHARACTER = /[ \t\n;&|()<>]/;
-const SHELL_RESERVED_PREFIX =
-  /(?:^|(?<=[ \t\n;&|()]))(?:then|do|else|elif|if|while|until|time(?:[ \t]+-p)?|!|\{)[ \t]*$/;
-const SHELL_FUNCTION_HEADER =
-  /(?:^|(?<=[ \t\n;&|()]))function[ \t]+[^ \t\n;&|()<>]+[ \t]*(?:\(\)[ \t]*)?$/;
+const SHELL_OPERATOR = /[;&|()\n]/;
+const SHELL_RESERVED_BEFORE_COMMAND = new Set([
+  "then",
+  "do",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "time",
+  "!",
+  "{",
+]);
+const WORD_LEVEL = new Set<ShellContext>([
+  "command",
+  "substitution",
+  "group",
+  "processSubstitution",
+  "backtick",
+  "caseHeader",
+  "caseStatement",
+]);
 
 function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
   const stack: ShellContext[] = ["command"];
   const heredocs: Heredoc[] = [];
-  const cases: { words: number; bodyStart: number }[] = [];
+  const caseHeaderWords: number[] = [];
   let boundary = true;
+  let command = true;
+  let afterIn = false;
+  let afterTime = false;
+  let functionName = false;
   let index = source.startsWith("#!") ? lineEndAt(source, 0) : 0;
   const push = (context: ShellContext, width: number): void => {
     stack.push(context);
@@ -285,23 +307,61 @@ function shellComments(source: string): RawComment[] {
       );
       index = skipHeredocs(source, index + 1, ready);
       boundary = true;
+      command = true;
       continue;
     }
-    const currentCase = cases[cases.length - 1];
     if (
-      context === "caseHeader" &&
-      currentCase !== undefined &&
       boundary &&
-      !/[ \t\n#]/.test(char) &&
+      WORD_LEVEL.has(context) &&
+      !/[ \t\n#;&|()<>]/.test(char) &&
       !(char === "\\" && next === "\n")
     ) {
-      if (currentCase.words === 1 && startsShellWord(source, index, "in")) {
+      const word = plainWordAt(source, index);
+      const atCommand = command;
+      const mayCloseCase = afterIn;
+      const timed = afterTime;
+      afterIn = false;
+      afterTime = false;
+      command = false;
+      if (context === "caseHeader") {
+        const words = caseHeaderWords.pop() ?? 0;
+        if (words === 1 && word.text === "in") {
+          stack.pop();
+          push("caseStatement", word.end - index);
+          afterIn = true;
+          continue;
+        }
+        caseHeaderWords.push(words + 1);
+      } else if (functionName) {
+        functionName = false;
+        command = true;
+      } else if (
+        context === "caseStatement" &&
+        (atCommand || mayCloseCase) &&
+        word.text === "esac"
+      ) {
         stack.pop();
-        push("caseStatement", 2);
-        currentCase.bodyStart = index;
+        caseHeaderWords.pop();
+        index = word.end;
+        boundary = false;
         continue;
+      } else if (atCommand && word.text === "[[") {
+        push("conditional", word.end - index);
+        continue;
+      } else if (atCommand && word.text === "case") {
+        push("caseHeader", word.end - index);
+        caseHeaderWords.push(0);
+        boundary = false;
+        continue;
+      } else if (atCommand && word.text === "function") {
+        functionName = true;
+      } else if (
+        (atCommand && SHELL_RESERVED_BEFORE_COMMAND.has(word.text ?? "")) ||
+        (timed && word.text === "-p")
+      ) {
+        command = true;
+        afterTime = word.text === "time";
       }
-      currentCase.words++;
     }
     if (context === "single") {
       if (char === "'") stack.pop();
@@ -320,6 +380,7 @@ function shellComments(source: string): RawComment[] {
       stack.pop();
       index++;
       boundary = false;
+      command = false;
       continue;
     }
     if (char === "\\" && next === '"' && insideQuotedBacktick(stack)) {
@@ -342,6 +403,7 @@ function shellComments(source: string): RawComment[] {
     if (char === "$" && next === "(") {
       push("substitution", 2);
       boundary = true;
+      command = true;
       continue;
     }
     if (char === "$" && next === "{") {
@@ -352,6 +414,7 @@ function shellComments(source: string): RawComment[] {
     if (char === "`") {
       push("backtick", 1);
       boundary = true;
+      command = true;
       continue;
     }
     if (context === "double" || context === "escapedDouble") {
@@ -399,16 +462,11 @@ function shellComments(source: string): RawComment[] {
       index = end;
       continue;
     }
-    if (boundary && startsShellWord(source, index, "[[")) {
-      if (atCommandStart(source.slice(0, index))) {
-        push("conditional", 2);
-        continue;
-      }
-    }
-    if (boundary && context === "conditional" && startsShellWord(source, index, "]]")) {
+    if (boundary && context === "conditional" && plainWordAt(source, index).text === "]]") {
       stack.pop();
-      index += 2;
+      index = plainWordAt(source, index).end;
       boundary = false;
+      command = false;
       continue;
     }
     if (context === "conditional" && char === "(") {
@@ -416,28 +474,9 @@ function shellComments(source: string): RawComment[] {
       boundary = false;
       continue;
     }
-    if (boundary && startsShellWord(source, index, "case")) {
-      if (atCommandStart(source.slice(0, index))) {
-        push("caseHeader", 4);
-        cases.push({ words: 0, bodyStart: -1 });
-        boundary = false;
-        continue;
-      }
-    }
-    if (
-      boundary &&
-      context === "caseStatement" &&
-      startsShellWord(source, index, "esac") &&
-      atEsacPosition(source, index, currentCase?.bodyStart ?? -1)
-    ) {
-      stack.pop();
-      cases.pop();
-      index += 4;
-      boundary = false;
-      continue;
-    }
     if (boundary && char === "(" && next === "(") {
       push("arithmetic", 2);
+      command = false;
       continue;
     }
     if (char === "<" && next === "<") {
@@ -452,12 +491,14 @@ function shellComments(source: string): RawComment[] {
         heredocs.push({ ...heredocOf(match), parser: parserDepth(stack) });
         index += match[0].length;
         boundary = false;
+        command = false;
         continue;
       }
     }
     if ((char === "<" || char === ">") && next === "(") {
       push("processSubstitution", 2);
       boundary = true;
+      command = true;
       continue;
     }
     if (char === "(" && /[@!?*+]/.test(source[index - 1] ?? "") && !boundary) {
@@ -467,12 +508,14 @@ function shellComments(source: string): RawComment[] {
     if (char === "(") {
       push("group", 1);
       boundary = true;
+      command = true;
       continue;
     }
     if (char === ")" && CLOSED_BY_PARENTHESIS.has(context)) {
       stack.pop();
       index++;
       boundary = context === "group";
+      command = context === "group";
       continue;
     }
     if (context === "conditional" && (char === "|" || char === "&")) {
@@ -481,6 +524,8 @@ function shellComments(source: string): RawComment[] {
       continue;
     }
     boundary = SHELL_METACHARACTER.test(char);
+    if (SHELL_OPERATOR.test(char)) command = true;
+    else if (char === "<" || char === ">") command = false;
     index++;
   }
   return comments;
@@ -496,44 +541,21 @@ function commentEndAt(source: string, start: number, insideBacktick: boolean): n
   return lineEnd;
 }
 
-function startsShellWord(source: string, index: number, word: string): boolean {
-  const after = source[index + word.length];
-  return source.startsWith(word, index) && (after === undefined || SHELL_METACHARACTER.test(after));
-}
-
-function withoutTrailingContinuations(prefix: string): string {
-  let text = prefix.replace(/[ \t]+$/, "");
-  while (text.endsWith("\n") && (/\\*$/.exec(text.slice(0, -1))?.[0].length ?? 0) % 2 === 1) {
-    text = text.slice(0, -2).replace(/[ \t]+$/, "");
+function plainWordAt(source: string, start: number): { text: string | null; end: number } {
+  let text = "";
+  let index = start;
+  while (index < source.length) {
+    const char = source[index] ?? "";
+    if (char === "\\" && source[index + 1] === "\n") {
+      index += 2;
+      continue;
+    }
+    if (SHELL_METACHARACTER.test(char)) break;
+    if (/["'`$\\]/.test(char)) return { text: null, end: index };
+    text += char;
+    index++;
   }
-  return text;
-}
-
-function endsWithUnescapedOperator(prefix: string): boolean {
-  const trimmed = withoutTrailingContinuations(prefix);
-  if (trimmed === "") return true;
-  if (!/[;&|()\n]$/.test(trimmed)) return false;
-  const backslashes = /\\*$/.exec(trimmed.slice(0, -1))?.[0].length ?? 0;
-  return backslashes % 2 === 0;
-}
-
-function atEsacPosition(source: string, index: number, bodyStart: number): boolean {
-  const firstInBody =
-    bodyStart !== -1 && /^(?:[ \t\n]|\\\n)*$/.test(source.slice(bodyStart, index));
-  return firstInBody || endsWithUnescapedOperator(source.slice(0, index));
-}
-
-function atCommandStart(text: string): boolean {
-  const prefix = withoutTrailingContinuations(text);
-  if (/^[ \t\n]*$/.test(prefix) || endsWithUnescapedOperator(prefix)) return true;
-  const reserved = SHELL_RESERVED_PREFIX.exec(prefix);
-  if (reserved === null) return false;
-  const beforeReserved = prefix.slice(0, reserved.index);
-  if (atCommandStart(beforeReserved)) return true;
-  const header = reserved[0].trimStart().startsWith("{")
-    ? SHELL_FUNCTION_HEADER.exec(beforeReserved)
-    : null;
-  return header !== null && atCommandStart(beforeReserved.slice(0, header.index));
+  return { text, end: index };
 }
 
 const ANSI_C_ESCAPES: Record<string, string> = {

@@ -301,6 +301,34 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
+  it("recognizes a reserved word split by a line continuation", () => {
+    const source = [
+      `printf '%s\\n' "$(ca\\`,
+      `se x in x) printf '%s' "hello # world";; es\\`,
+      `ac)" # real`,
+      `[\\`,
+      `[ "x#y" =~ (x)#y ]] && echo match # after`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("keeps command position after a comment that ends in a backslash", () => {
+    const source = [
+      `printf '%s\\n' "$(`,
+      "# note \\",
+      `case x in x) printf '%s' "hello # world";; esac)" # real`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["note \\", "real"]);
+  });
+
+  it("does not treat a keyword after a redirection or in a pattern as a command", () => {
+    const source = [
+      `printf '%s\\n' "$(case x in case) printf '%s' "hello # world";; esac)" # real`,
+      `echo "$(echo hi) case" # after`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
   it("opens a conditional timed with time -p", () => {
     const source = `time -p [[ "x#suffix" =~ (x)#suffix ]] && echo match # real`;
     expect(texts("a.sh", source)).toEqual(["real"]);
