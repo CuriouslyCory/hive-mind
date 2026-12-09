@@ -66,7 +66,7 @@ pnpm format
 pnpm lint:comments update
 ```
 
-`strip` removes every non-directive comment from the named files, JSX `{/* */}` wrappers included, and fails if the result does not parse. It refuses a comment it cannot remove without changing behaviour (some JSX, CSS and YAML layouts) and names its line; remove that one by hand. Review the diff: a comment that held a heredoc line, a YAML scalar or a string is a scanner bug, so restore that file and fix `packages/comment-lint`, with a test.
+`strip` removes every non-directive comment from the named files, JSX `{/* */}` wrappers included, and fails if the result does not parse. It refuses a comment it cannot remove without changing behaviour (some JSX, CSS and YAML layouts): the error names the file, and the line for JSX and CSS. Remove that comment by hand. A YAML refusal covers the whole file, so delete that file's comments by hand one at a time, rerunning `pnpm lint:comments strip` on it to check, and leave in place the one whose removal is refused. Review the diff: a comment that held a heredoc line, a YAML scalar or a string is a scanner bug, so restore that file and fix `packages/comment-lint`, with a test.
 
 If a comment cannot go yet, leave its file out of `strip`, because `strip` removes every comment in the files it is given, and delete that file's other comments by hand. The baseline keeps the file's cap, and `update` lowers only what changed. Never raise a cap (`--allow-increase`) to make lint pass.
 

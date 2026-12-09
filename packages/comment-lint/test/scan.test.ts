@@ -5,6 +5,19 @@ const texts = (path: string, source: string) =>
   findComments(path, source).map((c) => c.text.trim());
 
 describe("findComments", () => {
+  it("reads a url( name whose hex escape ends with CRLF", () => {
+    const source =
+      "a { background: u\\72\r\nl(/*segment*/image.png); }\nb { color: red; } /* real */";
+    expect(texts("a.css", source)).toEqual(["real"]);
+  });
+
+  it("does not read a hash or at-keyword token as url(", () => {
+    expect(texts("a.css", "a { --x: #url(/*note*/x); --y: @url(/*at*/y); }")).toEqual([
+      "note",
+      "at",
+    ]);
+  });
+
   it("reads a hex escape and its terminating whitespace as part of an unquoted URL", () => {
     const source = [
       "a { background: url(/images\\20 x/*icon*/); }",
@@ -369,6 +382,34 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after", "name", "word"]);
   });
 
+  it("keeps each case statement's pattern position on its own frame", () => {
+    const source = [
+      `echo "$(case x in $(case y in y) printf x;; esac)|case) printf "%s" "hello # world";; esac)" # real`,
+      `echo "$(case x in x|esac) printf "%s" "hello # world";; esac)" # after`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("keeps || inside a regex operand of a conditional", () => {
+    const source = [
+      `[[ "#bar" =~ foo||#bar ]] && echo match # real`,
+      `[[ a == a || b =~ c ]] && [[ x ]] # after`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+  });
+
+  it("ignores comment text when telling $(( arithmetic from a subshell", () => {
+    const source = ['echo "$((echo hi # ))', ") # real", ')"', "echo $(( 16#ff )) # after"].join(
+      "\n",
+    );
+    expect(texts("a.sh", source)).toEqual(["))", "real", "after"]);
+  });
+
+  it("ends an ANSI-C heredoc delimiter segment at a NUL", () => {
+    const source = ["cat <<$'E\\c@F'", "# body", "E", "# real"].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("opens a conditional timed with time -p", () => {
     const source = `time -p [[ "x#suffix" =~ (x)#suffix ]] && echo match # real`;
     expect(texts("a.sh", source)).toEqual(["real"]);
@@ -485,11 +526,17 @@ describe("findComments", () => {
       "- name: node",
       "  uses: actions/setup-node@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.0.0",
       "- uses: actions/checkout@v7 # v7.0.1",
+      '- uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1',
+      "- uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1",
+      '- uses: "actions/checkout@v7" # v7.0.1',
       "- not-uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
       "# v7.0.1",
       "",
     ].join("\n");
     expect(findComments("a.yml", source).map((c) => c.directive)).toEqual([
+      true,
+      true,
+      false,
       true,
       true,
       false,

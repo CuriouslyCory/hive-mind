@@ -120,6 +120,14 @@ function list(root: string, paths: string[]): number {
   return 0;
 }
 
+function stripWithPath(path: string, source: string): string {
+  try {
+    return stripComments(path, source);
+  } catch (error) {
+    throw new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 function strip(root: string, paths: string[]): number {
   if (paths.length === 0) {
     process.stderr.write("strip needs at least one path\n");
@@ -129,7 +137,7 @@ function strip(root: string, paths: string[]): number {
     if (!isScanned(path)) continue;
     const absolute = join(root, path);
     const source = readFileSync(absolute, "utf8");
-    const stripped = stripComments(path, source);
+    const stripped = stripWithPath(path, source);
     if (stripped !== source) writeFileSync(absolute, stripped);
   }
   return 0;

@@ -22,7 +22,8 @@ const DIRECTIVE =
   /^[\s*]*(?:biome-ignore|@ts-(?:expect-error|ignore|nocheck|check)\b|\/\s*<reference\b|@vitest-environment\b|@jsxImportSource\b|webpack[A-Z]|[#@]__PURE__|shellcheck\b|yaml-language-server:)/;
 
 const VERSION_TAG = /^\s*v\d+(?:\.\d+)*\s*$/;
-const PINNED_ACTION = /^[ \t]*(?:-[ \t]+)?uses:[ \t]*[^\s#]+@[0-9a-f]{40}[ \t]+$/;
+const PINNED_ACTION =
+  /^[ \t]*(?:-[ \t]+)?uses:[ \t]*(?:"[^\s#"]+@[0-9a-f]{40}"|'[^\s#']+@[0-9a-f]{40}'|[^\s#"']+@[0-9a-f]{40})[ \t]+$/;
 
 export function extensionOf(path: string): string {
   return /\.([^./]+)$/.exec(path)?.[1] ?? "";
@@ -128,7 +129,7 @@ function scriptComments(path: string, source: string): RawComment[] {
 }
 
 const CSS_IDENTIFIER_BEFORE =
-  /(?:[\w-]|\P{ASCII}|\\[0-9a-fA-F]{1,6}[ \t\n\r\f]?|\\[^\n\r\f0-9a-fA-F])+$/u;
+  /(?:[\w-]|\P{ASCII}|\\[0-9a-fA-F]{1,6}(?:\r\n|[ \t\n\r\f])?|\\[^\n\r\f0-9a-fA-F])+$/u;
 const CSS_WHITESPACE = /[ \t\n\r\f]/;
 
 function isCssUrlFunction(source: string, openParenthesis: number): boolean {
@@ -136,8 +137,10 @@ function isCssUrlFunction(source: string, openParenthesis: number): boolean {
     source.slice(Math.max(0, openParenthesis - 64), openParenthesis),
   );
   if (name === null) return false;
+  const tokenStart = source[openParenthesis - name[0].length - 1];
+  if (tokenStart === "#" || tokenStart === "@") return false;
   const decoded = name[0].replace(
-    /\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\([\s\S])/g,
+    /\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|\\([\s\S])/g,
     (_, hex?: string, character?: string) =>
       hex === undefined
         ? (character ?? "")
@@ -271,10 +274,10 @@ function shellComments(source: string): RawComment[] {
   const comments: RawComment[] = [];
   const stack: ShellContext[] = ["command"];
   const heredocs: Heredoc[] = [];
-  const caseHeaderWords: number[] = [];
+  const cases: { words: number; pattern: "start" | "rest" | null }[] = [];
   let boundary = true;
   let command = true;
-  let casePattern = false;
+  let regexOperand: "pending" | "active" | null = null;
   let afterTime = false;
   let afterCoproc = false;
   let functionName = false;
@@ -320,28 +323,34 @@ function shellComments(source: string): RawComment[] {
     ) {
       const word = plainWordAt(source, index);
       const atCommand = command;
-      const inPattern = context === "caseStatement" && casePattern;
+      const frame = cases[cases.length - 1];
+      const pattern = context === "caseStatement" ? (frame?.pattern ?? null) : null;
       const timed = afterTime;
       const coprocessed = afterCoproc;
       afterTime = false;
       afterCoproc = false;
       command = false;
-      if (context === "caseHeader") {
-        const words = caseHeaderWords.pop() ?? 0;
-        if (words === 1 && word.text === "in") {
+      if (context === "caseHeader" && frame !== undefined) {
+        if (frame.words === 1 && word.text === "in") {
           stack.pop();
           push("caseStatement", word.end - index);
-          casePattern = true;
+          frame.pattern = "start";
           continue;
         }
-        caseHeaderWords.push(words + 1);
-      } else if (context === "caseStatement" && (atCommand || inPattern) && word.text === "esac") {
+        frame.words++;
+      } else if (
+        context === "caseStatement" &&
+        word.text === "esac" &&
+        (pattern === "start" || (pattern === null && atCommand))
+      ) {
         stack.pop();
-        casePattern = false;
+        cases.pop();
         index = word.end;
         boundary = false;
         continue;
-      } else if (!inPattern) {
+      } else if (pattern !== null && frame !== undefined) {
+        frame.pattern = "rest";
+      } else {
         if (functionName) {
           functionName = false;
           command = true;
@@ -350,7 +359,7 @@ function shellComments(source: string): RawComment[] {
           continue;
         } else if (atCommand && word.text === "case") {
           push("caseHeader", word.end - index);
-          caseHeaderWords.push(0);
+          cases.push({ words: 0, pattern: null });
           boundary = false;
           continue;
         } else if (atCommand && word.text === "function") {
@@ -367,6 +376,19 @@ function shellComments(source: string): RawComment[] {
           command = true;
           afterTime = word.text === "time";
         }
+      }
+    }
+    if (context === "conditional") {
+      if (boundary && regexOperand === null && plainWordAt(source, index).text === "=~") {
+        regexOperand = "pending";
+        index = plainWordAt(source, index).end;
+        boundary = false;
+        continue;
+      }
+      if (/[ \t\n]/.test(char)) {
+        if (regexOperand === "active") regexOperand = null;
+      } else if (regexOperand === "pending" && !(char === "\\" && next === "\n")) {
+        regexOperand = "active";
       }
     }
     if (context === "single") {
@@ -478,6 +500,7 @@ function shellComments(source: string): RawComment[] {
       index = plainWordAt(source, index).end;
       boundary = false;
       command = false;
+      regexOperand = null;
       continue;
     }
     if (context === "conditional" && char === "(") {
@@ -512,7 +535,12 @@ function shellComments(source: string): RawComment[] {
       command = true;
       continue;
     }
-    if (char === "(" && context === "caseStatement" && casePattern && boundary) {
+    if (
+      char === "(" &&
+      context === "caseStatement" &&
+      cases[cases.length - 1]?.pattern === "start" &&
+      boundary
+    ) {
       index++;
       continue;
     }
@@ -533,14 +561,20 @@ function shellComments(source: string): RawComment[] {
       command = context === "group";
       continue;
     }
+    if (context === "conditional" && regexOperand === "active") {
+      boundary = false;
+      index++;
+      continue;
+    }
     if (context === "conditional" && (char === "|" || char === "&")) {
       boundary = next === char || source[index - 1] === char;
       index++;
       continue;
     }
-    if (context === "caseStatement") {
-      if (char === ")" && casePattern) casePattern = false;
-      else if (char === ";" && (next === ";" || next === "&")) casePattern = true;
+    const frame = cases[cases.length - 1];
+    if (context === "caseStatement" && frame !== undefined) {
+      if (char === ")" && frame.pattern !== null) frame.pattern = null;
+      else if (char === ";" && (next === ";" || next === "&")) frame.pattern = "start";
     }
     boundary = SHELL_METACHARACTER.test(char);
     if (SHELL_OPERATOR.test(char)) command = true;
@@ -565,7 +599,9 @@ function closesAsArithmetic(source: string, start: number): boolean {
   for (let index = start; index < source.length; index++) {
     const char = source[index];
     if (char === "\\") index++;
-    else if (char === "'" || char === '"') {
+    else if (char === "#" && /[ \t\n(]/.test(source[index - 1] ?? "")) {
+      index = lineEndAt(source, index);
+    } else if (char === "'" || char === '"') {
       const close = source.indexOf(char, index + 1);
       if (close === -1) return false;
       index = close;
@@ -657,12 +693,17 @@ function insideQuotedBacktick(stack: ShellContext[]): boolean {
   return double >= 0 && stack.lastIndexOf("backtick") > double;
 }
 
+function beforeNul(text: string): string {
+  const nul = text.indexOf("\u0000");
+  return nul === -1 ? text : text.slice(0, nul);
+}
+
 function heredocOf(match: RegExpExecArray): Omit<Heredoc, "parser"> {
   const word = match[2] ?? "";
   const delimiter = word.replace(
     /\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
     (_, ansi?: string, single?: string, double?: string, escaped?: string) =>
-      (ansi === undefined ? undefined : decodeAnsiC(ansi)) ??
+      (ansi === undefined ? undefined : beforeNul(decodeAnsiC(ansi))) ??
       single ??
       double?.replace(/\\([\\$"`\n])/g, (__, character: string) =>
         character === "\n" ? "" : character,

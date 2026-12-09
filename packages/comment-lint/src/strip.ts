@@ -172,10 +172,7 @@ function removeRange(source: string, { start, end }: Range, language: Language):
     if (shell && continuesOntoNextLine(source.slice(0, Math.max(lineStart - 1, 0)))) {
       return source.slice(0, lineStart) + source.slice(lineEnd);
     }
-    if (
-      css &&
-      endsWithOpenCssHexEscape(source.slice(0, lineStart).replace(/(?:\r\n|[\n\r\f])$/, ""))
-    ) {
+    if (css && lineFollowsOpenCssHexEscape(source, lineStart)) {
       return source.slice(0, lineStart) + source.slice(lineEnd);
     }
     return removeWholeLines(source, lineStart, lineEnd, blank);
@@ -195,6 +192,9 @@ function removeRange(source: string, { start, end }: Range, language: Language):
     return kept + terminator + source.slice(end);
   }
   if (isBlank(before, blank)) {
+    if (css && before === "" && lineFollowsOpenCssHexEscape(source, lineStart)) {
+      return source.slice(0, start) + source.slice(end);
+    }
     return source.slice(0, start) + trimBlankStart(source.slice(end), blank);
   }
   if (css) {
@@ -236,6 +236,10 @@ const CSS_SAFE_AFTER = /[{};,)[\]:]/;
 function cssWhitespaceBelongsToEscape(textEndingInWhitespace: string): boolean {
   const body = textEndingInWhitespace.slice(0, -1);
   return continuesOntoNextLine(body) || endsWithOpenCssHexEscape(body);
+}
+
+function lineFollowsOpenCssHexEscape(source: string, lineStart: number): boolean {
+  return endsWithOpenCssHexEscape(source.slice(0, lineStart).replace(/(?:\r\n|[\n\r\f])$/, ""));
 }
 
 function endsWithOpenCssHexEscape(text: string): boolean {

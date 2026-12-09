@@ -182,6 +182,12 @@ describe("stripComments", () => {
     );
   });
 
+  it("keeps the separator after a CSS hex escape when a comment starts the next line", () => {
+    expect(stripComments("a.css", ".\\78\n/* note */ a { color: red; }\n")).toBe(
+      ".\\78\n a { color: red; }\n",
+    );
+  });
+
   it("refuses a YAML strip that changes a value hidden by a colliding key", () => {
     expect(() => stripComments("a.yml", '1: |+\n  hello\n# note\n\n"1": overwrite\n')).toThrow(
       /change the YAML's data/,
