@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stripComments } from "../src/strip.ts";
+import { sameYamlData, stripComments } from "../src/strip.ts";
 
 describe("stripComments", () => {
   it("removes own-line comments with their lines", () => {
@@ -186,6 +186,12 @@ describe("stripComments", () => {
     expect(stripComments("a.css", ".\\78\n/* note */ a { color: red; }\n")).toBe(
       ".\\78\n a { color: red; }\n",
     );
+  });
+
+  it("compares YAML data after a comment is deleted by hand", () => {
+    const original = "a: |+\n  hello\n# note\n\nb: 1\n";
+    expect(sameYamlData(original, "a: |+\n  hello\n\nb: 1\n")).toBe(false);
+    expect(sameYamlData("a: 1 # note\nb: 2\n", "a: 1\nb: 2\n")).toBe(true);
   });
 
   it("refuses a YAML strip that changes a value hidden by a colliding key", () => {

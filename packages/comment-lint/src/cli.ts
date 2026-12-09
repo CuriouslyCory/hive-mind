@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { type CommentCounts, compareCounts, parseBaseline, serializeBaseline } from "./ratchet.ts";
 import { findComments, isScanned } from "./scan.ts";
-import { stripComments } from "./strip.ts";
+import { sameYamlData, stripComments } from "./strip.ts";
 
 const BASELINE_PATH = "packages/comment-lint/baseline.json";
 
@@ -20,6 +20,8 @@ ${BASELINE_PATH} caps the comments each file may still have, and it only ratchet
                                A directory stands for the scanned files under it.
   strip <path...>              Delete every non-directive comment from the named files or
                                directories.
+  same-yaml <path...>          Fail if a named YAML file's data differs from its committed
+                               version, as after deleting its comments by hand.
 
 Directives (biome-ignore, @ts-expect-error, triple-slash references, ...) are exempt.`;
 
@@ -143,6 +145,36 @@ function strip(root: string, paths: string[]): number {
   return 0;
 }
 
+function sameYaml(root: string, paths: string[]): number {
+  if (paths.length === 0) {
+    process.stderr.write("same-yaml needs at least one path\n");
+    return 2;
+  }
+  let changed = 0;
+  for (const path of filesInScope(root, paths)) {
+    if (!/\.ya?ml$/.test(path)) continue;
+    const committed = committedSource(root, path);
+    if (committed === null) continue;
+    if (!sameYamlData(committed, readFileSync(join(root, path), "utf8"))) {
+      process.stderr.write(`${path}: its YAML data differs from the committed version\n`);
+      changed++;
+    }
+  }
+  return changed === 0 ? 0 : 1;
+}
+
+function committedSource(root: string, path: string): string | null {
+  try {
+    return execFileSync("git", ["show", `HEAD:${path}`], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return null;
+  }
+}
+
 function main(argv: string[]): number {
   const [command = "check", ...rest] = argv;
   const root = repoRoot();
@@ -155,6 +187,8 @@ function main(argv: string[]): number {
       return list(root, rest);
     case "strip":
       return strip(root, rest);
+    case "same-yaml":
+      return sameYaml(root, rest);
     case "help":
     case "--help":
       process.stdout.write(`${USAGE}\n`);

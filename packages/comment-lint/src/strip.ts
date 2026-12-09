@@ -42,8 +42,12 @@ export function stripComments(path: string, source: string): string {
   return result;
 }
 
+export function sameYamlData(before: string, after: string): boolean {
+  return isDeepStrictEqual(yamlData(before), yamlData(after));
+}
+
 function assertSameYamlData(original: string, stripped: string): void {
-  if (!isDeepStrictEqual(yamlData(original), yamlData(stripped))) {
+  if (!sameYamlData(original, stripped)) {
     throw new Error(
       "removing these comments would change the YAML's data (a comment may end a block scalar); remove them by hand",
     );

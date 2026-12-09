@@ -391,12 +391,24 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after", "quoted"]);
   });
 
+  it("closes a conditional after its regex operand", () => {
+    const source = [
+      '[[ "x" =~ (x)y ]] && echo match',
+      "( cat <<END )",
+      "# heredoc body",
+      "END",
+      "echo done # real",
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real"]);
+  });
+
   it("keeps || inside a regex operand of a conditional", () => {
     const source = [
       `[[ "#bar" =~ foo||#bar ]] && echo match # real`,
       `[[ a == a || b =~ c ]] && [[ x ]] # after`,
+      `[[ "#bar" =~ $([[ a == a ]] && printf foo)||#bar ]] && echo match # nested`,
     ].join("\n");
-    expect(texts("a.sh", source)).toEqual(["real", "after"]);
+    expect(texts("a.sh", source)).toEqual(["real", "after", "nested"]);
   });
 
   it("ignores comment text when telling $(( arithmetic from a subshell", () => {

@@ -277,7 +277,7 @@ function shellComments(source: string): RawComment[] {
   const cases: { words: number; pattern: "start" | "rest" | null }[] = [];
   let boundary = true;
   let command = true;
-  let regexOperand: "pending" | "active" | null = null;
+  const regexOperands: ("pending" | "active" | null)[] = [];
   let afterTime = false;
   let afterCoproc = false;
   let functionName = false;
@@ -356,6 +356,7 @@ function shellComments(source: string): RawComment[] {
           command = true;
         } else if (atCommand && word.text === "[[") {
           push("conditional", word.end - index);
+          regexOperands.push(null);
           continue;
         } else if (atCommand && word.text === "case") {
           push("caseHeader", word.end - index);
@@ -379,16 +380,18 @@ function shellComments(source: string): RawComment[] {
       }
     }
     if (context === "conditional") {
+      const top = regexOperands.length - 1;
+      const regexOperand = regexOperands[top] ?? null;
       if (boundary && regexOperand === null && plainWordAt(source, index).text === "=~") {
-        regexOperand = "pending";
+        regexOperands[top] = "pending";
         index = plainWordAt(source, index).end;
         boundary = false;
         continue;
       }
       if (/[ \t\n]/.test(char)) {
-        if (regexOperand === "active") regexOperand = null;
+        if (regexOperand === "active") regexOperands[top] = null;
       } else if (regexOperand === "pending" && !(char === "\\" && next === "\n")) {
-        regexOperand = "active";
+        regexOperands[top] = "active";
       }
     }
     if (context === "single") {
@@ -500,7 +503,7 @@ function shellComments(source: string): RawComment[] {
       index = plainWordAt(source, index).end;
       boundary = false;
       command = false;
-      regexOperand = null;
+      regexOperands.pop();
       continue;
     }
     if (context === "conditional" && char === "(") {
@@ -561,7 +564,7 @@ function shellComments(source: string): RawComment[] {
       command = context === "group";
       continue;
     }
-    if (context === "conditional" && regexOperand === "active") {
+    if (context === "conditional" && regexOperands[regexOperands.length - 1] === "active") {
       boundary = false;
       index++;
       continue;
