@@ -273,7 +273,7 @@ function shellComments(source: string): RawComment[] {
   const caseHeaderWords: number[] = [];
   let boundary = true;
   let command = true;
-  let afterIn = false;
+  let casePattern = false;
   let afterTime = false;
   let functionName = false;
   let index = source.startsWith("#!") ? lineEndAt(source, 0) : 0;
@@ -318,9 +318,8 @@ function shellComments(source: string): RawComment[] {
     ) {
       const word = plainWordAt(source, index);
       const atCommand = command;
-      const mayCloseCase = afterIn;
+      const inPattern = context === "caseStatement" && casePattern;
       const timed = afterTime;
-      afterIn = false;
       afterTime = false;
       command = false;
       if (context === "caseHeader") {
@@ -328,38 +327,37 @@ function shellComments(source: string): RawComment[] {
         if (words === 1 && word.text === "in") {
           stack.pop();
           push("caseStatement", word.end - index);
-          afterIn = true;
+          casePattern = true;
           continue;
         }
         caseHeaderWords.push(words + 1);
-      } else if (functionName) {
-        functionName = false;
-        command = true;
-      } else if (
-        context === "caseStatement" &&
-        (atCommand || mayCloseCase) &&
-        word.text === "esac"
-      ) {
+      } else if (context === "caseStatement" && (atCommand || inPattern) && word.text === "esac") {
         stack.pop();
+        casePattern = false;
         index = word.end;
         boundary = false;
         continue;
-      } else if (atCommand && word.text === "[[") {
-        push("conditional", word.end - index);
-        continue;
-      } else if (atCommand && word.text === "case") {
-        push("caseHeader", word.end - index);
-        caseHeaderWords.push(0);
-        boundary = false;
-        continue;
-      } else if (atCommand && word.text === "function") {
-        functionName = true;
-      } else if (
-        (atCommand && SHELL_RESERVED_BEFORE_COMMAND.has(word.text ?? "")) ||
-        (timed && word.text === "-p")
-      ) {
-        command = true;
-        afterTime = word.text === "time";
+      } else if (!inPattern) {
+        if (functionName) {
+          functionName = false;
+          command = true;
+        } else if (atCommand && word.text === "[[") {
+          push("conditional", word.end - index);
+          continue;
+        } else if (atCommand && word.text === "case") {
+          push("caseHeader", word.end - index);
+          caseHeaderWords.push(0);
+          boundary = false;
+          continue;
+        } else if (atCommand && word.text === "function") {
+          functionName = true;
+        } else if (
+          (atCommand && SHELL_RESERVED_BEFORE_COMMAND.has(word.text ?? "")) ||
+          (timed && word.text === "-p")
+        ) {
+          command = true;
+          afterTime = word.text === "time";
+        }
       }
     }
     if (context === "single") {
@@ -505,6 +503,10 @@ function shellComments(source: string): RawComment[] {
       command = true;
       continue;
     }
+    if (char === "(" && context === "caseStatement" && casePattern && boundary) {
+      index++;
+      continue;
+    }
     if (char === "(" && /[@!?*+]/.test(source[index - 1] ?? "") && !boundary) {
       push("extendedGlob", 1);
       continue;
@@ -526,6 +528,10 @@ function shellComments(source: string): RawComment[] {
       boundary = next === char || source[index - 1] === char;
       index++;
       continue;
+    }
+    if (context === "caseStatement") {
+      if (char === ")" && casePattern) casePattern = false;
+      else if (char === ";" && (next === ";" || next === "&")) casePattern = true;
     }
     boundary = SHELL_METACHARACTER.test(char);
     if (SHELL_OPERATOR.test(char)) command = true;

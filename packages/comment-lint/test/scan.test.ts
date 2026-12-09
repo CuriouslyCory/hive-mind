@@ -350,6 +350,15 @@ describe("findComments", () => {
     expect(texts("a.sh", source)).toEqual(["real", "after"]);
   });
 
+  it("reads keywords in case patterns as patterns", () => {
+    const source = [
+      `printf '%s\\n' "$(case y in x) :;; case) :;; y) printf '%s' ok;; esac)" "hello # world" # real`,
+      `printf '%s\\n' "$(case y in (if) :;& [[) :;;& (y) printf '%s' ok;; esac)" "hello # world" # after`,
+      `printf '%s\\n' "$(case y in y) case z in z) printf '%s' ok;; esac;; case) :;; esac)" "hello # world" # nested`,
+    ].join("\n");
+    expect(texts("a.sh", source)).toEqual(["real", "after", "nested"]);
+  });
+
   it("opens a conditional timed with time -p", () => {
     const source = `time -p [[ "x#suffix" =~ (x)#suffix ]] && echo match # real`;
     expect(texts("a.sh", source)).toEqual(["real"]);
