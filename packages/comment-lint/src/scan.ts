@@ -146,6 +146,8 @@ function isCssUrlFunction(source: string, openParenthesis: number): boolean {
   return decoded.toLowerCase() === "url";
 }
 
+const CSS_ESCAPE = /\\[0-9a-fA-F]{1,6}(?:\r\n|[ \t\n\r\f])?/y;
+
 function unquotedUrlClose(source: string, from: number): number | null {
   let index = from;
   while (CSS_WHITESPACE.test(source[index] ?? "")) index++;
@@ -154,7 +156,8 @@ function unquotedUrlClose(source: string, from: number): number | null {
     const char = source[index] ?? "";
     if (char === ")") return index;
     if (char === "\\") {
-      index += 2;
+      CSS_ESCAPE.lastIndex = index;
+      index += CSS_ESCAPE.exec(source)?.[0].length ?? 2;
       continue;
     }
     if (CSS_WHITESPACE.test(char)) {

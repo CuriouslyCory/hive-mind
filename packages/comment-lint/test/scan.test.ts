@@ -5,6 +5,15 @@ const texts = (path: string, source: string) =>
   findComments(path, source).map((c) => c.text.trim());
 
 describe("findComments", () => {
+  it("reads a hex escape and its terminating whitespace as part of an unquoted URL", () => {
+    const source = [
+      "a { background: url(/images\\20 x/*icon*/); }",
+      "b { background: url(foo\\20\r\nbar/*data*/); }",
+      "c { color: red; } /* real */",
+    ].join("\n");
+    expect(texts("a.css", source)).toEqual(["real"]);
+  });
+
   it("finds line and block comments in TypeScript but not comment-like strings", () => {
     const source = [
       "// first",
