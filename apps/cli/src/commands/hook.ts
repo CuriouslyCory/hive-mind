@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { HivemindApi } from "../client.ts";
 import type { CommandContext, CommandDefinition } from "../command.ts";
 import { isCliError } from "../errors.ts";
-import { codexProject } from "../hooks/codex.ts";
+import { harnesses, harnessNames, harnessProject } from "../hooks/harness.ts";
 import { launchWorker, processBirth } from "../hooks/process.ts";
 import { briefing, interval, synchronize } from "../hooks/session.ts";
 import {
@@ -101,7 +101,8 @@ async function record(
   if (!run) {
     if (!input) throw new RecordingFailure("missing-run");
     run = await newRun(input, target);
-    if (signal?.sequence === undefined && input.harness === "codex") run.adapter = "codex";
+    const adapter = harnessNames.find((name) => name === input.harness);
+    if (signal?.sequence === undefined && adapter) run.adapter = adapter;
     await store.insert(run);
   }
   let api: HivemindApi;
@@ -180,8 +181,8 @@ async function watch(context: CommandContext, key: string) {
       (await processBirth(run.pid)) !== run.birth
     )
       return;
-    if (run.adapter === "codex") {
-      const project = await codexProject(context);
+    if (run.adapter) {
+      const project = await harnessProject(context, harnesses[run.adapter]);
       if (!project || (await project.disabled())) return;
     }
     if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
