@@ -96,6 +96,7 @@ export interface ThreadView extends SessionSummary {
   touchedScopeCount: number;
   issues: IssueRef[];
   overlapCount: number;
+  overlapCountComplete: boolean;
 }
 
 export interface HandoffView extends SessionSummary {
@@ -206,7 +207,7 @@ export interface ScratchpadSummaryView {
 
 export interface ScratchpadListPage extends ProjectPageBase {
   open: DashboardSection<ScratchpadSummaryView>;
-  archived: DashboardSection<ScratchpadSummaryView>;
+  archived: DashboardSection<ScratchpadSummaryView> & { nextCursor: string | null };
 }
 
 type SessionRow = typeof agentSession.$inferSelect;
@@ -376,6 +377,7 @@ export async function loadActiveThreads(
         overlapCount: overlapItems.filter(
           (item) => item.sessionId === summary.id || item.otherSessionId === summary.id,
         ).length,
+        overlapCountComplete: status.overlaps.complete,
       };
     });
 
@@ -744,6 +746,7 @@ export async function loadScratchpadList(
   db: Db,
   userId: string,
   projectId: string,
+  cursors: { archived?: string | undefined } = {},
 ): Promise<DashboardSnapshot<ScratchpadListPage | null>> {
   return runDashboardSnapshot(db, async (context) => {
     const header = await readableProject(context, userId, projectId);
@@ -757,6 +760,7 @@ export async function loadScratchpadList(
       projectId,
       state: "archived",
       limit: PAD_LIST_LIMIT,
+      ...(cursors.archived === undefined ? {} : { afterArchivedKey: cursors.archived }),
     });
     const custom = open.items.filter((record) => record.kind === "custom");
     const all = [...custom, ...archived.items];
@@ -776,7 +780,11 @@ export async function loadScratchpadList(
     return {
       ...pageBase(header, context),
       open: { items: custom.map(summary), complete: !open.hasMore },
-      archived: { items: archived.items.map(summary), complete: !archived.hasMore },
+      archived: {
+        items: archived.items.map(summary),
+        complete: !archived.hasMore,
+        nextCursor: archived.hasMore ? (archived.items.at(-1)?.key ?? null) : null,
+      },
     };
   });
 }

@@ -2,7 +2,15 @@ import Link from "next/link";
 import { ProjectLivePage } from "../../../components/dashboard/project-live-updates";
 import type { ScratchpadListPage, ScratchpadSummaryView } from "../../../server/dashboard/board";
 import { AttributionText, Timestamp } from "./format";
-import { backlogPath, projectPlanPath, scratchpadPath, threadsPath } from "./paths";
+import { Pager } from "./pager";
+import {
+  backlogPath,
+  type CursorParams,
+  projectPlanPath,
+  scratchpadPath,
+  scratchpadsPath,
+  threadsPath,
+} from "./paths";
 import { ProjectHeading } from "./project-heading";
 import { TableScroll } from "./table-scroll";
 
@@ -56,7 +64,13 @@ function PadTable({
   );
 }
 
-export function PadListView({ data }: { data: ScratchpadListPage }) {
+export function PadListView({
+  data,
+  cursors,
+}: {
+  data: ScratchpadListPage;
+  cursors: CursorParams;
+}) {
   const { project, asOf } = data;
   const pinned = [...data.open.items]
     .filter((pad) => pad.pinnedPosition !== null)
@@ -113,7 +127,7 @@ export function PadListView({ data }: { data: ScratchpadListPage }) {
           />
         )}
       </section>
-      {data.archived.items.length > 0 && (
+      {(data.archived.items.length > 0 || cursors.archived !== undefined) && (
         <section className="project-card" aria-labelledby="pads-archived">
           <h2 id="pads-archived">Archived</h2>
           <PadTable
@@ -121,6 +135,13 @@ export function PadListView({ data }: { data: ScratchpadListPage }) {
             items={data.archived.items}
             asOf={asOf}
             caption="Archived scratchpads, by key"
+          />
+          <Pager
+            path={scratchpadsPath(project.id)}
+            current={cursors}
+            param="archived"
+            nextCursor={data.archived.nextCursor}
+            label="archived scratchpads"
           />
         </section>
       )}

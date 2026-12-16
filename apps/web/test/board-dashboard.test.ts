@@ -157,6 +157,8 @@ describeDb("the Project board pages", () => {
       const liveThread = data.threads.items.find((t) => t.id === live);
       expect(liveThread?.claims.items).toHaveLength(1);
       expect(liveThread?.claims.items[0]?.usable).toBe(true);
+      expect(data.overlaps.complete).toBe(false);
+      expect(liveThread).toMatchObject({ overlapCount: 0, overlapCountComplete: false });
       expect(liveThread?.issues).toEqual([
         {
           ref: "launch/plan",
@@ -286,6 +288,26 @@ describeDb("the Project board pages", () => {
 
       const list = await loadScratchpadList(api.testDb.db, owner.id, projectA);
       expect(list.data?.open.items.map((pad) => pad.key)).toEqual(["release"]);
+    });
+
+    it("pages archived scratchpads by key", async () => {
+      const projectId = await api.createProject(owner);
+      for (const key of ["alpha", "beta", "gamma"]) {
+        await post(`/projects/${projectId}/scratchpads`, {
+          scratchpadId: randomUUID(),
+          key,
+          title: key,
+        });
+        await post(`/projects/${projectId}/scratchpads/${key}/archive`, { expectedRevision: 1 });
+      }
+      const first = await loadScratchpadList(api.testDb.db, owner.id, projectId);
+      expect(first.data?.archived).toMatchObject({ complete: true, nextCursor: null });
+      expect(first.data?.archived.items.map((pad) => pad.key)).toEqual(["alpha", "beta", "gamma"]);
+
+      const after = await loadScratchpadList(api.testDb.db, owner.id, projectId, {
+        archived: "alpha",
+      });
+      expect(after.data?.archived.items.map((pad) => pad.key)).toEqual(["beta", "gamma"]);
     });
 
     it("refuses writes from a User who is not a Member", async () => {

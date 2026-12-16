@@ -141,9 +141,12 @@ function ThreadCard({
         <dt>Overlaps</dt>
         <dd>
           {thread.overlapCount === 0 ? (
-            <span className="muted">none</span>
+            <span className="muted">
+              {thread.overlapCountComplete ? "none" : "unknown; the overlap list is incomplete"}
+            </span>
           ) : (
             <a href="#thread-overlaps">
+              {thread.overlapCountComplete ? "" : "at least "}
               {thread.overlapCount} overlap{thread.overlapCount === 1 ? "" : "s"}
             </a>
           )}
