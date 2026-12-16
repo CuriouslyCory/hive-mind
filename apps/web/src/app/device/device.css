@@ -59,6 +59,6 @@
 
 @media (max-width: 720px), (pointer: coarse) {
   .hm-device .dv-card .hm-btn {
-    height: 44px;
+    min-height: 44px;
   }
 }

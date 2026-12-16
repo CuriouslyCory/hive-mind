@@ -13,6 +13,7 @@ import {
 } from "../../../server/dashboard/home-types";
 import { createFilterController, normalizeFilter } from "./filter-controller";
 
+const FILTER_ANNOUNCEMENT_DELAY_MS = 450;
 const FILTER_INPUT_ID = "home-filter-input";
 
 export function FilterInput({ params }: { params: HomeParams }) {
@@ -106,9 +107,22 @@ export function ClearFilters({ href }: { href: Route }) {
 
 export function FilterStatus({ filterKey, text }: { filterKey: string; text: string }) {
   const [announced, setAnnounced] = useState({ filterKey, text: "" });
-  if (announced.filterKey !== filterKey) setAnnounced({ filterKey, text });
+  useEffect(() => {
+    if (announced.filterKey === filterKey) return;
+    const timer = window.setTimeout(
+      () => setAnnounced({ filterKey, text }),
+      FILTER_ANNOUNCEMENT_DELAY_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [announced.filterKey, filterKey, text]);
+
   return (
-    <p role="status" className="home-sr-only" data-testid="home-filter-status">
+    <p
+      aria-live="polite"
+      aria-atomic="true"
+      className="home-sr-only"
+      data-testid="home-filter-status"
+    >
       {announced.text}
     </p>
   );

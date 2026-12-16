@@ -147,7 +147,7 @@ test.describe("signed in", () => {
 
     await page.getByRole("button", { name: "Approve" }).click();
     await expect(page.getByRole("main").getByRole("status")).toHaveText(/Approved/);
-    await expect(page.locator(":focus")).toContainText("Approved");
+    await expect(page.getByRole("main").getByRole("status")).toBeFocused();
 
     const granted = await pollUntilDecided(flow);
     expect(granted).toMatchObject({ status: 200, body: { token_type: "Bearer" } });
@@ -172,7 +172,7 @@ test.describe("signed in", () => {
     await expect(page.getByText(shown(flow.user_code), { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Deny" }).click();
     await expect(page.getByRole("main").getByRole("status")).toHaveText(/Denied/);
-    await expect(page.locator(":focus")).toContainText("Denied");
+    await expect(page.getByRole("main").getByRole("status")).toBeFocused();
 
     expect(await pollUntilDecided(flow)).toMatchObject({
       status: 400,

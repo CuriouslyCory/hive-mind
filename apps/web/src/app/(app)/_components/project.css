@@ -242,6 +242,6 @@
 
 @media (max-width: 720px), (pointer: coarse) {
   .hm-project .pager .hm-btn {
-    height: 44px;
+    min-height: 44px;
   }
 }

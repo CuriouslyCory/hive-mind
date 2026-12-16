@@ -1,7 +1,7 @@
 "use client";
 
-import { type ReactNode, useActionState, useEffect, useRef } from "react";
-import { Alert } from "../../design-system/alert";
+import { useActionState, useEffect, useRef } from "react";
+import { Alert, type AlertTone } from "../../design-system/alert";
 import { Button } from "../../design-system/button";
 import type { DecisionFailure, DecisionResult } from "../../server/device-approval";
 import { decideDeviceAuthorization } from "./actions";
@@ -16,22 +16,21 @@ const FAILURE_MESSAGES: Record<DecisionFailure, string> = {
   "other-user": "This code cannot be approved from this account.",
 };
 
-function finalOutcome(result: DecisionResult | null): ReactNode {
+function finalOutcome(result: DecisionResult | null): { tone: AlertTone; message: string } | null {
   if (result?.kind === "approved") {
-    return (
-      <Alert tone="success">
-        Approved. Return to your terminal; the CLI is now signed in as you.
-      </Alert>
-    );
+    return {
+      tone: "success",
+      message: "Approved. Return to your terminal; the CLI is now signed in as you.",
+    };
   }
   if (result?.kind === "denied") {
-    return <Alert>Denied. The CLI was not signed in. You can close this page.</Alert>;
+    return { tone: "info", message: "Denied. The CLI was not signed in. You can close this page." };
   }
   if (
     result?.kind === "error" &&
     (result.reason === "expired" || result.reason === "already-decided")
   ) {
-    return <Alert tone="danger">{FAILURE_MESSAGES[result.reason]}</Alert>;
+    return { tone: "danger", message: FAILURE_MESSAGES[result.reason] };
   }
   return null;
 }
@@ -48,9 +47,9 @@ export function DecisionForm({ userCode }: { userCode: string }) {
 
   if (hasOutcome) {
     return (
-      <div ref={outcomeRef} tabIndex={-1} className="dv-outcome">
-        {outcome}
-      </div>
+      <Alert ref={outcomeRef} tabIndex={-1} className="dv-outcome" tone={outcome.tone}>
+        {outcome.message}
+      </Alert>
     );
   }
 

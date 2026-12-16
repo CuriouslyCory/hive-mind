@@ -342,7 +342,7 @@
   width: 100%;
   min-width: 600px;
   border-collapse: collapse;
-  table-layout: fixed;
+  overflow-wrap: anywhere;
   font: 400 15px / 22px var(--font-sans);
 }
 .hm-home .home-agents-table {
@@ -524,6 +524,7 @@
   gap: var(--space-4) var(--space-6);
 }
 .hm-home .home-stat {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-0_5);
@@ -592,12 +593,19 @@
   }
   .hm-home .hm-btn,
   .hm-home .hm-tab {
-    height: 44px;
+    min-height: 44px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hm-home .home-cell-link .hm-cell {
     transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hm-home .home-rail-item[aria-current="page"] .home-rail-name {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
   }
 }

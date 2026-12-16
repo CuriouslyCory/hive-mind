@@ -109,7 +109,7 @@
   padding: 1px 6px;
   border-radius: var(--radius-sm);
   color: var(--ink);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .hm-landing .lp-hero {
@@ -336,7 +336,7 @@
 .hm-landing .lp-table {
   width: 100%;
   border-collapse: collapse;
-  table-layout: fixed;
+  overflow-wrap: anywhere;
 }
 .hm-landing .lp-table :is(th, td) {
   padding: var(--space-3) 0 var(--space-3) var(--space-3);
@@ -570,9 +570,6 @@
   .hm-landing .lp-live {
     margin-left: 0;
   }
-  .hm-landing .lp-table {
-    table-layout: auto;
-  }
   .hm-landing .lp-table :is(th, td) {
     width: auto;
     white-space: nowrap;
@@ -586,10 +583,10 @@
 @media (max-width: 720px), (pointer: coarse) {
   .hm-landing .lp-copy,
   .hm-landing .lp-touch {
-    height: 44px;
+    min-height: 44px;
   }
   .hm-landing .hm-tab {
-    height: 44px;
+    min-height: 44px;
   }
 }
 
