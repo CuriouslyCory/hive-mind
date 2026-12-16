@@ -99,6 +99,7 @@ const ROUTE_FIXTURES = [
   "routes.coordination.json",
   "routes.realtime.json",
   "routes.adr.json",
+  "routes.scratchpad.json",
 ];
 
 function fixtureRoutes(): RouteEntry[] {

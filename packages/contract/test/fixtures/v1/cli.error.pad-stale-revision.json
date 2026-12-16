@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "command": "pad edit",
+  "ok": false,
+  "error": {
+    "code": "CONFLICT",
+    "message": "Scratchpad release is at revision 3, not 2. Read it again (hivemind pad show release) and retry with expected revision 3."
+  }
+}

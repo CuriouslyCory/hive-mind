@@ -42,6 +42,30 @@ _Avoid_: OAuth scope, area, lock
 An immutable record of one change in a Project, written in the same transaction as the change, attributed to a User, a Project key or the system. Events are the Project's activity feed; a Plan's log entries and recorded decisions (one line of plain text each) are Events.
 _Avoid_: activity, audit log entry, log line
 
+**Scratchpad**:
+A named, shared page of a Project that agents and people read and write between Sessions. Every Project has three built-in scratchpads, `active-threads`, `project-plan` and `issues-backlog`, with no setup. A custom scratchpad has a fixed key (never reused, even after archiving), a title that can change, a purpose, a markdown body, links to Plans, Tasks, Sessions or URLs, and an append-only stream of notes. Its body is replaced only at an expected revision. See ADR-0032.
+_Avoid_: pad (except as the CLI command), wiki page, doc, notebook, memory
+
+**Note**:
+One attributed markdown entry appended to a scratchpad. Notes are never edited or removed, and concurrent notes are all kept.
+_Avoid_: comment, log entry (a Plan's log entries are Events)
+
+**Revision**:
+A scratchpad's version number, raised by each edit and by archiving; every revision's full content is kept. Pinning does not raise it.
+_Avoid_: version, commit
+
+**Project plan**:
+The built-in scratchpad `project-plan`: the team's editable overview of goals and priorities, read together with the Project's current Plans, blocked Tasks and recent decisions. The overview is written by people and agents; the rest is derived when read and never stored in it.
+_Avoid_: roadmap, Plan (a Plan is one unit of work)
+
+**Active threads**:
+The built-in scratchpad `active-threads`: the live Sessions with their focus, claims, last heartbeat and Scopes, and recent handoffs (Sessions that ended or were abandoned), derived when read. It has no content of its own.
+_Avoid_: dashboard, status (that is `hivemind status`)
+
+**Briefing**:
+One read of a Project's plan, its active threads and its pinned scratchpads, as of one moment (`hivemind briefing`).
+_Avoid_: brief (`hivemind status --brief` is something else), summary
+
 ### Identity and access
 
 **User**:

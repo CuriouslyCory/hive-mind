@@ -14,6 +14,8 @@ export const PROJECT_KEY_PERMISSIONS = [
   "event:read",
   "adr:read",
   "adr:write",
+  "scratchpad:read",
+  "scratchpad:write",
 ] as const;
 
 export type ProjectKeyPermission = (typeof PROJECT_KEY_PERMISSIONS)[number];

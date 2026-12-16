@@ -242,7 +242,7 @@ describe("coordination CLI envelopes", () => {
 });
 
 describe("Project key permissions", () => {
-  it("grants the coordination and ADR permissions and keeps project:read", () => {
+  it("grants the coordination, ADR and scratchpad permissions and keeps project:read", () => {
     expect([...PROJECT_KEY_PERMISSIONS]).toEqual([
       "project:read",
       "plan:read",
@@ -256,6 +256,8 @@ describe("Project key permissions", () => {
       "event:read",
       "adr:read",
       "adr:write",
+      "scratchpad:read",
+      "scratchpad:write",
     ]);
   });
 
@@ -639,6 +641,21 @@ const MAXIMAL_PAYLOADS: Record<EventType, unknown> = {
     })),
     truncated: true,
   },
+  "scratchpad.created": {
+    scratchpadId: UUID,
+    key: "a".repeat(48),
+    title: WIDE.repeat(120),
+    pinnedPosition: 10,
+  },
+  "scratchpad.updated": {
+    scratchpadId: UUID,
+    key: "a".repeat(48),
+    revision: 2_147_483_647,
+    fields: ["title", "purpose", "body", "links"],
+  },
+  "scratchpad.pin_changed": { scratchpadId: UUID, key: "a".repeat(48), from: 10, to: 10 },
+  "scratchpad.archived": { scratchpadId: UUID, key: "a".repeat(48), revision: 2_147_483_647 },
+  "scratchpad.note_appended": { scratchpadId: UUID, key: "a".repeat(48), noteId: UUID },
 };
 
 function maximalEvent(type: EventType): unknown {

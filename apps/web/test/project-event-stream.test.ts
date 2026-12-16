@@ -874,7 +874,15 @@ describe("live update filters", () => {
       false,
     );
     expect(affectsPlan(asStream({ type: "brand.new" }), scope)).toBe(true);
-    for (const type of ["adr.reserved", "adr.synced"]) {
+    for (const type of [
+      "adr.reserved",
+      "adr.synced",
+      "scratchpad.created",
+      "scratchpad.updated",
+      "scratchpad.pin_changed",
+      "scratchpad.archived",
+      "scratchpad.note_appended",
+    ]) {
       expect(affectsPlan(asStream({ type, actorSessionId: sessionId }), scope)).toBe(false);
     }
   });

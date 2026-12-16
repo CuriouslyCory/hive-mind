@@ -303,6 +303,46 @@ describe("describeEvent", () => {
     expect(describeEvent("adr.synced", null).text).toBe("Synced ADRs");
   });
 
+  it("names scratchpads by key and reads hostile titles as text", () => {
+    const hostile = '<img src=x onerror="alert(1)">';
+    const scratchpadId = "00000000-0000-4000-8000-000000000000";
+    expect(
+      describeEvent("scratchpad.created", {
+        scratchpadId,
+        key: "release",
+        title: hostile,
+        pinnedPosition: null,
+      }).text,
+    ).toBe(`Created scratchpad release "${hostile}"`);
+    expect(
+      describeEvent("scratchpad.updated", {
+        scratchpadId,
+        key: "release",
+        revision: 2,
+        fields: ["title", "body"],
+      }).text,
+    ).toBe("Edited scratchpad release (title, body)");
+    expect(
+      describeEvent("scratchpad.pin_changed", { scratchpadId, key: "release", from: null, to: 2 })
+        .text,
+    ).toBe("Pinned scratchpad release at 2");
+    expect(
+      describeEvent("scratchpad.pin_changed", { scratchpadId, key: "release", from: 2, to: null })
+        .text,
+    ).toBe("Unpinned scratchpad release");
+    expect(describeEvent("scratchpad.archived", { scratchpadId, key: "release" }).text).toBe(
+      "Archived scratchpad release",
+    );
+    expect(
+      describeEvent("scratchpad.note_appended", {
+        scratchpadId,
+        key: "release",
+        noteId: scratchpadId,
+      }).text,
+    ).toBe("Added a note to scratchpad release");
+    expect(describeEvent("scratchpad.archived", null).text).toBe("Archived scratchpad");
+  });
+
   it("hands Plan log entries to the markdown renderer", () => {
     const described = describeEvent("plan.log_appended", { message: "[x](javascript:alert(1))" });
     expect(described.markdown).toBe("[x](javascript:alert(1))");

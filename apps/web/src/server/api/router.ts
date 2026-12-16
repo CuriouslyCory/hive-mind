@@ -47,6 +47,18 @@ import {
   uploadCollectionBatch,
 } from "./scopes";
 import {
+  appendScratchpadNote,
+  archiveScratchpad,
+  createScratchpad,
+  getProjectBriefing,
+  getScratchpad,
+  listScratchpadNotes,
+  listScratchpadRevisions,
+  listScratchpads,
+  pinScratchpad,
+  updateScratchpad,
+} from "./scratchpads";
+import {
   attachSession,
   endSession,
   getSession,
@@ -110,6 +122,17 @@ export const router = api.router({
       contents: uploadAdrContents,
       sync: syncAdrs,
     },
+    scratchpads: {
+      list: listScratchpads,
+      create: createScratchpad,
+      get: getScratchpad,
+      update: updateScratchpad,
+      pin: pinScratchpad,
+      archive: archiveScratchpad,
+      notes: { list: listScratchpadNotes, append: appendScratchpadNote },
+      revisions: listScratchpadRevisions,
+    },
+    briefing: getProjectBriefing,
   },
 });
 

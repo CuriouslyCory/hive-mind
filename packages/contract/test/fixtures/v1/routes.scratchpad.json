@@ -1,0 +1,72 @@
+[
+  {
+    "procedure": "projects.scratchpads.list",
+    "operationId": "listScratchpads",
+    "method": "GET",
+    "path": "/projects/{id}/scratchpads",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.scratchpads.create",
+    "operationId": "createScratchpad",
+    "method": "POST",
+    "path": "/projects/{id}/scratchpads",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.scratchpads.get",
+    "operationId": "getScratchpad",
+    "method": "GET",
+    "path": "/projects/{id}/scratchpads/{padRef}",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.scratchpads.update",
+    "operationId": "updateScratchpad",
+    "method": "PATCH",
+    "path": "/projects/{id}/scratchpads/{padRef}",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.scratchpads.pin",
+    "operationId": "pinScratchpad",
+    "method": "POST",
+    "path": "/projects/{id}/scratchpads/{padRef}/pin",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.scratchpads.archive",
+    "operationId": "archiveScratchpad",
+    "method": "POST",
+    "path": "/projects/{id}/scratchpads/{padRef}/archive",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.scratchpads.notes.list",
+    "operationId": "listScratchpadNotes",
+    "method": "GET",
+    "path": "/projects/{id}/scratchpads/{padRef}/notes",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.scratchpads.notes.append",
+    "operationId": "appendScratchpadNote",
+    "method": "POST",
+    "path": "/projects/{id}/scratchpads/{padRef}/notes",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.scratchpads.revisions",
+    "operationId": "listScratchpadRevisions",
+    "method": "GET",
+    "path": "/projects/{id}/scratchpads/{padRef}/revisions",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.briefing",
+    "operationId": "getProjectBriefing",
+    "method": "GET",
+    "path": "/projects/{id}/briefing",
+    "successStatus": 200
+  }
+]

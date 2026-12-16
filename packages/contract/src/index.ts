@@ -12,6 +12,7 @@ export * from "./plan.ts";
 export * from "./project.ts";
 export * from "./router.ts";
 export * from "./scope.ts";
+export * from "./scratchpad.ts";
 export * from "./session.ts";
 export * from "./status.ts";
 export * from "./task.ts";

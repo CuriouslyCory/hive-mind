@@ -1,0 +1,123 @@
+{
+  "scratchpad": {
+    "id": "01ff1d41-f8f7-58b7-b5b3-c15e7abaaa65",
+    "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+    "key": "active-threads",
+    "kind": "active_threads",
+    "title": "Active threads",
+    "purpose": "Live Sessions with their focus, claims, last heartbeat and Scopes, and recent handoffs. Derived when read.",
+    "writable": false,
+    "revision": 0,
+    "pinned": true,
+    "pinnedPosition": null,
+    "archivedAt": null,
+    "createdBy": null,
+    "updatedBy": null,
+    "updatedSessionId": null,
+    "createdAt": null,
+    "updatedAt": null,
+    "body": null,
+    "links": []
+  },
+  "view": {
+    "kind": "active_threads",
+    "asOf": "2026-10-01T12:10:00.000Z",
+    "threads": {
+      "items": [
+        {
+          "groupBy": "session",
+          "groupId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+          "sessions": [
+            {
+              "session": {
+                "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+                "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+                "owner": {
+                  "kind": "user",
+                  "userId": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
+                },
+                "agent": "claude-code",
+                "intent": "Define the M2 contract",
+                "status": "active",
+                "hostname": "dev-laptop",
+                "gitBranch": "feat/12-m2-contract",
+                "gitCommit": "b408b8d0c1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6",
+                "attachedPlanId": "6f1d2c3b-4a59-4e8f-9a0b-1c2d3e4f5a6b",
+                "attachedPlanKey": "PLAN-1",
+                "attachedTaskId": "7a2e3d4c-5b6a-4f90-8b1c-2d3e4f5a6b7c",
+                "summary": null,
+                "scopeComplete": true,
+                "startedAt": "2026-10-01T12:00:00.000Z",
+                "lastHeartbeatAt": "2026-10-01T12:05:00.000Z",
+                "endedAt": null,
+                "updatedAt": "2026-10-01T12:05:00.000Z"
+              },
+              "claims": {
+                "items": [
+                  {
+                    "id": "7a2e3d4c-5b6a-4f90-8b1c-2d3e4f5a6b7c",
+                    "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+                    "planId": "6f1d2c3b-4a59-4e8f-9a0b-1c2d3e4f5a6b",
+                    "planKey": "PLAN-1",
+                    "title": "Define the contract",
+                    "status": "in_progress",
+                    "position": 0,
+                    "claim": {
+                      "sessionId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+                      "claimedAt": "2026-10-01T12:05:00.000Z",
+                      "leaseExpiresAt": "2026-10-01T12:10:00.000Z"
+                    },
+                    "blockedReason": null,
+                    "createdAt": "2026-10-01T12:00:00.000Z",
+                    "updatedAt": "2026-10-01T12:05:00.000Z"
+                  }
+                ],
+                "complete": true
+              },
+              "declaredScopes": [
+                {
+                  "id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+                  "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+                  "sessionId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+                  "source": "declared",
+                  "value": "packages/contract/**",
+                  "createdAt": "2026-10-01T12:00:00.000Z"
+                }
+              ],
+              "touchedScopeCount": 1
+            }
+          ]
+        }
+      ],
+      "complete": true
+    },
+    "handoffs": {
+      "items": [
+        {
+          "id": "4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a",
+          "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+          "owner": {
+            "kind": "user",
+            "userId": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
+          },
+          "agent": "claude-code",
+          "intent": "Draft the briefing",
+          "status": "ended",
+          "hostname": "dev-laptop",
+          "gitBranch": "feat/12-m2-contract",
+          "gitCommit": "b408b8d0c1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6",
+          "attachedPlanId": "6f1d2c3b-4a59-4e8f-9a0b-1c2d3e4f5a6b",
+          "attachedPlanKey": "PLAN-1",
+          "attachedTaskId": null,
+          "summary": "Briefing drafted; tests remain.",
+          "scopeComplete": true,
+          "startedAt": "2026-10-01T12:00:00.000Z",
+          "lastHeartbeatAt": "2026-10-01T12:05:00.000Z",
+          "endedAt": "2026-10-01T12:05:00.000Z",
+          "updatedAt": "2026-10-01T12:05:00.000Z"
+        }
+      ],
+      "complete": true
+    }
+  }
+}

@@ -145,6 +145,25 @@ export function describeEvent(type: string, rawPayload: unknown): EventText {
         `Synced ADRs${commit ? ` at ${commit.slice(0, 7)}` : ""}${counts.length > 0 ? `: ${counts.join(", ")}` : ""}${payload.forced === true ? " (forced)" : ""}`,
       );
     }
+    case "scratchpad.created":
+      return text(
+        `Created scratchpad ${str(payload, "key") ?? ""}${quoted(str(payload, "title"))}`,
+      );
+    case "scratchpad.updated": {
+      const fields = strings(payload, "fields");
+      return text(
+        `Edited scratchpad ${str(payload, "key") ?? ""}${fields.length > 0 ? ` (${fields.join(", ")})` : ""}`,
+      );
+    }
+    case "scratchpad.pin_changed": {
+      const to = num(payload, "to");
+      const key = str(payload, "key") ?? "";
+      return text(to === null ? `Unpinned scratchpad ${key}` : `Pinned scratchpad ${key} at ${to}`);
+    }
+    case "scratchpad.archived":
+      return text(`Archived scratchpad ${str(payload, "key") ?? ""}`.trimEnd());
+    case "scratchpad.note_appended":
+      return text(`Added a note to scratchpad ${str(payload, "key") ?? ""}`.trimEnd());
     case UNAVAILABLE_EVENT_TYPE:
       return text("Event details unavailable");
     default:

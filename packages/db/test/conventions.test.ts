@@ -73,6 +73,9 @@ describe("table names and Project ownership", () => {
     "plan",
     "scope",
     "scope_collection_batch",
+    "scratchpad",
+    "scratchpad_note",
+    "scratchpad_revision",
     "task",
   ];
 
@@ -114,7 +117,13 @@ describe("table names and Project ownership", () => {
           .columns.some((column) => column.name === "projectId" || column.name === "project_id"),
       }));
     expect(references.map((reference) => reference.name)).toEqual(
-      expect.arrayContaining(["adr: adr_content_sha256_fk", "adr: adr_reserved_session_fk"]),
+      expect.arrayContaining([
+        "adr: adr_content_sha256_fk",
+        "adr: adr_reserved_session_fk",
+        "scratchpad: scratchpad_updated_session_fk",
+        "scratchpad_note: scratchpad_note_scratchpad_fk",
+        "scratchpad_revision: scratchpad_revision_scratchpad_fk",
+      ]),
     );
     expect(references.filter((reference) => !reference.scoped)).toEqual([]);
   });
