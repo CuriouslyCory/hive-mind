@@ -11,6 +11,7 @@ import {
   type AttachSessionInput,
   apiContract,
   type BlockTaskInput,
+  type ChangeBacklogInput,
   type ClaimTaskInput,
   type CreatePlanInput,
   type CreateScratchpadInput,
@@ -397,6 +398,16 @@ const issuesBacklogView = z.looseObject({
   kind: z.literal("issues_backlog"),
   available: z.boolean(),
 });
+const changedBacklog = z.looseObject({ revision: z.number(), changed: z.boolean() });
+const backlogHistory = z.looseObject({
+  revision: z.number(),
+  op: z.string(),
+  key: z.string(),
+  createdAt: z.string(),
+  eventId: z.string(),
+  actor: z.looseObject({ kind: z.string() }),
+  snapshot: z.looseObject({ phases: z.array(z.unknown()), templates: z.array(z.unknown()) }),
+});
 const scratchpadView = z.looseObject({ kind: z.string() });
 const scratchpadWithView = z.looseObject({ scratchpad, view: scratchpadView.nullable() });
 const createdScratchpad = z.looseObject({ scratchpad, created: z.boolean() });
@@ -681,6 +692,11 @@ export interface HivemindApi {
   ): Promise<{ files: ApiAdrContentResult[] }>;
   syncAdrs(projectId: string, input: Omit<SyncAdrsInput, "id">): Promise<ApiAdrSyncResult>;
 
+  changeBacklog(
+    projectId: string,
+    input: Omit<ChangeBacklogInput, "id">,
+  ): Promise<z.infer<typeof changedBacklog>>;
+  backlogHistory(projectId: string, revision?: number): Promise<z.infer<typeof backlogHistory>>;
   listScratchpads(
     projectId: string,
     input?: PageInput & { state?: ScratchpadListState },
@@ -1114,6 +1130,14 @@ export function createApiClient(options: ApiClientOptions): HivemindApi {
     syncAdrs: (projectId, input) =>
       call("projects.adrs.sync", adrSyncResult, () =>
         orpc.projects.adrs.sync({ id: projectId, ...input }),
+      ),
+    changeBacklog: (projectId, input) =>
+      call("projects.backlog.change", changedBacklog, () =>
+        orpc.projects.backlog.change({ id: projectId, ...input }),
+      ),
+    backlogHistory: (projectId, revision) =>
+      call("projects.backlog.history", backlogHistory, () =>
+        orpc.projects.backlog.history({ id: projectId, revision }),
       ),
     listScratchpads: (projectId, input = {}) =>
       call("projects.scratchpads.list", lenientSchemas.scratchpadPage, () =>

@@ -1,4 +1,5 @@
 import { and, eq, gt, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { stepConflict } from "./backlog-read.ts";
 import { type CoordinationContext, withAuthorizedCoordinationLock } from "./coordination.ts";
 import { insertEvent } from "./event.ts";
 import type { Db } from "./index.ts";
@@ -142,6 +143,8 @@ export async function claimTask(
       return { status: "ok", task: before, changed: false, stolenFromSessionId: null };
     }
 
+    const waiting = await stepConflict(tx, input.projectId, before.id, false);
+    if (waiting) return conflict(waiting);
     const eligible = input.steal ? sql`true` : claimableCondition(now);
     const leaseExpiresAt = new Date(now.getTime() + CLAIM_LEASE_MS);
     const [claimed] = await tx
@@ -260,6 +263,8 @@ export async function startTask(db: Db, input: TaskActionInput): Promise<TaskAct
       return { status: "ok", task: before, changed: false };
     }
 
+    const waiting = await stepConflict(tx, input.projectId, before.id, false);
+    if (waiting) return conflict(waiting);
     const [started] = await tx
       .update(task)
       .set({ status: "in_progress", blockReason: null, blockedAt: null, updatedAt: now })
@@ -344,6 +349,8 @@ export async function doneTask(db: Db, input: TaskActionInput): Promise<TaskActi
     const closed = closedPlanConflict(loaded.planStatus);
     if (closed) return closed;
 
+    const waiting = await stepConflict(tx, input.projectId, before.id, true);
+    if (waiting) return conflict(waiting);
     const [done] = await tx
       .update(task)
       .set({

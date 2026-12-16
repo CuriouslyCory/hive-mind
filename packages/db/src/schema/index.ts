@@ -1,5 +1,6 @@
 export * from "./adr.ts";
 export * from "./auth.ts";
+export * from "./backlog.ts";
 export * from "./coordination.ts";
 export * from "./event.ts";
 export * from "./project.ts";

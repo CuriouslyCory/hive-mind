@@ -145,6 +145,8 @@ export function describeEvent(type: string, rawPayload: unknown): EventText {
         `Synced ADRs${commit ? ` at ${commit.slice(0, 7)}` : ""}${counts.length > 0 ? `: ${counts.join(", ")}` : ""}${payload.forced === true ? " (forced)" : ""}`,
       );
     }
+    case "backlog.changed":
+      return text(`Updated backlog (${str(payload, "op")} ${str(payload, "key")})`);
     case "scratchpad.created":
       return text(
         `Created scratchpad ${str(payload, "key") ?? ""}${quoted(str(payload, "title"))}`,

@@ -26,6 +26,7 @@ import {
 import type { CommandContext, CommandDefinition, OptionSpec } from "../command.ts";
 import { usageError } from "../errors.ts";
 import { readTextFlags } from "../text-input.ts";
+import { backlogLines } from "./backlog.ts";
 import {
   CURSOR_OPTION,
   createWithRecovery,
@@ -243,7 +244,7 @@ function viewLines(view: { kind: string } | null): string[] {
   if (active.success) return activeThreadsLines(active.data);
   const plan = lenientSchemas.projectPlanView.safeParse(view);
   if (plan.success) return projectPlanLines(plan.data);
-  if (view.kind === "issues_backlog") return ["The issue backlog is not available yet."];
+  if (view.kind === "issues_backlog") return backlogLines(view);
   return [`This CLI cannot show a ${view.kind} view; --json includes it.`];
 }
 
@@ -685,6 +686,8 @@ function briefingLines(briefing: ApiProjectBriefing): string[] {
   lines.push("", ...projectPlanLines(plan.view));
   lines.push("", `== ${briefing.activeThreads.scratchpad.title} ==`);
   lines.push(...activeThreadsLines(briefing.activeThreads.view));
+  if (briefing.issuesBacklog.view.available)
+    lines.push("", ...backlogLines(briefing.issuesBacklog.view, true));
   lines.push("", "== Pinned ==");
   if (briefing.pinned.items.length === 0) lines.push("None: 'hivemind pad pin <pad>'.");
   for (const pad of briefing.pinned.items) lines.push("", ...padLines(pad));

@@ -18,6 +18,7 @@ import {
   archiveScratchpad,
   attachSession,
   blockTask,
+  changeBacklog,
   claimTask,
   createPlan,
   createScratchpad,
@@ -312,6 +313,11 @@ describeDb("the Event catalog", () => {
       base = commitSha;
     }
 
+    await changeBacklog(db, {
+      ...writer,
+      expectedRevision: 0,
+      change: { op: "phase", key: "now", title: "Now" },
+    });
     const padId = randomUUID();
     expect(
       await createScratchpad(db, {

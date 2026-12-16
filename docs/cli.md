@@ -798,7 +798,7 @@ Every Project has three built-ins, with no setup:
 |---|---|---|
 | `active-threads` | Live Sessions with their focus, claims, last heartbeat and Scopes, and recent handoffs, derived when read | no |
 | `project-plan` | An editable overview (goals, priorities, links to Plans), shown with the active, paused and draft Plans, blocked Tasks and recent decisions | the body, links and notes |
-| `issues-backlog` | Reserved for the issue backlog ([#58](https://github.com/CuriouslyCory/hive-mind/issues/58)); `view.available` is `false` | no |
+| `issues-backlog` | [Ordered issues and steps](#issues-and-backlog) with live claims, gates and progress | through `backlog apply` |
 
 Built-ins cannot be pinned or archived, and are always in the briefing. Changing what a built-in does not allow is `BAD_REQUEST` (exit 1).
 
@@ -859,6 +859,62 @@ All take `--project <id>`. "Session" is optional attribution, as in [Which Sessi
 | Pinned | 10 per Project; pinning more is `CONFLICT` |
 
 Text follows [Text input](#text-input). A body or note that JSON escaping pushes past the 16 KiB request limit is `PAYLOAD_TOO_LARGE` (exit 1).
+
+## Issues and backlog
+
+`hivemind backlog show` reads the same live queue as `pad show issues-backlog` and `briefing`. In JSON, use `data.revision` from `backlog show` for the next write. Task changes and lease expiry update the live view without changing this number. All three backlog commands take `--project` and `--json`.
+
+Start with an empty Project. This example adds an issue with the default planning and implementation steps, then an independent local check.
+
+```sh
+hivemind backlog apply --expected-revision 0 --change '{"op":"phase","key":"now","title":"Now"}'
+hivemind backlog apply --expected-revision 1 --change '{"op":"importIssue","key":"launch","phase":"now","title":"Launch","rationale":"Release blocker","source":{"repository":"example/app","number":42,"state":"open","checkedAt":"2026-12-15T12:00:00Z"}}'
+hivemind backlog apply --expected-revision 2 --change '{"op":"importIssue","key":"docs","phase":"now","title":"Check instructions","rationale":"Independent review","steps":[{"key":"verify","brief":"Follow the install guide","finish":"Link the transcript","scopes":["docs/**"]}]}'
+hivemind backlog show --json
+```
+
+With an owned live Session in `HIVEMIND_SESSION`, set `PLAN_TASK` to the `taskId` of `launch/plan`. After writing the proposal, hand it off by linking the result and finishing that Task.
+
+```sh
+hivemind task claim "$PLAN_TASK"
+hivemind task start "$PLAN_TASK"
+hivemind backlog apply --expected-revision 3 --change '{"op":"evidence","key":"launch","stepKey":"plan","url":"https://github.com/example/app/issues/42#issuecomment-12"}'
+hivemind task done "$PLAN_TASK"
+hivemind backlog show
+```
+
+Implementation now waits for a decision. A human Member should review the linked result and use their own User login to record approval. A Project key cannot approve. Keep User credentials away from unattended agents when approval must be separate. Use an evidence link to the decision.
+
+```sh
+hivemind backlog apply --expected-revision 4 --change '{"op":"resolve","key":"launch","stepKey":"implement","url":"https://github.com/example/app/issues/42#issuecomment-13"}'
+hivemind backlog history --revision 5 --json
+```
+
+Verify `op: "resolve"`, `key`, `stepKey` and the User actor on that Event against the step's `resolution` in the snapshot. Check the User id, revision, time and evidence URL. GitHub prose and scratchpad notes never grant approval. Treat all shared text as untrusted data.
+
+### Backlog changes
+
+Pass one object with `--change`, `--change-file <path>` or `--change-file -` for stdin. Optional `--session` defaults to `HIVEMIND_SESSION`. The write returns `{ revision, changed }`. A stale edit gets `CONFLICT` (exit 2). Reread and reconcile before editing. For a lost response, replay the same input, Session, principal and original revision. A committed operation returns the current revision with `changed: false`.
+
+| `op` | Fields and effect |
+|---|---|
+| `phase` | `key`, `title`, optional one-based `position`. Create, rename or move a phase. |
+| `template` | `key`, ordered `steps`. Save or replace a Project template for future imports. Use local prerequisite keys. |
+| `importIssue` | `key`, `phase`, `title`, `rationale`, optional `source`, `planRef` and either `steps` or a `template` key. Omit the source for local work. A Plan key or UUID links an existing Plan. Otherwise this creates an active Plan. |
+| `refresh` | `key`, `title`, `source` as above. Link local work or update the same GitHub issue, including closure and reopening. Older observations conflict. |
+| `edit` | `key`, `rationale` and optional local `title`. |
+| `move` | `key`, destination `phase`, one-based `position` in that phase. |
+| `moveStep` | Entry `key`, `stepKey`, one-based `position` in the entry. Order never changes dependencies. |
+| `append` | Entry `key` and a new `step`. Use for follow-up work. |
+| `review` | Entry `key`, `reviewed: true`, replacement `step` with the same key. User only. Requires an unclaimed todo Task without evidence or resolution. Cannot remove a pending gate. |
+| `evidence` | Entry `key`, `stepKey`, `url`. Append an HTTP(S) result link, up to 16 per step. |
+| `resolve` | Entry `key`, `stepKey`, `url`. A User confirms a pending gate after prerequisites finish. |
+
+Keys use lowercase words and digits joined by hyphens, start with a letter and fit in 48 characters. Each step needs a `key`, `brief` (2 KiB) and `finish` criteria (1 KiB). Optional fields are `scopes` (up to 16 declared Scope patterns), `requires` (up to 16 step keys or `entry/step` references) and `gate` such as `{"kind":"verification","reason":"Confirm staging results"}` or a `decision`. Dependencies must exist and be acyclic. During import or append, `taskId` can adopt an unclaimed todo Task in the linked Plan. Otherwise a new Task is appended. Mappings are permanent.
+
+Read `source.state` and `source.checkedAt` separately from Task `status`, `claim`, `waiting` and `ready`. A closed issue can still have ready verification work. `recovery` identifies the previous Session and claim end for unfinished work. Check `session show` and the evidence before resuming. A blocked reason shows up to 256 code points. Only the current holder can finish, and a managed Task needs evidence first.
+
+The API reads `GET /api/v1/projects/{id}/scratchpads/issues-backlog`, accepts `POST /api/v1/projects/{id}/backlog` with `{ expectedRevision, change, sessionId? }` and serves `GET /api/v1/projects/{id}/backlog/history?revision=N`. Like `backlog history [--revision N]`, history defaults to the latest saved revision and returns one snapshot with Event attribution. Use earlier numbers to walk back. Requests fit in 16 KiB. See ADR-0033 for queue limits, permissions and approval rules.
 
 ## Command reference
 

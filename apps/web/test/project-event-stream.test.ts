@@ -899,6 +899,7 @@ describe("live update filters", () => {
       "scratchpad.pin_changed",
       "scratchpad.archived",
       "scratchpad.note_appended",
+      "backlog.changed",
     ]) {
       expect(affectsPlan(asStream({ type, actorSessionId: sessionId }), scope)).toBe(false);
     }

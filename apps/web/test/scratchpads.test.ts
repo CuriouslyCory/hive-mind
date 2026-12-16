@@ -519,7 +519,12 @@ describeDb("/api/v1 scratchpads", () => {
       expect(briefing.pinned.items.map((item) => [item.key, item.updatedSessionId])).toEqual([
         ["release", live?.id],
       ]);
-      expect(briefing.issuesBacklog.view).toEqual({ kind: "issues_backlog", available: false });
+      expect(briefing.issuesBacklog.view).toMatchObject({
+        kind: "issues_backlog",
+        available: true,
+        revision: 0,
+        phases: [],
+      });
     });
   });
 });
