@@ -7,6 +7,7 @@ import { configDir } from "../credentials/file.ts";
 import { CLI_ERROR_CODES, CliError, usageError } from "../errors.ts";
 import { ensurePrivateDir, readFileNoFollow, withLock, writeFileAtomic } from "../fs-safe.ts";
 import { findProjectConfig } from "../project-resolution.ts";
+import { configureAntigravity } from "./antigravity.ts";
 import { digest } from "./state.ts";
 
 type Signal = "start" | "resume" | "activity" | "stop" | "idle" | "end";
@@ -18,6 +19,7 @@ function definition<const Name extends string, const Event extends string>(spec:
   folder: string;
   file: string;
   events: Record<Event, Signal>;
+  extraReceiptEvents?: readonly string[];
   quick: readonly NoInfer<Event>[];
   limitations: string[];
 }) {
@@ -73,6 +75,25 @@ export const harnesses = {
       "Claude Code cannot list the hooks a running session loaded. Doctor reads the settings files instead. Check /hooks in the session.",
     ],
   }),
+  antigravity: definition({
+    name: "antigravity",
+    label: "Antigravity",
+    folder: ".agents",
+    file: "hooks.json",
+    events: {
+      SessionStart: "start",
+      PreInvocation: "resume",
+      PostToolUse: "activity",
+      PostInvocation: "activity",
+      Stop: "stop",
+    },
+    extraReceiptEvents: ["ProcessExit"],
+    quick: [],
+    limitations: [
+      "Antigravity has no SessionEnd hook; Sessions end automatically after Stop when the host process exits, or expire after idle in shared app/IDE hosts.",
+      "Workspace hook trust cannot be queried automatically; verify in Antigravity CLI /hooks or App/IDE Customizations > Hooks and confirm Last successful callback.",
+    ],
+  }),
 };
 
 export type HarnessName = keyof typeof harnesses;
@@ -81,6 +102,10 @@ export const harnessNames = Object.keys(harnesses) as HarnessName[];
 
 export function eventNames(harness: Harness) {
   return Object.keys(harness.events);
+}
+
+export function receiptEventNames(harness: Harness) {
+  return [...eventNames(harness), ...(harness.extraReceiptEvents ?? [])];
 }
 
 export function signalFor(harness: Harness, event: string): Signal {
@@ -127,6 +152,7 @@ export async function configure(
   action: "install" | "upgrade" | "uninstall" | "doctor",
   dryRun: boolean,
 ) {
+  if (harness.name === "antigravity") return configureAntigravity(dir, action, dryRun);
   const folder = join(dir, harness.folder);
   const marker = `hivemind harness callback ${harness.name}`;
   const inspect = async () => {
@@ -170,7 +196,7 @@ export async function configure(
       if (!Object.keys(hooks).length && Object.keys(config).length === 1) await unlink(path);
       else await writeFileAtomic(path, output, bytes ? (await lstat(path)).mode & 0o777 : 0o600);
     }
-    return { changes, modified, installed };
+    return { changes, modified, installed, entryDisabled: false };
   };
   if (dryRun || action === "doctor") return inspect();
   if (action === "uninstall" && !(await loadHooks(harness, folder)).bytes) return inspect();
@@ -187,7 +213,7 @@ export async function harnessProject(context: CommandContext, harness: Harness) 
   const disabledPath = join(base, `${harness.name}-${id}.disabled`);
   const receiptPath = join(base, `${harness.name}-${digest(id, binding.dir)}.json`);
   const receiptSchema = z.object({
-    event: z.enum(eventNames(harness)),
+    event: z.enum(receiptEventNames(harness)),
     at: z.iso.datetime(),
     lastSuccess: z.iso.datetime().nullable(),
     degraded: z

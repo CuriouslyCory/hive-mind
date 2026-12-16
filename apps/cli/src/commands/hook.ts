@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { SESSION_ABANDONED_AFTER_SECONDS } from "@hivemind/contract";
 import type { HivemindApi } from "../client.ts";
 import type { CommandContext, CommandDefinition } from "../command.ts";
 import { isCliError } from "../errors.ts";
 import { harnesses, harnessNames, harnessProject } from "../hooks/harness.ts";
-import { launchWorker, processBirth } from "../hooks/process.ts";
+import { inspectProcessBirth, launchWorker, processBirth } from "../hooks/process.ts";
 import { briefing, interval, synchronize } from "../hooks/session.ts";
 import {
   digest,
@@ -69,25 +70,61 @@ function terminal(run: Run) {
   return run.phase === "ignored" || run.phase === "ended" || run.phase === "abandoned";
 }
 
-function applySignal(run: Run, input: HookSignal) {
+function applySignal(run: Run, input: HookSignal, dedupeKey?: string) {
   if (input.sequence <= run.sequence || terminal(run) || run.phase === "ending") return;
   run.sequence = input.sequence;
+  run.lastEventKey = dedupeKey;
   if (input.event === "end") {
     run.phase = run.principal ? "ending" : "ignored";
     return;
   }
   if (input.event === "activity") run.activities++;
+  const wasIdle = run.status === "idle";
   run.status = input.event === "idle" || input.event === "stop" ? "idle" : "active";
+  if (run.status === "idle") {
+    run.idleSince = wasIdle ? (run.idleSince ?? Date.now()) : Date.now();
+    run.briefed = false;
+  } else {
+    run.idleSince = undefined;
+  }
   if (input.event !== "activity" || run.activities === 1) run.nextAt = 0;
 }
 
-type AdapterSignal = Omit<HookSignal, "sequence"> & { sequence?: number };
+type AdapterSignal = Omit<HookSignal, "sequence"> & {
+  sequence?: number;
+  dedupeKey?: string;
+  singleBriefingPerTurn?: boolean;
+};
+
+const abandonedMs = SESSION_ABANDONED_AFTER_SECONDS * 1000;
+
+function startsWork(event: HookSignal["event"]) {
+  return event === "start" || event === "resume" || event === "activity";
+}
+
+function resetAbandonedRun(run: Run, input: HookSignal, dedupeKey?: string) {
+  run.sessionId = randomUUID();
+  run.confirmed = false;
+  run.briefed = false;
+  run.lastEventKey = undefined;
+  run.idleSince = undefined;
+  run.worker = null;
+  run.sequence = -1;
+  run.activities = 0;
+  run.status = "active";
+  run.nextAt = 0;
+  run.phase = "starting";
+  run.summary = null;
+  run.degraded = null;
+  applySignal(run, { ...input, sequence: 0 }, dedupeKey);
+}
 
 async function record(
   context: CommandContext,
   store: RunStore,
   key: string,
   signal?: AdapterSignal,
+  finalize = false,
 ) {
   const binding = await findProjectConfig({ cwd: context.cwd });
   if (!binding) throw new RecordingFailure("missing-binding");
@@ -98,7 +135,28 @@ async function record(
   if (run && run.target !== target) throw new RecordingFailure("binding-changed");
   if (!input && (!run || run.worker !== process.pid)) throw new RecordingFailure("helper-replaced");
   if (run && input && run.pid !== input.pid) throw new RecordingFailure("different-process");
-  const fresh = !run;
+  let fresh = !run;
+  if (
+    run &&
+    input &&
+    run.adapter === "antigravity" &&
+    run.phase === "abandoned" &&
+    startsWork(input.event)
+  ) {
+    resetAbandonedRun(run, input, signal?.dedupeKey);
+    fresh = true;
+  }
+  if (
+    signal?.dedupeKey &&
+    run &&
+    !fresh &&
+    run.lastEventKey === signal.dedupeKey &&
+    run.confirmed &&
+    run.phase === "live" &&
+    (run.degraded === null || run.degraded === "scopes-incomplete")
+  ) {
+    return result(run);
+  }
   if (!run) {
     if (!input) throw new RecordingFailure("missing-run");
     run = await newRun(input, target);
@@ -117,7 +175,7 @@ async function record(
   } catch (error) {
     const failure = recordingFailure(error);
     if (!terminal(run) && (failure === "offline" || failure === "timeout" || !input)) {
-      if (input) applySignal(run, input);
+      if (input) applySignal(run, input, signal?.dedupeKey);
       run.degraded = failure;
       run.nextAt = Date.now() + interval;
       await store.save(run);
@@ -128,12 +186,27 @@ async function record(
     await store.save(run);
     return result(run);
   }
-  if (input) {
-    applySignal(run, input);
+  if (finalize) {
+    if (run.phase !== "ending") {
+      run.phase = run.principal ? "ending" : "ignored";
+      await store.save(run);
+    }
+  } else if (input) {
+    applySignal(run, input, signal?.dedupeKey);
     await store.save(run);
   }
   try {
     await synchronize({ ...context, cwd: binding.dir }, store, run, api, projectId, fresh);
+    if (
+      run.adapter === "antigravity" &&
+      input &&
+      startsWork(input.event) &&
+      run.phase === "abandoned"
+    ) {
+      resetAbandonedRun(run, input, signal?.dedupeKey);
+      await store.save(run);
+      await synchronize({ ...context, cwd: binding.dir }, store, run, api, projectId, true);
+    }
   } catch (error) {
     run.degraded = recordingFailure(error);
     run.nextAt = Date.now() + interval;
@@ -153,7 +226,11 @@ async function record(
     }
   }
   await store.save(run);
-  if (run.phase === "live" && (input?.event === "start" || input?.event === "resume")) {
+  const wantsBriefing =
+    run.phase === "live" &&
+    (input?.event === "start" || input?.event === "resume") &&
+    (!signal?.singleBriefingPerTurn || !run.briefed);
+  if (wantsBriefing) {
     try {
       const [overview, github] = await Promise.all([
         briefing(api, projectId, run.sessionId),
@@ -162,9 +239,14 @@ async function record(
           .then((client) => githubBriefing(client, projectId))
           .catch(() => undefined),
       ]);
+      if (signal?.singleBriefingPerTurn) {
+        run.briefed = true;
+        await store.save(run);
+      }
       return result(run, { ...overview, github });
     } catch {
       run.degraded ??= "briefing-unavailable";
+      await store.save(run);
     }
   }
   return result(run);
@@ -181,25 +263,67 @@ function result(
   return { sessionId, status, degraded: run.degraded, briefing: overview ?? null };
 }
 
+function isTransientFinalizationFailure(failure: string | null) {
+  return failure === "offline" || failure === "timeout" || failure === "recording-failed";
+}
+
+async function finalizeOnExit(context: CommandContext, store: RunStore, key: string) {
+  const retryDelays = [1000, 2000, 4000];
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    if (context.signal.aborted) return;
+    const project = await harnessProject(context, harnesses.antigravity);
+    if (!project || (await project.disabled())) return;
+    let shouldRetry = false;
+    await store.locked(async () => {
+      const latest = await store.read();
+      if (
+        !latest ||
+        latest.worker !== process.pid ||
+        terminal(latest) ||
+        latest.adapter !== "antigravity" ||
+        (latest.status !== "idle" && latest.phase !== "ending")
+      )
+        return;
+      try {
+        const data = await record(bounded(context), store, key, undefined, true);
+        await project
+          .report("ProcessExit", data.degraded, !!data.sessionId && !data.degraded)
+          .catch(() => {});
+        const done =
+          data.status === "ended" || data.status === "abandoned" || data.status === "ignored";
+        shouldRetry = !done && isTransientFinalizationFailure(data.degraded);
+      } catch (error) {
+        const degraded = recordingFailure(error);
+        await project.report("ProcessExit", degraded, false).catch(() => {});
+        shouldRetry = isTransientFinalizationFailure(degraded);
+      }
+    });
+    if (!shouldRetry || attempt === retryDelays.length) return;
+    await context.clock.sleep(retryDelays[attempt] as number, context.signal);
+  }
+}
+
 async function watch(context: CommandContext, key: string) {
   const store = await runStore(context.env, key);
   const stopped = new AbortController();
   let checked = false;
+  let retriedIdleSequence = -1;
   try {
     while (!context.signal.aborted) {
       await context.clock.sleep(1000, context.signal);
       const run = await store.read();
-      if (
-        !run ||
-        run.worker !== process.pid ||
-        terminal(run) ||
-        run.phase === "ending" ||
-        (await processBirth(run.pid)) !== run.birth
-      )
-        return;
+      if (!run || run.worker !== process.pid || terminal(run) || run.phase === "ending") return;
       if (run.adapter) {
         const project = await harnessProject(context, harnesses[run.adapter]);
         if (!project || (await project.disabled())) return;
+      }
+      const host = await inspectProcessBirth(run.pid);
+      if (host.state === "unknown") continue;
+      if (host.state === "exited" || host.birth !== run.birth) {
+        if (run.adapter === "antigravity" && run.status === "idle") {
+          await finalizeOnExit(context, store, key).catch(() => {});
+        }
+        return;
       }
       if (!checked && run.phase === "live" && run.principal) {
         checked = true;
@@ -220,12 +344,51 @@ async function watch(context: CommandContext, key: string) {
           ).catch(() => {});
         }
       }
+      if (run.adapter === "antigravity" && run.status === "idle") {
+        if (run.idleSince && Date.now() - run.idleSince >= abandonedMs) {
+          let expired = false;
+          await store.locked(async () => {
+            const latest = await store.read();
+            if (
+              !latest ||
+              latest.worker !== process.pid ||
+              terminal(latest) ||
+              latest.phase === "ending"
+            ) {
+              expired = true;
+              return;
+            }
+            if (
+              latest.adapter === "antigravity" &&
+              latest.status === "idle" &&
+              latest.idleSince &&
+              Date.now() - latest.idleSince >= abandonedMs
+            ) {
+              latest.worker = null;
+              await store.save(latest);
+              expired = true;
+            }
+          });
+          if (expired) return;
+          continue;
+        }
+        const pendingIdleSync =
+          run.phase !== "live" ||
+          (run.degraded !== null &&
+            (run.degraded !== "scopes-incomplete" || retriedIdleSequence !== run.sequence));
+        if (!pendingIdleSync) continue;
+      }
       if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
       try {
         await store.locked(async () => {
           const latest = await store.read();
           if (!latest || latest.phase === "ending" || latest.nextAt !== run.nextAt) return;
+          const wasIdleScopeRetry =
+            latest.adapter === "antigravity" &&
+            latest.status === "idle" &&
+            latest.degraded === "scopes-incomplete";
           const data = await record(bounded(context), store, key);
+          if (wasIdleScopeRetry) retriedIdleSequence = latest.sequence;
           if (data.degraded === "access-denied") throw new RecordingFailure(data.degraded);
         });
       } catch (error) {
