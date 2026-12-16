@@ -348,7 +348,7 @@ export const padCreate: CommandDefinition = {
     const key = context.args[0] as string;
     if (!customScratchpadKeySchema.safeParse(key).success) {
       throw usageError(
-        "<key> must be lowercase letters and digits in words joined by hyphens, starting with a letter, at most 48 characters.",
+        "<key> must be lowercase letters and digits in words joined by hyphens, starting with a letter, at most 48 characters, and not shaped like a UUID.",
         `The built-in keys ${BUILT_IN_SCRATCHPAD_KEYS.join(", ")} are taken.`,
       );
     }

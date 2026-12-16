@@ -197,6 +197,7 @@ describe("scratchpad inputs", () => {
       "re--lease",
       "4q",
       "a".repeat(MAX_SCRATCHPAD_KEY_LENGTH + 1),
+      "deadbeef-0000-0000-0000-000000000000",
       ...BUILT_IN_SCRATCHPAD_KEYS,
     ]) {
       expect(accepts(createScratchpadInputSchema, { ...create, key })).toBe(false);
@@ -207,6 +208,7 @@ describe("scratchpad inputs", () => {
     expect(scratchpadRefSchema.parse(UUID.toUpperCase())).toBe(UUID);
     expect(accepts(scratchpadRefSchema, "project-plan")).toBe(true);
     expect(accepts(scratchpadRefSchema, "Project Plan")).toBe(false);
+    expect(accepts(scratchpadRefSchema, "deadbeef-0000-0000-0000-000000000000")).toBe(false);
   });
 
   it("require an expected revision to replace or archive, and something to change", () => {

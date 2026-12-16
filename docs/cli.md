@@ -761,7 +761,7 @@ Every Project has three built-ins, with no setup:
 
 Built-ins cannot be pinned or archived, and are always in the briefing. Changing what a built-in does not allow is `BAD_REQUEST` (exit 1).
 
-A custom scratchpad has a key, a title, an optional purpose, a markdown body, links and notes. The key (lowercase letters and digits in words joined by hyphens, starting with a letter, at most 48 characters) never changes and is never reused in the Project, even after the scratchpad is archived: reusing one is `CONFLICT`. Rename with `pad edit --title`. `<pad>` is the key or the scratchpad's id; ids stay the same across renames.
+A custom scratchpad has a key, a title, an optional purpose, a markdown body, links and notes. The key (lowercase letters and digits in words joined by hyphens, starting with a letter, at most 48 characters, and not shaped like a UUID, so it can never be read as an id) never changes and is never reused in the Project, even after the scratchpad is archived: reusing one is `CONFLICT`. Rename with `pad edit --title`. `<pad>` is the key or the scratchpad's id; ids stay the same across renames.
 
 ### Revisions and conflicts
 

@@ -87,6 +87,7 @@ export const MAX_PINNED_SCRATCHPADS = 10;
 export const MAX_SCRATCHPAD_REVISION = 2_147_483_647;
 
 export const SCRATCHPAD_KEY_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const scratchpadKeySchema = z
   .string()
@@ -95,7 +96,8 @@ export const scratchpadKeySchema = z
   .regex(
     SCRATCHPAD_KEY_PATTERN,
     "Must be lowercase letters and digits in words joined by hyphens, starting with a letter.",
-  );
+  )
+  .refine((key) => !UUID_SHAPE.test(key), "Must not have the shape of a UUID.");
 
 export const customScratchpadKeySchema = scratchpadKeySchema.refine(
   (key) => !isBuiltInScratchpadKey(key),
