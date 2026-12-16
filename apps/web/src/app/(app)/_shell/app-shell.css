@@ -208,7 +208,7 @@
     justify-content: center;
   }
   .app-shell .app-topbar-right .hm-btn {
-    height: 44px;
+    min-height: 44px;
   }
 }
 

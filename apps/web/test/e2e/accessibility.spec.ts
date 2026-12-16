@@ -103,6 +103,39 @@ test("device login and signed-in pages meet automated WCAG checks", async ({ bro
     ]) {
       await audit(page, path);
     }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+    await page.goto("/");
+    const projects = page.getByRole("navigation", { name: "Projects" });
+    await expect(projects.getByText("All Projects")).toHaveCSS("text-decoration-line", "underline");
+    await expect(projects.getByText("Accessibility test project")).toHaveCSS(
+      "text-decoration-line",
+      "none",
+    );
+    await expect(page.getByRole("tab", { selected: true }).first()).toHaveCSS(
+      "text-decoration-line",
+      "underline",
+    );
+    const theme = page.getByRole("switch", { name: "Dark theme" });
+    await expect(theme.locator(".hm-switch-thumb")).toHaveCSS("border-top-style", "solid");
+    await theme.press("Space");
+    await expect(theme).toBeFocused();
+    await expect(theme).toHaveCSS("outline-style", "solid");
+
+    await page.addStyleTag({
+      content:
+        ".home-table :is(th, td, span, a, div), .hm-btn { font-size: 30px !important; line-height: 44px !important; }",
+    });
+    const overflowing = await page
+      .locator(".home-table :is(th, td), .hm-btn")
+      .evaluateAll((elements) =>
+        elements
+          .filter(
+            (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+          )
+          .map((el) => el.textContent),
+      );
+    expect(overflowing).toEqual([]);
     await context.close();
   } finally {
     await pool.end();

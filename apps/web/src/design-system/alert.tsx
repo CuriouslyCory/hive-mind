@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./icon";
 
@@ -11,7 +11,7 @@ const toneIcons: Record<AlertTone, IconName> = {
   danger: "alert",
 };
 
-export type AlertProps = Omit<HTMLAttributes<HTMLDivElement>, "title" | "role"> & {
+export type AlertProps = Omit<ComponentPropsWithRef<"div">, "title" | "role"> & {
   tone?: AlertTone;
   live?: boolean;
   title?: ReactNode;

@@ -24,9 +24,24 @@ The [CLI output layer](../apps/cli/src/output.ts) writes line-oriented text and 
 
 Browser tests exercise the skip links, theme switch, tabs, filters, keyboard scrolling, focus after actions, and pause and resume. The [live update tests](../apps/web/test/e2e/dashboard-live.spec.ts) include membership removal while paused. See the [README](../README.md) for the database and browser setup.
 
+### Firefox and Orca
+
+The follow-up used Firefox 162 and Orca 50.3 in an isolated Linux desktop with a test account. The screen reader checks used keyboard input and Orca's speech output log. They did not include human listening or braille testing.
+
+| Check | Finding and retest |
+| --- | --- |
+| Screen reader navigation | Orca identified headings, landmarks, the GitHub sign-in button, the theme switch state, the search field, and the Plan task table and its Position header. |
+| Filter results (4.1.3) | Orca missed counts while the page was updating. A polite live region now waits briefly for the results to settle. Orca read the matching counts, the zero-result message and the restored totals after clearing the filter. |
+| Device decisions (2.4.3, 4.1.3) | Focusing the container only announced that the form had been left. Focusing the status itself announced the full approval and denial messages. Orca also read the invalid-code error on entering the field. |
+| Page zoom (1.4.10) | At 200% and 400% native zoom, the viewport measured 635 and 318 CSS pixels respectively. No page required horizontal scrolling across 13 states, including sign-in, both device entry states, dashboard views, Project and document pages, and the welcome page. |
+| Text-only zoom (1.4.4) | At 200%, dashboard columns overlapped and text exceeded fixed control heights. Tables now size columns to content, long text can wrap, and controls can grow. The repeated checks found no overlapping table text or clipped controls. |
+| Forced colors (1.4.1, 1.4.11) | The Project selection lost its background cue. The current Project now has an underline. Firefox showed the selected Project and tabs, keyboard focus and the switch thumb in a high-contrast palette. Chromium tests check these indicators and exercise enlarged table and button text. |
+
+### Remaining checks
+
 These checks cannot establish conformance. Before making a conformance claim, test the following with assistive technology and representative users.
 
 - With NVDA and Firefox and with VoiceOver and Safari, navigate by heading and landmark. Check announcements after filtering, approving or denying a device, reconnecting and losing access.
-- At 200% text size and 400% browser zoom, follow the full keyboard route from sign-in to a task or ADR. Check focus visibility, reading order and local table scrolling with long user-authored content.
-- In forced colors and with touch or voice input, verify theme and current-selection indicators, link names and target spacing.
-- Complete the real GitHub and CLI sign-in handoff, including pasting a code, expiry and retry. Code expiry is unchanged and needs a separate timing review against 2.2.1.
+- Follow the full keyboard route to a task or ADR with long user-authored content at increased text size and browser zoom. Check focus visibility, reading order and local table scrolling.
+- With touch or voice input, verify link names and target spacing.
+- Test the application's return from GitHub and the CLI sign-in handoff, including pasting a code, expiry and retry. GitHub manages its own authorization screens. Code expiry is unchanged and needs a separate timing review against 2.2.1.

@@ -173,7 +173,9 @@ describe("the home view", () => {
   });
 
   it("keeps the filter status empty until the filter changes", () => {
-    expect(html).toMatch(/<p role="status" class="home-sr-only"[^>]*><\/p>/);
+    expect(html).toMatch(
+      /<p aria-live="polite" aria-atomic="true" class="home-sr-only"[^>]*><\/p>/,
+    );
   });
 
   it("ties the History links to the sections the range changes", () => {
