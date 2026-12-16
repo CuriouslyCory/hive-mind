@@ -212,13 +212,22 @@ async function callback(context: CommandContext) {
   return recordSignal(context, input);
 }
 
-export async function recordSignal(context: CommandContext, input: AdapterSignal) {
+async function runKey(context: CommandContext, input: AdapterSignal) {
   const binding = await findProjectConfig({ cwd: context.cwd });
   if (!binding) throw new RecordingFailure("missing-binding");
   const worktree = await bindingDirFor({ cwd: binding.dir });
-  const key = digest(worktree, input.harness, input.runId, input.childId);
+  return digest(worktree, input.harness, input.runId, input.childId);
+}
+
+export async function recordSignal(context: CommandContext, input: AdapterSignal) {
+  const key = await runKey(context, input);
   const store = await runStore(context.env, key);
   return store.locked(() => record(context, store, key, input));
+}
+
+export async function plannedSessionId(context: CommandContext, input: AdapterSignal) {
+  const run = await (await runStore(context.env, await runKey(context, input))).read();
+  return run && (run.phase === "starting" || run.phase === "live") ? run.sessionId : null;
 }
 
 export const hook: CommandDefinition = {

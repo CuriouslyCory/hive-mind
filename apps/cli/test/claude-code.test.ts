@@ -208,7 +208,12 @@ it("posts nothing for unbound checkouts, opt-out, unknown events or missing fiel
 
 it("surfaces lost access and recovers with the same Session", async () => {
   await manage("install");
-  await fire("SessionStart.startup");
+  const failed = await send(fixtures.events["SessionStart.startup"].input, cwd, "revoked-token");
+  expect(failed.systemMessage).toContain("access-denied");
+  const planned = readFileSync(envFile, "utf8").match(/^export HIVEMIND_SESSION=(\S+)\n$/)?.[1];
+  expect(planned).toBeTruthy();
+  await fire("UserPromptSubmit");
+  expect(sessions().map((session) => session.id)).toEqual([planned]);
   const lost = await send(fixtures.events.UserPromptSubmit.input, cwd, "revoked-token");
   expect(lost.systemMessage).toContain("access-denied");
   expect(lost.hookSpecificOutput).toBeUndefined();
