@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, timestamptz, updatedAt } from "../columns.ts";
 import { organization, user } from "./auth.ts";
 
@@ -48,3 +48,23 @@ export const project = pgTable(
 );
 
 export type Project = typeof project.$inferSelect;
+
+export interface GithubCollaborator {
+  id: string;
+  login: string;
+}
+
+export const projectAccess = pgTable("project_access_policy", {
+  projectId: uuid()
+    .primaryKey()
+    .references(() => project.id, { onDelete: "cascade" }),
+  revision: uuid().defaultRandom().notNull(),
+  ownerId: uuid()
+    .notNull()
+    .references(() => user.id, { onDelete: "restrict" }),
+  repositoryId: text(),
+  selected: jsonb().$type<GithubCollaborator[]>(),
+  grantedIds: text().array().notNull(),
+  checkedAt: timestamptz().notNull(),
+  expiresAt: timestamptz().notNull(),
+});

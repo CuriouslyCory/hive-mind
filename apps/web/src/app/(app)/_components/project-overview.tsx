@@ -9,6 +9,7 @@ import { AttributionText, Optional, ProgressText, SessionStatusText, Timestamp }
 import { SessionFocus, SessionTable } from "./lists";
 import { Pager } from "./pager";
 import { adrListPath, adrPath, type CursorParams, planPath, sessionPath } from "./paths";
+import { ProjectAccessForm } from "./project-access-form";
 import { ProjectHeading } from "./project-heading";
 import { TableScroll } from "./table-scroll";
 
@@ -31,6 +32,9 @@ export function ProjectOverviewView({
         scope={{ kind: "project" }}
       />
       <ProjectHeading project={project} asOf={asOf} />
+      {overview.access && (
+        <ProjectAccessForm projectId={project.id} settings={overview.access} asOf={asOf} />
+      )}
 
       <section className="project-card" aria-labelledby="active-plans">
         <h2 id="active-plans">Active Plans</h2>

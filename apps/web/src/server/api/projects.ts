@@ -1,6 +1,6 @@
 import type { Project } from "@hivemind/contract";
-import { createOrReuseProject } from "@hivemind/db";
-import { member, project } from "@hivemind/db/schema";
+import { createOrReuseProject, readableBy } from "@hivemind/db";
+import { project } from "@hivemind/db/schema";
 import { and, asc, eq, type SQL } from "drizzle-orm";
 import { apiError, requireMembership, requireReadableProject, requireUser } from "./authorize";
 import { api } from "./implementer";
@@ -24,7 +24,7 @@ export const listProjects = api.projects.list.handler(
     if (input.organizationId) await requireMembership(db, user, input.organizationId);
 
     const limit = pageLimit(input.limit);
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [readableBy(db, user.user.id)];
     if (input.organizationId) conditions.push(eq(project.organizationId, input.organizationId));
     if (input.cursor) {
       conditions.push(after(project.createdAt, project.id, decodeCursor(input.cursor)));
@@ -32,10 +32,6 @@ export const listProjects = api.projects.list.handler(
     const rows = await db
       .select({ project, id: project.id, position: positionOf(project.createdAt) })
       .from(project)
-      .innerJoin(
-        member,
-        and(eq(member.organizationId, project.organizationId), eq(member.userId, user.user.id)),
-      )
       .where(and(...conditions))
       .orderBy(asc(project.createdAt), asc(project.id))
       .limit(limit + 1);
@@ -54,6 +50,7 @@ export const createProject = api.projects.create.handler(
       name: input.name,
       repoUrl: input.repoUrl ?? null,
     });
+    if (result.status !== "created") await requireReadableProject(db, user, result.project.id);
     if (result.status === "conflict") {
       throw apiError(
         "CONFLICT",

@@ -16,6 +16,7 @@ import {
   describeFailure,
   type Principal,
   ProjectAccessLostError,
+  recheckProjectAccess,
   resolveScratchpad,
   updateScratchpad,
   withCoordinationRead,
@@ -98,8 +99,10 @@ async function currentContent(
   db: Db,
   projectId: string,
   padRef: string,
+  userId: string,
 ): Promise<ScratchpadContent | null> {
-  return withCoordinationRead(db, async ({ tx }) => {
+  return withCoordinationRead(db, async ({ tx, now }) => {
+    await recheckProjectAccess(tx, projectId, userPrincipal(userId), now);
     const resolved = await resolveScratchpad(tx, projectId, padRef);
     if (!resolved) return null;
     const { record } = resolved;
@@ -134,7 +137,7 @@ export async function saveScratchpad(
       case "ok":
         return { ok: true, revision: outcome.scratchpad.revision, changed: outcome.changed };
       case "stale_revision": {
-        const current = await currentContent(db, projectId, padRef);
+        const current = await currentContent(db, projectId, padRef, userId);
         if (!current) return DENIED;
         return {
           ok: false,

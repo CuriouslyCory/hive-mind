@@ -10,6 +10,7 @@ import {
   type Plan as PlanRow,
   planKey,
   progressOf,
+  readableBy,
   type ScopeOverlapItem,
   SESSION_ABANDONED_AFTER_MS,
   SESSION_STALE_AFTER_MS,
@@ -22,7 +23,6 @@ import {
   agentSession,
   apikey,
   event,
-  member,
   organization,
   plan,
   project,
@@ -408,14 +408,7 @@ async function readableProjects(tx: Transaction, userId: string): Promise<ScopeP
     })
     .from(project)
     .innerJoin(organization, eq(organization.id, project.organizationId))
-    .where(
-      exists(
-        tx
-          .select({ one: sql`1` })
-          .from(member)
-          .where(and(eq(member.organizationId, project.organizationId), eq(member.userId, userId))),
-      ),
-    )
+    .where(readableBy(tx, userId))
     .orderBy(asc(project.name), asc(project.id));
 }
 

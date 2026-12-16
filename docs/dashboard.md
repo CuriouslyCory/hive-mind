@@ -1,6 +1,6 @@
 # The dashboard
 
-The dashboard is the web view of coordination state. A signed-in User starts on the home page, which summarizes every Project of every Organization they are a Member of, opens a Project, follows a Plan or a Session, and sees changes arrive without reloading. Plans, Tasks, claims and Sessions change only through the CLI and `/api/v1` (ADR-0014), and ADRs change only in the repository (ADR-0017). The only edits the dashboard makes are to the Project plan, custom scratchpads and the backlog, listed under [Project board](#project-board) (ADR-0036).
+The dashboard is the web view of coordination state. A signed-in User starts on the home page, which summarizes every Project they can access, opens a Project, follows a Plan or a Session, and sees changes arrive without reloading. Plans, Tasks, claims and Sessions change only through the CLI and `/api/v1` (ADR-0014), and ADRs change only in the repository (ADR-0017). The dashboard supports [Project board edits](#project-board) (ADR-0036) and [Project access settings](#project-access).
 
 The design is in [#11](https://github.com/CuriouslyCory/hive-mind/issues/11) and ADR-0010; the home page's is in [ADR-0018](adr/0018-home-dashboard.md). This page describes what the code does.
 
@@ -30,7 +30,7 @@ A Session or Event started with a Project key is attributed to the key, never to
 
 **State.** `parseHomeParams` (`home-params.ts`) reads the search parameters listed under Pages; an unknown or malformed value falls back to the default (all Projects, no filter, the home view, the `active` Sessions tab, the `all` Plans tab, `7d`), and `homeHref` leaves defaults out of the URL. Every control is a link to another state, and the filter replaces the URL 300 ms after typing stops (at once on Enter), so a filtered view can be shared and a refresh re-reads exactly what is on screen. The filter never overrides a navigation the User made meanwhile (`createFilterController`, `_home/filter-controller.ts`): another navigation that renders, Back or Forward drops a pending edit, and the field then shows the URL's filter; moving focus elsewhere on the page applies the pending edit first, so a link clicked next is requested after it and wins. Enter that confirms an IME composition does not apply. A `project` the User cannot read is treated as none.
 
-**The read.** One `runDashboardSnapshot` transaction, like a Project page. It reads the Projects of the Organizations the User is a current Member of, and limits every other query to them, or to the selected one. Lists are set-based across those Projects; only M2's overlap summary runs per Project, for Projects with at least two live Sessions. `q` is a case-insensitive substring, matched in SQL with its wildcards escaped, against the fields each section shows: intents, agents, owners, machines, branches, Plan keys and titles, Project names, Task titles and block reasons, decision text, paths. Needs attention also matches each kind's label as the page shows it (`ATTENTION_LABELS`), so `lapsed` lists every lapsed claim. Events are described before they can be matched, so the Activity list filters the newest 200 Events in scope (`HOME_EVENT_WINDOW`) in memory.
+**The read.** One `runDashboardSnapshot` transaction, like a Project page. It reads the Projects the User can access, and limits every other query to them, or to the selected one. Lists are set-based across those Projects; only M2's overlap summary runs per Project, for Projects with at least two live Sessions. `q` is a case-insensitive substring, matched in SQL with its wildcards escaped, against the fields each section shows: intents, agents, owners, machines, branches, Plan keys and titles, Project names, Task titles and block reasons, decision text, paths. Needs attention also matches each kind's label as the page shows it (`ATTENTION_LABELS`), so `lapsed` lists every lapsed claim. Events are described before they can be matched, so the Activity list filters the newest 200 Events in scope (`HOME_EVENT_WINDOW`) in memory.
 
 **Bounds** (`home-types.ts` and `home.ts`):
 
@@ -100,12 +100,26 @@ Creating, pinning and archiving scratchpads and every other backlog operation st
 
 **Untrusted text.** Overview and scratchpad bodies, notes, entry rationales, step briefs and finish criteria and Session end summaries render through `SafeMarkdown`. Titles, purposes, keys, intents, agent names, blocked reasons, gate reasons and decisions render as plain text. Revision history shows earlier bodies as plain preformatted text, never as markdown. Links render only as `http`/`https` with `rel="noopener noreferrer nofollow"`.
 
+## Project access
+
+Open a Project from the dashboard and expand **Project access** on its overview. Only an owner of the Project’s Hive Mind Organization can see or change this setting.
+
+- **Hive Mind organization members** is the default. Existing Projects keep their current access.
+- **All GitHub collaborators** includes everyone GitHub reports as a collaborator, including people with read access through a team.
+- **Selected GitHub collaborators** lets you load the list and check individual usernames. Leave everyone unchecked for owners only.
+
+For GitHub sharing, the Project needs a github.com repository URL and you need admin access to that repository. Choose **Authorize GitHub** to grant the OAuth app `repo` and `read:org`. These permissions include write access to repositories. Hive Mind only reads repository details and collaborators for this feature. After returning, select the sharing option again, load collaborators if needed, and choose **Save access**.
+
+Anyone included can read and edit this Project’s coordination data through the dashboard and CLI after signing in with GitHub. Sharing grants no access to other Projects or key management. Hive Mind Organization owners keep access. Project keys keep working until revoked or expired. Revoke any keys you previously shared with people who should lose access.
+
+Changes you save apply on the next request or live poll. The coordination cron checks GitHub regularly. GitHub changes can take up to ten minutes to apply. If verification expires, authorize GitHub again and save. A failed verification never extends access. Repositories with more than 1,000 collaborators cannot enable GitHub sharing. See [ADR-0037](adr/0037-project-access.md).
+
 ## Authorization
 
 Every page checks access itself, at request time, inside a Suspense boundary (ADR-0003):
 
 - **Fresh login session.** `requireFreshLoginSession()` (`apps/web/src/server/login-session.ts`) looks the login session up in the database with better-auth's cookie cache disabled, so a revoked or expired login session is refused on the next navigation or refresh. Without one, the page redirects to `/sign-in` with a return path.
-- **Membership on every read.** The page's loader (`apps/web/src/server/dashboard/queries.ts`) first checks that the User is a current Member of the Project's Organization, inside the same transaction as the rest of the page's reads. `activeOrganizationId` is never consulted (ADR-0007).
+- **Project access on every read.** The page's loader (`apps/web/src/server/dashboard/queries.ts`) checks the Project policy and the User’s identity inside the same transaction as the rest of the page's reads. `activeOrganizationId` is never consulted (ADR-0007).
 - **A foreign child is an absent child.** A Plan, Session or ADR is always looked up together with its Project. A child of another Project, an absent child, a malformed Plan key, Session id or ADR number, an absent Project and a Project the User cannot read all render the same not-found page.
 - No authenticated data is put in a shared cache.
 
@@ -158,7 +172,7 @@ The cookie route serves only GET; any other method gets a 404. It mounts no othe
 
 **Where the stream starts.** The first of these that is present: the `Last-Event-ID` header, the `cursor` query parameter, else the current safe horizon (a tail: only Events that become safe after the stream opens). `feedOriginCursor(projectId)` from `@hivemind/contract` is the cursor that replays the Project's whole retained history.
 
-**Before the stream opens,** the server authenticates, authorizes (`event:read`; a User needs membership in the Project's Organization, a Project key must be bound to the Project) and validates the cursor. A failure is an ordinary JSON error with a status, never an open 200 stream:
+**Before the stream opens,** the server authenticates, authorizes (`event:read`; a User needs Project access, a Project key must be bound to the Project) and validates the cursor. A failure is an ordinary JSON error with a status, never an open 200 stream:
 
 | Status | When |
 |---|---|

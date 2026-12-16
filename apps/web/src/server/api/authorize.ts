@@ -1,5 +1,5 @@
 import { API_ERRORS, type ApiErrorCode } from "@hivemind/contract";
-import type { Db, DbOrTransaction } from "@hivemind/db";
+import { type Db, type DbOrTransaction, readableBy } from "@hivemind/db";
 import { member, project } from "@hivemind/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
@@ -56,11 +56,7 @@ export async function requireReadableProject(
   const [row] = await db
     .select({ project })
     .from(project)
-    .innerJoin(
-      member,
-      and(eq(member.organizationId, project.organizationId), eq(member.userId, principal.user.id)),
-    )
-    .where(eq(project.id, projectId))
+    .where(and(eq(project.id, projectId), readableBy(db, principal.user.id)))
     .limit(1);
   if (!row) throw projectNotFound();
   return row.project;
@@ -79,7 +75,7 @@ export async function requireKeyManager(
       member,
       and(eq(member.organizationId, project.organizationId), eq(member.userId, user.user.id)),
     )
-    .where(eq(project.id, projectId))
+    .where(and(eq(project.id, projectId), readableBy(db, user.user.id)))
     .limit(1);
   if (!row) throw projectNotFound();
   if (row.role !== KEY_MANAGER_ROLE) {

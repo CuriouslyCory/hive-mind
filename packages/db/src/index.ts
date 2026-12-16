@@ -198,6 +198,7 @@ export {
   createOrReuseProject,
   type DbOrTransaction,
   type ProjectInput,
+  readableBy,
 } from "./project.ts";
 export { type Recommendations, readRecommendations, recommendWork } from "./recommend.ts";
 export {

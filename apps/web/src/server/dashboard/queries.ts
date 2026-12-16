@@ -25,6 +25,7 @@ import {
   readAdr,
   readAdrItems,
   readAdrSyncState,
+  readableBy,
   readPlan,
   readPlans,
   readPlanTasks,
@@ -45,7 +46,6 @@ import {
 import {
   agentSession,
   apikey,
-  member,
   organization,
   project,
   projectApiKey,
@@ -66,6 +66,7 @@ import {
 import { after, decodeCursor, encodeCursor, positionOf } from "../api/pagination";
 import { projectEvent } from "../event-projection";
 import { describeEvent } from "./event-text";
+import { type AccessSettings, ownerSettings } from "./project-access";
 import { type DashboardSnapshot, projectFeedCursor, runDashboardSnapshot } from "./snapshot";
 
 export const DASHBOARD_PAGE_SIZE = 20;
@@ -203,6 +204,7 @@ export interface ProjectPageBase {
 }
 
 export interface ProjectOverview extends ProjectPageBase {
+  access: AccessSettings | null;
   activePlans: DashboardPage<PlanSummary>;
   liveSessions: DashboardSection<LiveSessionSummary>;
   recentSessions: DashboardPage<SessionSummary>;
@@ -688,12 +690,13 @@ export async function loadProjectList(
         position: positionOf(project.createdAt),
       })
       .from(project)
-      .innerJoin(
-        member,
-        and(eq(member.organizationId, project.organizationId), eq(member.userId, userId)),
-      )
       .innerJoin(organization, eq(organization.id, project.organizationId))
-      .where(position ? after(project.createdAt, project.id, position) : undefined)
+      .where(
+        and(
+          readableBy(tx, userId),
+          position ? after(project.createdAt, project.id, position) : undefined,
+        ),
+      )
       .orderBy(asc(project.createdAt), asc(project.id))
       .limit(DASHBOARD_PAGE_SIZE + 1);
     const items = rows.slice(0, DASHBOARD_PAGE_SIZE);
@@ -772,6 +775,7 @@ export async function loadProjectOverview(
 
     return {
       ...pageBase(header, context),
+      access: await ownerSettings(context.tx, userId, projectId),
       activePlans: {
         items: plans.items.map(toPlanSummary),
         nextCursor:
