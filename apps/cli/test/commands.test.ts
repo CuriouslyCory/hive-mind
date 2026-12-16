@@ -53,8 +53,11 @@ async function loginAs(token = USER_TOKEN): Promise<void> {
 }
 
 let repoCounter = 0;
-function gitRepo(remote?: string): { root: string; nested: string } {
-  const root = join(scratch, `repo-${repoCounter++}`);
+function gitRepo(
+  remote?: string,
+  directory = `repo-${repoCounter++}`,
+): { root: string; nested: string } {
+  const root = join(scratch, directory);
   const nested = join(root, "packages", "app");
   mkdirSync(nested, { recursive: true });
   execFileSync("git", ["init", "-q", root]);
@@ -400,6 +403,51 @@ describe("init", () => {
     expect(data(again.stdout)).toMatchObject({ created: false, config: { status: "unchanged" } });
   });
 
+  it("creates from the worktree root even with one unrelated Project", async () => {
+    await loginAs();
+    const unrelated = api.addProject(ORG_A.id, "unrelated");
+    const remote = "https://github.com/acme/studio.git";
+    const { root, nested } = gitRepo(remote, "Example_Studio");
+    const result = await run(["init", "--json"], { cwd: nested });
+    expect(data(result.stdout)).toMatchObject({
+      created: true,
+      project: { name: "Example_Studio", slug: "example-studio", repoUrl: remote },
+    });
+    const created = [...api.projects.values()].find((project) => project.id !== unrelated.id);
+    expect(bound(root)).toEqual({ version: 1, projectId: created?.id });
+  });
+
+  it("keeps a manually linked Project on plain init and creates from the directory with --replace", async () => {
+    await loginAs();
+    const linked = api.addProject(ORG_A.id, "shared");
+    const root = join(scratch, "Web app");
+    mkdirSync(root);
+    await run(["init", "--project", linked.id], { cwd: root });
+    const again = await run(["init", "--json"], { cwd: root });
+    expect(data(again.stdout)).toMatchObject({
+      project: { id: linked.id },
+      created: false,
+      config: { status: "unchanged" },
+    });
+    expect(api.projects.size).toBe(1);
+    const replaced = await run(["init", "--replace", "--json"], { cwd: root });
+    expect(data(replaced.stdout)).toMatchObject({
+      project: { name: "Web app", slug: "web-app" },
+      created: true,
+      config: { status: "replaced" },
+    });
+  });
+
+  it("asks for explicit values when the directory cannot supply a slug", async () => {
+    await loginAs();
+    const { root } = gitRepo(undefined, "🐝");
+    const result = await run(["init"], { cwd: root });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("--name");
+    expect(result.stderr).toContain("--slug");
+    expect(api.projects.size).toBe(0);
+  });
+
   it("never sends or prints a remote URL that carries credentials", async () => {
     await loginAs();
     const { nested } = gitRepo("https://user:ghp_secret123@github.com/acme/widgets.git");
@@ -516,16 +564,13 @@ describe("init", () => {
       expect(data(result.stdout)).toMatchObject({ project: { organizationId: ORG_B.id } });
     });
 
-    it("without flags links the only Project, and asks for flags when there are several", async () => {
+    it("allows --org with the default name and slug", async () => {
       const { root } = gitRepo();
-      const only = api.addProject(ORG_A.id, "only");
-      const one = await run(["init", "--json"], { cwd: root });
-      expect(data(one.stdout)).toMatchObject({ project: { id: only.id } });
-      api.addProject(ORG_B.id, "second");
-      rmSync(join(root, ".hivemind.json"));
-      const many = await run(["init", "--json"], { cwd: root });
-      expect(many.code).toBe(1);
-      expect(onlyJsonLine(many.stdout)).toMatchObject({ error: { code: "USAGE_ERROR" } });
+      const result = await run(["init", "--org", ORG_B.id, "--json"], { cwd: root });
+      expect(data(result.stdout)).toMatchObject({
+        created: true,
+        project: { organizationId: ORG_B.id },
+      });
     });
   });
 

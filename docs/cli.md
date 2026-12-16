@@ -171,15 +171,16 @@ It never holds a server address or a credential. The file is limited to 16 KiB.
 ### `hivemind init`
 
 ```bash
-hivemind init --name 'Web app' --slug web-app         # create or reuse a Project
+hivemind init                                          # create from the repository directory
+hivemind init --name 'Web app' --slug web-app          # choose the name and slug
 hivemind init --project <id>                           # link an existing Project
-hivemind init                                          # choose interactively
 ```
 
 - **Where it writes.** At the top of the current git worktree (the nearest directory with a `.git` entry), or in the current directory outside git.
-- **Creating.** `--name` and `--slug` create a Project in an organization. Any Member of the organization can create one. If the organization already has a Project with that slug and the same name and repository URL, it is reused; if the data differs, `init` fails with `CONFLICT` (exit 2). Names are up to 120 characters; slugs are lowercase letters, digits and hyphens, up to 63 characters.
+- **Default behavior.** With a user login, `init` keeps an existing binding. In an unbound repository it creates a Project named after the directory where it writes the file. For example, `Example_Studio` becomes a Project named `Example_Studio` with slug `example-studio`. Pass `--replace` to start from the directory name again.
+- **Creating.** Any Member can create a Project in their organization. Supply both `--name` and `--slug` to override the defaults or if the directory cannot supply valid values. Names are up to 120 characters. Slugs are lowercase letters, digits and hyphens, up to 63 characters. If the organization already has a Project with that slug, the same name and the same repository URL, the server reuses it. Different data produces `CONFLICT` (exit 2).
 - **Organization choice.** `--org <id>` picks the organization. Without it, `init` uses your only organization if you have one, offers a choice in a terminal if you have several, and fails with `USAGE_ERROR` without a terminal.
-- **Project choice.** With no flags, `init` links your only accessible Project, offers a choice in a terminal if there are several, and fails with `USAGE_ERROR` without a terminal or when you have no Projects yet.
+- **Sharing a Project.** Open the Project overview in the dashboard, select **Copy init command** and run the copied `hivemind init --project <id>` in the other repository. This leaves the Project’s original repository URL intact.
 - **Repository URL.** `--repo-url` defaults to the `origin` git remote. A remote URL that contains credentials is dropped, never stored or printed.
 - **Existing file.** A file that already binds the same Project is left alone. A file that binds a different Project is a `CONFLICT` (exit 2), checked before anything is created on the server, unless you pass `--replace`.
 - **Partial failure.** If the Project was created but the file could not be written, the error gives the Project id; rerun with `hivemind init --project <id>`. The Project is not deleted.

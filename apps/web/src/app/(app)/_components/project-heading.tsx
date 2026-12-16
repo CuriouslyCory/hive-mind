@@ -1,5 +1,6 @@
 import type { ProjectHeader } from "../../../server/dashboard/queries";
 import { Breadcrumb, type Crumb } from "../_shell/breadcrumb";
+import { CopyInitCommand } from "./copy-init-command";
 import { formatUtc } from "./format";
 import { projectPath } from "./paths";
 
@@ -27,6 +28,7 @@ export function ProjectHeading({
           : `${project.organizationName} · ${project.slug}${project.repoUrl ? ` · ${project.repoUrl}` : ""}`}
         {" · As of "}
         <time dateTime={asOf.toISOString()}>{formatUtc(asOf)}</time>
+        {!trail && <CopyInitCommand projectId={project.id} />}
       </p>
     </header>
   );

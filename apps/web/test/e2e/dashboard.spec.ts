@@ -173,6 +173,28 @@ test("a Member follows / → Project → Plan → Session by keyboard and sees e
   await expect(empty).toContainText("No Sessions are attached to this Plan.");
 });
 
+test("the Project overview copies a link command and shows it when clipboard access fails", async ({
+  browser,
+}) => {
+  const { user, page, context } = await signedInPage(browser, users);
+  const api = await coordinationApi(users, user.id);
+  const project = await api.createProject(await personalOrganizationId(pool, user.id), "Shared");
+  const command = `hivemind init --project ${project.id}`;
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(`/projects/${project.id}`);
+  await expectLive(page);
+  const copy = page.getByRole("button", { name: "Copy init command" });
+  await copy.click();
+  await expect(page.getByText("Copied the init command.")).toBeAttached();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+  await copy.click();
+  await expect(page.getByText(command, { exact: true })).toBeVisible();
+});
+
 test("a User with no Projects is told how to create one, and an empty Project says what it lacks", async ({
   browser,
 }) => {
