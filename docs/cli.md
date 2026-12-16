@@ -1005,7 +1005,55 @@ Keys use lowercase words and digits joined by hyphens, start with a letter and f
 
 Read `source.state` and `source.checkedAt` separately from Task `status`, `claim`, `waiting` and `ready`. A closed issue can still have ready verification work. `recovery` identifies the previous Session and claim end for unfinished work. Check `session show` and the evidence before resuming. A blocked reason shows up to 256 code points. Only the current holder can finish, and a managed Task must be in progress with evidence first. After resolving a blocker, claim the Task if needed and explicitly run `task start` to resume it.
 
-The API reads `GET /api/v1/projects/{id}/scratchpads/issues-backlog`, accepts `POST /api/v1/projects/{id}/backlog` with `{ expectedRevision, change, sessionId? }` and serves `GET /api/v1/projects/{id}/backlog/history?revision=N`. Like `backlog history [--revision N]`, history defaults to the latest saved revision and returns one snapshot with Event attribution. Use earlier numbers to walk back. Requests fit in 16 KiB. See ADR-0033 for queue limits, permissions and approval rules.
+The API reads `GET /api/v1/projects/{id}/scratchpads/issues-backlog`, accepts `POST /api/v1/projects/{id}/backlog` with `{ expectedRevision, change, sessionId? }` and serves `GET /api/v1/projects/{id}/backlog/history?revision=N`. Like `backlog history [--revision N]`, history defaults to the latest saved revision and returns one snapshot with Event attribution. Use earlier numbers to walk back. Manual CLI changes fit in 16 KiB. The backlog endpoint accepts up to 256 KiB for a full GitHub scan. See ADR-0033 for queue limits, permissions and approval rules.
+
+### Read-only GitHub refresh
+
+Run these commands in the bound checkout with a local `gh` login that can read the repository on github.com. Check `hivemind whoami` and the Project before importing. A User enables one repository for the Project. Each machine must also opt in with `--import` before its hook can use local GitHub access. Once enabled, a Project key with backlog write permissions can import the same binding locally and run refreshes.
+
+```sh
+hivemind backlog github --preview example/app --json
+hivemind backlog github --import example/app
+hivemind briefing
+hivemind backlog show --json
+hivemind backlog github --rescan
+hivemind backlog github --disable
+```
+
+Preview reads GitHub and shows the projected issues without writing Project or machine settings. Import saves the binding, creates the default `github` phase if needed and runs a full scan. It imports open issues and checks previously linked issues even after closure. New entries normally use `gh-<number>` and the default plan and implement steps. Disable stops refresh for the Project and keeps its history. Re-enable with the same import command. These commands accept `--project` and `--json`.
+
+The base fields are the repository name and node ID, issue number and node ID, title (120 UTF-16 units), state, update time and a SHA-256 digest of the full title and body for review. The body stays local. The server derives the issue URL and check time. On preview and import, choose optional fields with `--fields dependencies,labels,pulls` (the default), a subset such as `--fields labels,pulls`, or `--fields none`. The first import fixes the selection for the Project.
+
+| Field | Data sent |
+|---|---|
+| `dependencies` | Open blocker numbers in this repository and a flag for any open external blocker |
+| `labels` | Label names |
+| `pulls` | Same-repository closing PR numbers and open, closed or merged state |
+
+The CLI invokes only GraphQL queries through `gh api graphql`. No GitHub credential, raw provider error, comment, author or PR body is sent to hive-mind. Remote titles and labels are untrusted data. A merge reports no deployment or verification. Model these separately with steps, gates and evidence. Only an explicit Task transition finishes work.
+
+#### Priority and review
+
+Phase order comes first. Within each phase, local entries and pinned issues keep their slots. A manual `move` pins a synced issue. Sort remaining issues with unblocked, reviewed work first, then explicit issue order, the first matching priority label and finally ascending issue number. The default label order is `priority:high`, then `bug`. Each entry shows the reason separately from its local rationale. New issues use the configured phase and optional template. A template change only affects future imports.
+
+To change policy as a User, copy `repository`, `repositoryId` and `fields` from `backlog show --json` under `data.github`. Use the current revision and an existing phase. Run a rescan to apply the order immediately.
+
+```sh
+hivemind backlog apply --expected-revision 3 --change '{"op":"githubConfigure","key":"github","repository":"example/app","repositoryId":"R_app","fields":["dependencies","labels","pulls"],"enabled":true,"policy":{"phase":"github","order":[42,17],"labels":["urgent","bug"]}}'
+hivemind backlog github --rescan
+```
+
+A manually linked issue without a stable ID, a local title match or a key collision requires a match review. A changed title or body on a synced issue requires scope review. Check GitHub and the linked Plan, then use `review` or `append` as needed. A User acknowledges the comparison with `backlog apply --expected-revision N --change '{"op":"githubReviewed","key":"gh-42"}'`. This acknowledgement grants no approval. An outstanding review or open blocker prevents new claims and starts. Existing claims, steps, approvals and evidence survive.
+
+#### Freshness and recovery
+
+The shared hook's heartbeat helper checks once when the run becomes live. A scan is due after 15 minutes, after failure or before the first success. The 24-hour threshold for ranking recommendations applies separately to each observation. Competing runs share a 90-second Project lease. The hook returns the last known state while the helper works. Check `hivemind briefing` or `backlog show` for the latest success, source cursor, partial/stale flags, failures and changed entries with ready steps. Hook JSON includes up to five changes, actionable keys and pending reviews under `briefing.github` when available. GitHub downtime leaves Session reporting independent.
+
+- For `rate-limited`, wait for GitHub access to return. For `inaccessible` or `provider-unavailable`, check `gh auth status`, repository access and access to previously tracked issues. Check repository identity before retrying a mismatch. A missing issue never implies closure.
+- An interrupted helper leaves the lease until expiry. A failed page or conflicting edit keeps the last committed observations and cursor. Reread the queue, address access or capacity errors, then run `hivemind backlog github --rescan`. A rescan bypasses freshness and the changed-since filter. A running scan returns `skipped`.
+- Each provider scan allows 45 seconds, 24 calls, 25 issues per page and 32 items per selected connection per issue. Truncated results fail the scan. The existing 120-step queue holds at most 60 default two-step issues. Use a smaller Project or a suitable single-step template before importing larger queues.
+
+The CLI uses the revision-checked backlog endpoint for `githubConfigure`, `githubStart`, `githubSync`, `githubFail` and `githubReviewed`. See [the GitHub refresh decision](adr/0035-github-backlog-refresh.md) for the commit boundary and [the fixture](../apps/web/test/e2e/github-flow.spec.ts) for recovery through the shared hook.
 
 ## Command reference
 

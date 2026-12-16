@@ -7,6 +7,7 @@ import {
   backlogRecommend,
   backlogShow,
 } from "./backlog.ts";
+import { backlogGithub } from "./github.ts";
 import { harnessCommands } from "./harness.ts";
 import { hook } from "./hook.ts";
 import { init } from "./init.ts";
@@ -64,6 +65,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   backlogShow,
   backlogRecommend,
   backlogPickup,
+  backlogGithub,
   backlogApply,
   backlogHistory,
   briefing,

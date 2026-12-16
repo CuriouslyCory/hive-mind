@@ -24,7 +24,50 @@ export type BacklogStep = StepSpec & {
   resolution: { userId: string; at: string; url: string; revision: number } | null;
 };
 
+export type GithubBinding = {
+  repository: string;
+  repositoryId: string;
+  fields: ("dependencies" | "labels" | "pulls")[];
+};
+export type GithubPolicy = { phase: string; order: number[]; labels: string[]; template?: string };
+export type GithubObservation = {
+  issueId: string;
+  updatedAt: string;
+  contentHash: string;
+  labels: string[];
+  blockedBy: number[];
+  externalBlocker: boolean;
+  pulls: { number: number; state: "open" | "closed" | "merged" }[];
+};
+export type GithubIssue = GithubObservation & {
+  number: number;
+  title: string;
+  state: IssueSource["state"];
+};
+export type GithubFailure =
+  | "rate-limited"
+  | "inaccessible"
+  | "incomplete"
+  | "provider-unavailable"
+  | "reconciliation-failed"
+  | "identity-mismatch"
+  | "interrupted";
+export type GithubSync = GithubBinding & {
+  enabled: boolean;
+  policy: GithubPolicy;
+  cursor: string | null;
+  lastSuccess: string | null;
+  lease: { id: string; expiresAt: string; owner: string } | null;
+  error: GithubFailure | null;
+  changes: { key: string; reason: string }[];
+};
+
 export type BacklogEntry = {
+  github?: GithubObservation & {
+    pinned: boolean;
+    review: "match" | "scope" | null;
+    priority: string;
+  };
   key: string;
   title: string;
   rationale: string;
@@ -35,6 +78,7 @@ export type BacklogEntry = {
 };
 
 export type Backlog = {
+  github?: GithubSync;
   templates: { key: string; steps: StepSpec[] }[];
   phases: { key: string; title: string; entries: BacklogEntry[] }[];
 };

@@ -204,6 +204,7 @@ type Recorded = Awaited<ReturnType<typeof recordSignal>>;
 function buildBriefingText(sessionId: string, overview: Recorded["briefing"]) {
   const details = overview
     ? stringifyForTerminal({
+        github: overview.github,
         complete: overview.complete,
         overlaps: overview.overlaps,
         liveSessions: overview.liveSessions,

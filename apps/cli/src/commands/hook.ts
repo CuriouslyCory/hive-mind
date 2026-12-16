@@ -15,6 +15,7 @@ import {
   signalSchema,
 } from "../hooks/state.ts";
 import { bindingDirFor, findProjectConfig } from "../project-resolution.ts";
+import { backgroundRefresh, githubBriefing } from "./github.ts";
 
 class RecordingFailure extends Error {}
 
@@ -231,12 +232,18 @@ async function record(
     (!signal?.singleBriefingPerTurn || !run.briefed);
   if (wantsBriefing) {
     try {
-      const overview = await briefing(api, projectId, run.sessionId);
+      const [overview, github] = await Promise.all([
+        briefing(api, projectId, run.sessionId),
+        context
+          .api({ signal: context.signal, timeoutMs: 800 })
+          .then((client) => githubBriefing(client, projectId))
+          .catch(() => undefined),
+      ]);
       if (signal?.singleBriefingPerTurn) {
         run.briefed = true;
         await store.save(run);
       }
-      return result(run, overview);
+      return result(run, { ...overview, github });
     } catch {
       run.degraded ??= "briefing-unavailable";
       await store.save(run);
@@ -245,7 +252,12 @@ async function record(
   return result(run);
 }
 
-function result(run: Run, overview?: Awaited<ReturnType<typeof briefing>>) {
+function result(
+  run: Run,
+  overview?: Awaited<ReturnType<typeof briefing>> & {
+    github?: Awaited<ReturnType<typeof githubBriefing>>;
+  },
+) {
   const sessionId = run.confirmed ? run.sessionId : null;
   const status = run.phase === "live" ? run.status : run.phase;
   return { sessionId, status, degraded: run.degraded, briefing: overview ?? null };
@@ -293,45 +305,71 @@ async function finalizeOnExit(context: CommandContext, store: RunStore, key: str
 
 async function watch(context: CommandContext, key: string) {
   const store = await runStore(context.env, key);
+  const stopped = new AbortController();
+  let checked = false;
   let retriedIdleSequence = -1;
-  while (!context.signal.aborted) {
-    await context.clock.sleep(1000, context.signal);
-    const run = await store.read();
-    if (!run || run.worker !== process.pid || terminal(run) || run.phase === "ending") return;
-    if (run.adapter) {
-      const project = await harnessProject(context, harnesses[run.adapter]);
-      if (!project || (await project.disabled())) return;
-    }
-    if ((await processBirth(run.pid)) !== run.birth) {
-      if (run.adapter === "antigravity" && run.status === "idle") {
-        await finalizeOnExit(context, store, key).catch(() => {});
+  try {
+    while (!context.signal.aborted) {
+      await context.clock.sleep(1000, context.signal);
+      const run = await store.read();
+      if (!run || run.worker !== process.pid || terminal(run) || run.phase === "ending") return;
+      if (run.adapter) {
+        const project = await harnessProject(context, harnesses[run.adapter]);
+        if (!project || (await project.disabled())) return;
       }
-      return;
+      if ((await processBirth(run.pid)) !== run.birth) {
+        if (run.adapter === "antigravity" && run.status === "idle") {
+          await finalizeOnExit(context, store, key).catch(() => {});
+        }
+        return;
+      }
+      if (!checked && run.phase === "live" && run.principal) {
+        checked = true;
+        const binding = await findProjectConfig({ cwd: context.cwd });
+        if (
+          binding &&
+          digest(context.origin().origin, binding.config.projectId, binding.dir) === run.target
+        ) {
+          const signal = AbortSignal.any([
+            context.signal,
+            stopped.signal,
+            AbortSignal.timeout(70_000),
+          ]);
+          void backgroundRefresh(
+            { ...context, signal },
+            binding.config.projectId,
+            run.principal,
+          ).catch(() => {});
+        }
+      }
+      if (run.adapter === "antigravity" && run.status === "idle") {
+        if (run.idleSince && Date.now() - run.idleSince >= abandonedMs) return;
+        const pendingIdleSync =
+          run.phase !== "live" ||
+          (run.degraded !== null &&
+            (run.degraded !== "scopes-incomplete" || retriedIdleSequence !== run.sequence));
+        if (!pendingIdleSync) continue;
+      }
+      if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
+      try {
+        await store.locked(async () => {
+          const latest = await store.read();
+          if (!latest || latest.phase === "ending" || latest.nextAt !== run.nextAt) return;
+          const wasIdleScopeRetry =
+            latest.adapter === "antigravity" &&
+            latest.status === "idle" &&
+            latest.degraded === "scopes-incomplete";
+          const data = await record(bounded(context), store, key);
+          if (wasIdleScopeRetry) retriedIdleSequence = latest.sequence;
+          if (data.degraded === "access-denied") throw new RecordingFailure(data.degraded);
+        });
+      } catch (error) {
+        if (error instanceof RecordingFailure || recordingFailure(error) === "access-denied")
+          return;
+      }
     }
-    if (run.adapter === "antigravity" && run.status === "idle") {
-      if (run.idleSince && Date.now() - run.idleSince >= abandonedMs) return;
-      const pendingIdleSync =
-        run.phase !== "live" ||
-        (run.degraded !== null &&
-          (run.degraded !== "scopes-incomplete" || retriedIdleSequence !== run.sequence));
-      if (!pendingIdleSync) continue;
-    }
-    if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
-    try {
-      await store.locked(async () => {
-        const latest = await store.read();
-        if (!latest || latest.phase === "ending" || latest.nextAt !== run.nextAt) return;
-        const wasIdleScopeRetry =
-          latest.adapter === "antigravity" &&
-          latest.status === "idle" &&
-          latest.degraded === "scopes-incomplete";
-        const data = await record(bounded(context), store, key);
-        if (wasIdleScopeRetry) retriedIdleSequence = latest.sequence;
-        if (data.degraded === "access-denied") throw new RecordingFailure(data.degraded);
-      });
-    } catch (error) {
-      if (error instanceof RecordingFailure || recordingFailure(error) === "access-denied") return;
-    }
+  } finally {
+    stopped.abort();
   }
 }
 

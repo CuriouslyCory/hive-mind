@@ -9,7 +9,8 @@ import {
 } from "./backlog-read.ts";
 import { type CoordinationContext, withAuthorizedCoordinationLock } from "./coordination.ts";
 import { encodedJsonBytes, insertEvent } from "./event.ts";
-import { canonicalJson, creationFingerprint } from "./fingerprint.ts";
+import { canonicalJson, creationFingerprint, sha256Hex } from "./fingerprint.ts";
+import { type GithubChange, prioritize, reconcileGithub, refreshStatus } from "./github.ts";
 import type { Db } from "./index.ts";
 import {
   actorOf,
@@ -35,6 +36,8 @@ import { event } from "./schema/event.ts";
 
 type StepInput = StepSpec & { taskId?: string };
 type Change =
+  | (GithubChange & { key: "github" })
+  | { op: "githubReviewed"; key: string }
   | { op: "phase"; key: string; title: string; position?: number }
   | { op: "template"; key: string; steps: StepSpec[] }
   | {
@@ -199,6 +202,103 @@ async function applyChange(
   const { projectId, principal } = writer;
   const { key } = change;
   const entries = entriesOf(queue);
+  if (change.op === "githubConfigure") {
+    if (principal.kind !== "user")
+      throw new BacklogError("FORBIDDEN", "GitHub configuration requires a User.");
+    const repository = change.repository.toLowerCase();
+    const current = queue.github;
+    if (
+      current &&
+      (current.repositoryId !== change.repositoryId || current.repository !== repository)
+    )
+      conflict("Project already bound to a different repository.");
+    if (current && canonicalJson(current.fields) !== canonicalJson(change.fields))
+      conflict("The repository field selection is fixed at import.");
+    const policy = change.policy ??
+      current?.policy ?? { phase: "github", labels: ["priority:high", "bug"], order: [] };
+    if (!change.policy && !current && !queue.phases.some((phase) => phase.key === policy.phase))
+      queue.phases.push({ key: policy.phase, title: "GitHub", entries: [] });
+    find(queue.phases, policy.phase);
+    if (policy.template) find(queue.templates, policy.template);
+    queue.github = {
+      repository,
+      repositoryId: change.repositoryId,
+      fields: change.fields,
+      enabled: change.enabled,
+      policy,
+      lease: null,
+      error: current?.error ?? null,
+      changes: current?.changes ?? [],
+      cursor: current?.cursor ?? null,
+      lastSuccess: current?.lastSuccess ?? null,
+    };
+    return;
+  }
+  if (change.op === "githubStart" || change.op === "githubSync" || change.op === "githubFail") {
+    const sync = queue.github;
+    if (!sync?.enabled) conflict("GitHub refresh is disabled.");
+    const status = refreshStatus(sync, now);
+    const owner = creationFingerprint(principal);
+    if (change.op === "githubStart") {
+      if (status.running || (!change.force && !status.stale)) return;
+      sync.error = status.error;
+      sync.lease = {
+        id: change.scanId,
+        owner,
+        expiresAt: new Date(now.getTime() + 90_000).toISOString(),
+      };
+      return;
+    }
+    if (!status.running || sync.lease?.id !== change.scanId || sync.lease.owner !== owner)
+      conflict("GitHub scan lease lost.");
+    sync.lease = null;
+    if (change.op === "githubFail") {
+      sync.error = change.error;
+      return;
+    }
+    if (change.repository !== sync.repository || change.repositoryId !== sync.repositoryId)
+      conflict("GitHub repository changed.");
+    if (
+      canonicalJson(sync.fields) !== canonicalJson(change.fields) ||
+      change.issues.some(
+        (issue) =>
+          (!sync.fields.includes("labels") && issue.labels.length) ||
+          (!sync.fields.includes("dependencies") &&
+            (issue.blockedBy.length || issue.externalBlocker)) ||
+          (!sync.fields.includes("pulls") && issue.pulls.length),
+      )
+    )
+      conflict("Unexpected GitHub fields.");
+    const scan = reconcileGithub(queue, sync, change.issues, now, conflict);
+    for (const { issue, key } of scan.imports) {
+      await applyChange(
+        context,
+        writer,
+        queue,
+        {
+          op: "importIssue",
+          key,
+          title: issue.title,
+          rationale: "Imported from GitHub",
+          phase: sync.policy.phase,
+          template: sync.policy.template,
+          source: {
+            repository: sync.repository,
+            number: issue.number,
+            state: issue.state,
+            checkedAt: now.toISOString(),
+          },
+        },
+        revision,
+      );
+    }
+    scan.apply();
+    if (change.cursor && (!sync.cursor || Date.parse(change.cursor) > Date.parse(sync.cursor)))
+      sync.cursor = change.cursor;
+    sync.lastSuccess = now.toISOString();
+    sync.error = null;
+    return;
+  }
   if (change.op === "phase") {
     const current = queue.phases.findIndex((item) => item.key === key);
     const phase = current < 0 ? { key, title: change.title, entries: [] } : find(queue.phases, key);
@@ -259,7 +359,15 @@ async function applyChange(
   }
   const entry = find(entries, key);
   switch (change.op) {
+    case "githubReviewed":
+      if (principal.kind !== "user")
+        throw new BacklogError("FORBIDDEN", "GitHub review requires a User.");
+      if (!entry.github?.review) conflict("No pending GitHub review.");
+      entry.github.review = null;
+      if (queue.github) prioritize(queue, queue.github.policy);
+      return;
     case "refresh": {
+      if (entry.github) conflict("Use a GitHub rescan for a synchronized issue.");
       const source = sourceOf(change.source);
       if (entry.source) {
         if (entry.source.url !== source.url) conflict("Cannot replace the linked issue.");
@@ -280,6 +388,10 @@ async function applyChange(
       for (const phase of queue.phases)
         phase.entries = phase.entries.filter((item) => item !== entry);
       place(destination.entries, entry, change.position);
+      if (entry.github) {
+        entry.github.pinned = true;
+        entry.github.priority = "pinned";
+      }
       return;
     }
     case "moveStep": {
@@ -341,7 +453,7 @@ export async function changeBacklog(
 ) {
   const { projectId, principal, sessionId, change, expectedRevision } = input;
   const writer = { projectId, principal, sessionId };
-  const fingerprint = creationFingerprint({ principal, sessionId: sessionId ?? null, change });
+  const fingerprint = sha256Hex(canonicalJson({ principal, sessionId: sessionId ?? null, change }));
   return withAuthorizedCoordinationLock(db, writer, async (context) => {
     const { tx, now } = context;
     const failure = await checkActorSession(tx, writer, now, { open: true });
