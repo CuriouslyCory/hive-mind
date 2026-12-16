@@ -107,16 +107,16 @@ const liveStep = storedStep.extend({
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });
+const entryDetails = z.strictObject({
+  key,
+  title: planTitleSchema,
+  rationale,
+  source: source.extend({ url: evidenceUrlSchema }).nullable(),
+  planId: idSchema,
+  planKey: planKeySchema,
+});
 function snapshot<T extends z.ZodType>(step: T) {
-  const entry = z.strictObject({
-    key,
-    title: planTitleSchema,
-    rationale,
-    source: source.extend({ url: evidenceUrlSchema }).nullable(),
-    planId: idSchema,
-    planKey: planKeySchema,
-    steps: z.array(step).min(1).max(16),
-  });
+  const entry = entryDetails.extend({ steps: z.array(step).min(1).max(16) });
   return z.strictObject({
     templates: z.array(template).max(16),
     phases: z
@@ -158,4 +158,67 @@ export const backlogHistorySchema = z.strictObject({
   op: textSchema(32),
   stepKey: key.nullable(),
   key,
+});
+
+export const stepRefSchema = dependency.refine((value) => value.includes("/"));
+export const recommendInputSchema = z.strictObject({
+  id: idSchema,
+  limit: z
+    .union([
+      z.int().min(1).max(3),
+      z
+        .string()
+        .regex(/^[123]$/)
+        .transform(Number),
+    ])
+    .optional(),
+});
+export const pickupInputSchema = z.strictObject({
+  id: idSchema,
+  sessionId: idSchema,
+  requestId: idSchema,
+  target: stepRefSchema.optional(),
+});
+export const noWorkSchema = z.strictObject({
+  reason: z.string().max(1024),
+  nextCheck: z.string().max(512),
+});
+const work = z.strictObject({
+  ref: stepRefSchema,
+  phase: key,
+  priority: position,
+  entry: entryDetails,
+  step: liveStep,
+  external: z.enum(["local", "fresh", "stale"]),
+  scope: z.strictObject({
+    gaps: z.array(z.string()).max(8),
+    overlap: z
+      .strictObject({
+        pattern: declaredScopePatternSchema,
+        against: z.string(),
+        source: z.enum(["declared", "touched"]),
+        value: z.string(),
+        witness: z.string(),
+      })
+      .nullable(),
+  }),
+  handoff: z.strictObject({ intent: z.string(), summary: markdownSchema().nullable() }).nullable(),
+  prerequisites: z
+    .array(z.strictObject({ ref: stepRefSchema, evidence: z.array(evidenceUrlSchema).max(16) }))
+    .max(16),
+});
+export const recommendationsSchema = z.strictObject({
+  asOf: timestampSchema,
+  revision,
+  recommendations: z.array(work).max(3),
+  skipped: z.array(noWorkSchema.extend({ ref: stepRefSchema, priority: position })).max(120),
+  noWork: noWorkSchema.nullable(),
+});
+export const pickupSchema = z.strictObject({
+  asOf: timestampSchema,
+  revision,
+  requestId: idSchema,
+  replayed: z.boolean(),
+  picked: work.nullable(),
+  noWork: noWorkSchema.nullable(),
 });

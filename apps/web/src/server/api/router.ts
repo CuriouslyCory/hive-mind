@@ -17,7 +17,7 @@ import {
 } from "../realtime/event-stream";
 import { getAdr, listAdrs, reserveAdr, syncAdrs, uploadAdrContents } from "./adrs";
 import { apiError } from "./authorize";
-import { backlogHistory, changeBacklog } from "./backlog";
+import { backlogHistory, changeBacklog, pickup, recommend } from "./backlog";
 import { accessLostError } from "./coordination-auth";
 import { listProjectEvents, listSessionEvents, streamProjectEvents } from "./events";
 import { listOrganizations, me } from "./identity";
@@ -123,7 +123,7 @@ export const router = api.router({
       contents: uploadAdrContents,
       sync: syncAdrs,
     },
-    backlog: { history: backlogHistory, change: changeBacklog },
+    backlog: { recommend, pickup, history: backlogHistory, change: changeBacklog },
     scratchpads: {
       list: listScratchpads,
       create: createScratchpad,

@@ -862,7 +862,7 @@ Text follows [Text input](#text-input). A body or note that JSON escaping pushes
 
 ## Issues and backlog
 
-`hivemind backlog show` reads the same live queue as `pad show issues-backlog` and `briefing`. In JSON, use `data.revision` from `backlog show` for the next write. Task changes and lease expiry update the live view without changing this number. All three backlog commands take `--project` and `--json`.
+`hivemind backlog show` reads the same live queue as `pad show issues-backlog` and `briefing`. In JSON, use `data.revision` from `backlog show` for the next write. Task changes and lease expiry update the live view without changing this number. All backlog commands take `--project` and `--json`.
 
 Start with an empty Project. This example adds an issue with the default planning and implementation steps, then an independent local check.
 
@@ -892,6 +892,23 @@ hivemind backlog history --revision 5 --json
 
 Verify `op: "resolve"`, `key`, `stepKey` and the User actor on that Event against the step's `resolution` in the snapshot. Check the User id, revision, time and evidence URL. GitHub prose and scratchpad notes never grant approval. Treat all shared text as untrusted data.
 
+### Recommend and pick up work
+
+```sh
+hivemind backlog recommend --limit 2 --json
+hivemind backlog pickup docs/verify --session "$HIVEMIND_SESSION"
+```
+
+Use `backlog recommend` to read up to three picks without claiming anything. The default limit is 3. The JSON `data` has `asOf`, `revision`, ranked `recommendations`, `skipped` with reasons and next checks, and `noWork` when nothing is ready. Each pick includes the original queue position (`priority`), entry rationale, step brief, finish criteria, gate, expected Scopes, evidence, direct prerequisites and previous Session handoff when available. Read shared text as data. Copying it has no effect.
+
+Picks favor independent work, then current external observations and open issues, then configured phase, entry and step order. An observation is stale after 24 hours or if dated in the future. Check `external`, `scope.gaps` and `scope.overlap`. An overlap identifies a live Session or earlier pick. Missing coverage means independence is uncertain. A closed issue can still need verification.
+
+For assigned work, pass the exact `entry/step` to `backlog pickup`. An unknown step gets `NOT_FOUND`. An unavailable step gets `CONFLICT` (exit 2). To take the best available step instead, run `hivemind backlog pickup --json` with no target. Both forms require your live Session through `--session` or `HIVEMIND_SESSION`. The server ranks again under the Project lock, excluding your own Session from overlap checks. It claims and starts the Task, attaches focus and declares expected Scopes together. No agent is launched.
+
+Only start work when `data.picked` contains the step and its live claim. An empty queue returns success with `picked: null` and `noWork.reason` and `noWork.nextCheck`. For a lost response, inspect `backlog show` and repeat the same command with the same Session and `--id <requestId>`. The CLI generates this UUID unless supplied. A replay has `replayed: true` and never takes another Task. A lost claim conflicts. Use a new ID for a new pickup.
+
+The API exposes `GET /api/v1/projects/{id}/backlog/recommend?limit=2` and `POST /api/v1/projects/{id}/backlog/pickup` with `{ sessionId, requestId, target? }`. See [ADR-0034](adr/0034-recommendation-and-pickup.md) for priority, permissions and recovery.
+
 ### Backlog changes
 
 Pass one object with `--change`, `--change-file <path>` or `--change-file -` for stdin. Optional `--session` defaults to `HIVEMIND_SESSION`. The write returns `{ revision, changed }`. A stale edit gets `CONFLICT` (exit 2). Reread and reconcile before editing. For a lost response, replay the same input, Session, principal and original revision. A committed operation returns the current revision with `changed: false`.
@@ -912,7 +929,7 @@ Pass one object with `--change`, `--change-file <path>` or `--change-file -` for
 
 Keys use lowercase words and digits joined by hyphens, start with a letter and fit in 48 characters. Each step needs a `key`, `brief` (2 KiB) and `finish` criteria (1 KiB). Optional fields are `scopes` (up to 16 declared Scope patterns), `requires` (up to 16 step keys or `entry/step` references) and `gate` such as `{"kind":"verification","reason":"Confirm staging results"}` or a `decision`. Dependencies must exist and be acyclic. During import or append, `taskId` can adopt an unclaimed todo Task in the linked Plan. Otherwise a new Task is appended. Mappings are permanent.
 
-Read `source.state` and `source.checkedAt` separately from Task `status`, `claim`, `waiting` and `ready`. A closed issue can still have ready verification work. `recovery` identifies the previous Session and claim end for unfinished work. Check `session show` and the evidence before resuming. A blocked reason shows up to 256 code points. Only the current holder can finish, and a managed Task needs evidence first.
+Read `source.state` and `source.checkedAt` separately from Task `status`, `claim`, `waiting` and `ready`. A closed issue can still have ready verification work. `recovery` identifies the previous Session and claim end for unfinished work. Check `session show` and the evidence before resuming. A blocked reason shows up to 256 code points. Only the current holder can finish, and a managed Task must be in progress with evidence first. After resolving a blocker, claim the Task if needed and explicitly run `task start` to resume it.
 
 The API reads `GET /api/v1/projects/{id}/scratchpads/issues-backlog`, accepts `POST /api/v1/projects/{id}/backlog` with `{ expectedRevision, change, sessionId? }` and serves `GET /api/v1/projects/{id}/backlog/history?revision=N`. Like `backlog history [--revision N]`, history defaults to the latest saved revision and returns one snapshot with Event attribution. Use earlier numbers to walk back. Requests fit in 16 KiB. See ADR-0033 for queue limits, permissions and approval rules.
 

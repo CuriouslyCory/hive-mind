@@ -398,6 +398,78 @@ const issuesBacklogView = z.looseObject({
   kind: z.literal("issues_backlog"),
   available: z.boolean(),
 });
+const backlogStep = z.looseObject({
+  key: z.string(),
+  taskId: z.string(),
+  status: z.string(),
+  planStatus: z.string(),
+  ready: z.boolean(),
+  waiting: z.string().nullable(),
+  claim: z.looseObject({ sessionId: z.string(), leaseExpiresAt: z.string() }).nullable(),
+  recovery: z.looseObject({ sessionId: z.string(), at: z.string() }).nullable(),
+  brief: z.string(),
+  finish: z.string(),
+  scopes: z.array(z.string()).optional(),
+  requires: z.array(z.string()).optional(),
+  evidence: z.array(z.string()),
+  resolution: z
+    .looseObject({ userId: z.string(), url: z.string(), revision: z.number() })
+    .nullable(),
+  blockedReason: z.string().nullable(),
+});
+const backlogEntry = z.looseObject({
+  key: z.string(),
+  title: z.string(),
+  planKey: z.string(),
+  rationale: z.string(),
+  source: z.looseObject({ url: z.string(), state: z.string(), checkedAt: z.string() }).nullable(),
+  steps: z.array(backlogStep),
+});
+export const backlogQueue = z.looseObject({
+  revision: z.number(),
+  phases: z.array(
+    z.looseObject({ key: z.string(), title: z.string(), entries: z.array(backlogEntry) }),
+  ),
+});
+
+const workBrief = z.looseObject({
+  ref: z.string(),
+  phase: z.string(),
+  priority: z.number(),
+  entry: backlogEntry.omit({ steps: true }),
+  step: backlogStep.extend({
+    gate: z.looseObject({ kind: z.string(), reason: z.string() }).optional(),
+  }),
+  external: z.string(),
+  scope: z.looseObject({
+    gaps: z.array(z.string()),
+    overlap: z
+      .looseObject({
+        pattern: z.string(),
+        against: z.string(),
+        source: z.string(),
+        value: z.string(),
+        witness: z.string(),
+      })
+      .nullable(),
+  }),
+  prerequisites: z.array(z.looseObject({ ref: z.string(), evidence: z.array(z.string()) })),
+  handoff: z.looseObject({ intent: z.string(), summary: z.string().nullable() }).nullable(),
+});
+export type WorkBrief = z.infer<typeof workBrief>;
+const noWork = z.looseObject({ reason: z.string(), nextCheck: z.string() });
+const recommendationsSchema = z.looseObject({
+  revision: z.number(),
+  recommendations: z.array(workBrief),
+  skipped: z.array(noWork.extend({ ref: z.string() })),
+  noWork: noWork.nullable(),
+});
+const pickupSchema = z.looseObject({
+  requestId: z.string(),
+  replayed: z.boolean(),
+  picked: workBrief.nullable(),
+  noWork: noWork.nullable(),
+});
 const changedBacklog = z.looseObject({ revision: z.number(), changed: z.boolean() });
 const backlogHistory = z.looseObject({
   revision: z.number(),
@@ -692,6 +764,11 @@ export interface HivemindApi {
   ): Promise<{ files: ApiAdrContentResult[] }>;
   syncAdrs(projectId: string, input: Omit<SyncAdrsInput, "id">): Promise<ApiAdrSyncResult>;
 
+  recommendWork(projectId: string, limit: number): Promise<z.infer<typeof recommendationsSchema>>;
+  pickupWork(
+    projectId: string,
+    input: { requestId: string; sessionId: string; target?: string },
+  ): Promise<z.infer<typeof pickupSchema>>;
   changeBacklog(
     projectId: string,
     input: Omit<ChangeBacklogInput, "id">,
@@ -1130,6 +1207,14 @@ export function createApiClient(options: ApiClientOptions): HivemindApi {
     syncAdrs: (projectId, input) =>
       call("projects.adrs.sync", adrSyncResult, () =>
         orpc.projects.adrs.sync({ id: projectId, ...input }),
+      ),
+    recommendWork: (id, limit) =>
+      call("projects.backlog.recommend", recommendationsSchema, () =>
+        orpc.projects.backlog.recommend({ id, limit }),
+      ),
+    pickupWork: (id, input) =>
+      call("projects.backlog.pickup", pickupSchema, () =>
+        orpc.projects.backlog.pickup({ id, ...input }),
       ),
     changeBacklog: (projectId, input) =>
       call("projects.backlog.change", changedBacklog, () =>

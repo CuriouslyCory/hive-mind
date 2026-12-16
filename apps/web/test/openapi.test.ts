@@ -291,6 +291,7 @@ describeDb("the served API", () => {
       uploadCollectionBatch: { batchIndex: 0, paths: ["README.md"] },
       finalizeCollection: {},
       reserveAdr: { adrId: crypto.randomUUID(), title: "OpenAPI", slug: "openapi" },
+      pickupWork: { sessionId, requestId: crypto.randomUUID() },
       changeBacklog: { expectedRevision: 0, change: { op: "phase", key: "now", title: "Now" } },
       createScratchpad: { scratchpadId: crypto.randomUUID(), key: "openapi", title: "OpenAPI" },
       pinScratchpad: { pinned: true },

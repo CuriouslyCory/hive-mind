@@ -30,6 +30,7 @@ import {
   finalizeCollection,
   heartbeatSession,
   type Principal,
+  pickupWork,
   pinScratchpad,
   recordCollectionManifest,
   recordPlanDecision,
@@ -318,6 +319,9 @@ describeDb("the Event catalog", () => {
       expectedRevision: 0,
       change: { op: "phase", key: "now", title: "Now" },
     });
+    expect(await pickupWork(db, { ...own(await start()), requestId: randomUUID() })).toMatchObject(
+      ok,
+    );
     const padId = randomUUID();
     expect(
       await createScratchpad(db, {
