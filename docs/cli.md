@@ -349,9 +349,52 @@ To repeat the smoke test with a packaged CLI and a test Project:
 
 The automated fixtures are `apps/cli/test/codex.test.ts` and `apps/web/test/e2e/codex-flow.spec.ts`. The latter runs the installed commands in two linked worktrees and checks the open dashboard without a reload.
 
+### Google Antigravity
+
+Use a build with `hivemind harness --help` on the Antigravity host's `PATH`. Release 0.1.0 predates this integration. Log in on that machine, bind the repository with `hivemind init` and run these commands in the checkout.
+
+```bash
+hivemind whoami
+hivemind harness install antigravity --dry-run
+hivemind harness install antigravity
+hivemind harness doctor antigravity
+```
+
+Installation adds one named `"hivemind"` entry to `.agents/hooks.json` beside `.hivemind.json`, leaving unrelated hook entries, `.agents/skills/` and other settings untouched. Review and commit `.agents/hooks.json` with `.hivemind.json` to share it across worktrees. The hook file contains no server URL, machine path or credential. Every machine needs its own CLI login or Project key; set `HIVEMIND_URL` in the host environment for a non-default server.
+
+**Trust and activation.** The installer never accepts workspace trust for you. Open the trusted checkout in Antigravity CLI (`agy`), an ACP editor integration (`agy acp`), Antigravity App or Antigravity IDE. Inspect loaded hooks in Antigravity CLI with `/hooks`, or in Antigravity App and IDE under `... > Customizations > Hooks`. Start a new conversation and run `hivemind harness doctor antigravity` again to confirm a fresh `Last successful callback` timestamp.
+
+| Command | Behavior |
+|---|---|
+| `harness install antigravity`, `harness upgrade antigravity` | Add missing `"hivemind"` events in `.agents/hooks.json`. Existing user hooks and settings survive. Any edited `"hivemind"` entry or `"enabled": false` stops the write for review. |
+| `harness doctor antigravity` | Check `.agents/hooks.json`, check `~/.gemini/config/hooks.json` for duplicates, probe `agy --version`, show the last successful callback and expose Antigravity hook limitations. |
+| `harness disable antigravity`, `harness enable antigravity` | Opt out or back in locally for the bound Project and server across worktrees without editing `.agents/hooks.json`. Disabling stops new reports, helper renewal and exit finalization. |
+| `harness uninstall antigravity` | Remove the exact `"hivemind"` entry from `.agents/hooks.json` (deleting the file only if empty and keeping `.agents/` intact). Restart Antigravity after changing registrations. |
+
+Use `--dry-run` on any mutating command. With `--json`, installation changes are event names in `data.changes`. Doctor reports `configured`, `disabled`, `host` (`detected`, `missing`, `disabled`, or `duplicate`), `cliVersion`, `receipt`, `modified`, `limitations` and `hint`. Because Antigravity has no non-interactive API to query workspace trust, `host: "detected"` confirms `agy` is on `PATH` and `.agents/hooks.json` is not disabled or duplicated; confirm `receipt.lastSuccess` to distinguish configured from firing.
+
+**Lifecycle and termination semantics.** Antigravity runs workspace hooks from `.agents/` and passes JSON on stdin. `harness callback antigravity` accepts up to 4 MiB on stdin and allowlists only `hookEventName`, `conversationId`, optional `rootConversationId`, `invocationNum`, `initialNumSteps`, `stepIdx`, `toolCall.id`, `executionNum`, `terminationReason` and `fullyIdle`. It never opens `transcriptPath` or forwards prompts, tool arguments, tool output, errors or local paths.
+
+- `SessionStart` starts the Session and injects the bounded briefing once through Antigravity's `injectSteps` `systemMessage` schema.
+- `PreInvocation` starts or resumes the Session on `invocationNum: 0` (including resumed conversations where `SessionStart` does not fire, and subsequent turns after `Stop`), injecting one fresh briefing per active turn without repeating it after `SessionStart` or on follow-up `invocationNum > 0` model calls within the same turn.
+- `PostToolUse` (matcher `*`) and `PostInvocation` record activity and keep the Session active; they return `{}`. Exact back-to-back duplicate callbacks (observed on macOS when `agy acp` receives a symlinked workspace path) are deduplicated idempotently.
+- `Stop` keeps the Session `active` when `fullyIdle` is `false` (background tasks or subagents still running) and otherwise marks it `idle` (including `terminationReason: "USER_CANCELED"` so a follow-up turn resumes the same Session). It returns `{}`.
+- Subagents where `rootConversationId` differs from `conversationId` (Antigravity App v2.38.0+ and CLI v1.5.22+) are recorded as separate child Sessions under the same thread reference (`antigravity child thread ...`). Older payloads missing optional fields fall back cleanly to `conversationId`.
+- **Absent `SessionEnd` equivalent.** Antigravity has no `SessionEnd` hook. While a turn is `active` (including during a long quiet tool), the detached supervisor renews heartbeats and claims every 60 seconds. Once `Stop` marks the Session `idle`, the supervisor stops renewing heartbeats and watches host PID liveness: when the host process (`agy` or `agy acp`) exits cleanly while `idle`, the supervisor automatically finalizes the Session (`ended`) and records a `ProcessExit` receipt. If the host crashes mid-turn while `active` without `Stop`, the supervisor exits without finalizing so the Session follows explicit crash expiry (`stale` at 5 minutes, `abandoned` at 30 minutes). In shared long-lived hosts (such as Antigravity App's `language_server` or a persistent editor daemon) where closing a tab does not exit the process, an `idle` Session expires cleanly at the 5-minute stale and 30-minute abandoned boundaries unless resumed by a new `PreInvocation`. In `agy acp` 1.5.31, `session/cancel` cancels a turn without firing `Stop`; a subsequent turn continues the same Session, and process exit without a clean `Stop` falls back to crash expiry.
+
+**Verification for #56.** On macOS arm64, the compiled `hivemind` binary ran outside this repository against `agy` CLI `1.5.31` and `agy acp --stdio` `1.5.31` (the interactive editor protocol surface) alongside Codex `0.178.0` in linked worktrees with no mention of hive-mind in any task prompt. `agy` CLI `1.5.31` injected the `SessionStart` briefing, recorded activity and touched Scopes, marked `idle` on `Stop`, and finalized cleanly to `ended` (`ProcessExit`) after process exit. `agy acp` `1.5.31` kept one Session across repeated turns, separated `invoke_subagent` child conversations via `rootConversationId`, handled duplicate events, and finalized cleanly on ACP process exit. An unbound repository with `.agents/hooks.json` emitted zero requests. `Antigravity.app` `2.41.1` GUI was not exercised interactively; it shares the same `.agents/hooks.json` schema and relies on the idle-expiry fallback documented above.
+
+To repeat the smoke test with a compiled CLI and a test Project:
+
+1. In two linked worktrees, install `codex` and `antigravity` hooks (`hivemind harness install codex`, `hivemind harness install antigravity`), open the Project dashboard, and edit the same scratch file in both worktrees.
+2. Start Codex in one worktree and run ordinary work (with no mention of hive-mind) in Antigravity CLI (`agy`) or an ACP editor (`agy acp`) in the other. Confirm two distinct Sessions, the overlap warning in the briefing, renewed claims during a quiet tool, and automatic finalization on exit (or crash expiry on `SIGKILL`).
+3. Reinstall twice, disable, then uninstall without modifying existing user hooks in `.agents/hooks.json`. Verify an unbound repository emits nothing.
+
+The automated fixtures are `apps/cli/test/antigravity.test.ts` and `apps/web/test/e2e/antigravity-flow.spec.ts`.
+
 ### Automatic recording for harness adapters
 
-An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. For the built-in adapter see [Codex CLI and T3 Code](#codex-cli-and-t3-code).
+An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. For the built-in adapters see [Codex CLI and T3 Code](#codex-cli-and-t3-code) and [Google Antigravity](#google-antigravity).
 
 A minimal fixture in a bound shell uses the shell as the lifetime of the run. Use a fresh run ID each time.
 

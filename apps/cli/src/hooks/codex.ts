@@ -3,11 +3,9 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { CommandContext } from "../command.ts";
-import { configDir } from "../credentials/file.ts";
 import { CLI_ERROR_CODES, CliError, usageError } from "../errors.ts";
-import { ensurePrivateDir, readFileNoFollow, withLock, writeFileAtomic } from "../fs-safe.ts";
-import { findProjectConfig } from "../project-resolution.ts";
-import { digest } from "./state.ts";
+import { readFileNoFollow, withLock, writeFileAtomic } from "../fs-safe.ts";
+import { harnessProject } from "./project.ts";
 
 export const events = {
   SessionStart: "start",
@@ -117,51 +115,10 @@ export async function configure(
   return withLock(join(folder, ".hivemind.lock"), inspect);
 }
 
-const receiptSchema = z.object({
-  event: z.enum(Object.keys(events) as CodexEvent[]),
-  at: z.iso.datetime(),
-  lastSuccess: z.iso.datetime().nullable(),
-  degraded: z
-    .string()
-    .regex(/^[a-z-]{1,64}$/)
-    .nullable(),
-});
-type Receipt = z.infer<typeof receiptSchema>;
+const codexEventNames = Object.keys(events) as [CodexEvent, ...CodexEvent[]];
 
-export async function codexProject(context: CommandContext) {
-  const binding = await findProjectConfig({ cwd: context.cwd });
-  if (!binding) return null;
-  const base = configDir(context.env);
-  const id = digest(context.origin().origin, binding.config.projectId);
-  const disabledPath = join(base, `codex-${id}.disabled`);
-  const receiptPath = join(base, `codex-${digest(id, binding.dir)}.json`);
-  async function receipt() {
-    const bytes = await readFileNoFollow(receiptPath, {
-      maxBytes: 1024,
-      requireOwner: true,
-      requirePrivate: true,
-    });
-    return bytes && receiptSchema.parse(JSON.parse(bytes.toString("utf8")));
-  }
-  return {
-    dir: binding.dir,
-    async disabled() {
-      return (await readFileNoFollow(disabledPath, { maxBytes: 1 })) !== null;
-    },
-    async setDisabled(disabled: boolean) {
-      await ensurePrivateDir(base, { create: true });
-      if (disabled) await writeFileAtomic(disabledPath, "1", 0o600);
-      else await unlink(disabledPath);
-    },
-    receipt,
-    async report(event: CodexEvent, degraded: string | null, confirmed: boolean) {
-      await ensurePrivateDir(base, { create: true });
-      const at = new Date().toISOString();
-      const lastSuccess = confirmed ? at : ((await receipt())?.lastSuccess ?? null);
-      const data: Receipt = { event, at, lastSuccess, degraded };
-      await writeFileAtomic(receiptPath, JSON.stringify(data), 0o600);
-    },
-  };
+export function codexProject(context: CommandContext) {
+  return harnessProject(context, "codex", codexEventNames);
 }
 
 export function configurationError(error: unknown) {
