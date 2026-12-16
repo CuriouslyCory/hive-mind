@@ -308,9 +308,50 @@ A Session is `active` or `idle` while live, `stale` after 5 minutes without a he
 - `session attach --plan <plan> [--task <taskId>]` sets the Session's focus; `--detach` clears it. Attaching neither claims nor releases a Task.
 - `session end --summary <markdown>` records the summary, ends the Session and releases its claims. Task statuses are kept. The same summary again is a no-op; a different one is `CONFLICT`.
 
+### Codex CLI and T3 Code
+
+Use a build with `hivemind harness --help` on the Codex host's `PATH`. Release 0.1.0 predates this integration. Log in on that machine, bind the repository with `hivemind init` and run these commands in the checkout.
+
+```bash
+hivemind whoami
+hivemind harness install codex --dry-run
+hivemind harness install codex
+hivemind harness doctor codex
+```
+
+Start Codex in the trusted checkout. Review the commands and enable them in `/hooks`. Run doctor again and check for `host enabled`. The installer never accepts trust for you. For T3 Code, do this with the same local Codex installation, `CODEX_HOME`, environment and checkout as the provider. Start a fresh conversation after setup. Check the timestamp again from that worktree. If T3 runs on a different machine, install there. A local CLI check cannot confirm that a different host loaded the hooks.
+
+Installation merges eight command groups into `.codex/hooks.json` beside the binding. Review and commit the portable hook file with `.hivemind.json` to share it across worktrees. Every machine needs its own CLI login or Project key. For a non-default server, set `HIVEMIND_URL` in the host environment. The hook file contains no server, machine path or credential. Keep the binding, origin and principal stable while a run is live.
+
+| Command | Behavior |
+|---|---|
+| `harness install codex`, `harness upgrade codex` | Add missing groups and deduplicate exact matches. Existing user hooks and settings survive. An edited hive-mind group stops the write for review. |
+| `harness doctor codex` | Check the file, ask the local Codex app-server which hooks it loaded, then show the last successful callback in this checkout and the latest attempt. |
+| `harness disable codex`, `harness enable codex` | Opt out or back in locally for the bound Project and server across worktrees. Disabling stops new reports and helper renewal. Existing Sessions expire normally. |
+| `harness uninstall codex` | Remove the exact installed groups. Close running conversations first so their end hooks can fire. Restart Codex after changing registrations. |
+
+Use `--dry-run` on any mutating command. With `--json`, installation changes are event names in `data.changes`. Doctor reports `configured`, `disabled`, `host`, `modified`, `receipt` and `hint`. A null receipt means no callback was recorded here. The receipt stores timestamps, event name and a bounded failure code locally under the CLI configuration directory. A past success says nothing about whether the current configuration is trusted.
+
+- **Missing, disabled or review-required** — check Project trust and the eight entries in `/hooks`. Also check the host's hooks feature, CLI version and `PATH`. Remove duplicate registrations from other layers if doctor reports duplicates.
+- **Unknown host** — Codex was unavailable or its app-server did not answer the hook listing in time. Verify the executable and environment used by the provider.
+- **Enabled with no recent success** — verify `hivemind` is on the host's `PATH`, check `hivemind whoami` there and check the binding and network. An unbound or opted-out Project posts nothing.
+
+**Lifecycle.** The installed `harness callback codex` command accepts up to 4 MiB of JSON on stdin. It extracts event and identity fields only. It never opens the transcript or forwards prompts, tool bodies or conversation text. The shell supplies the parent PID. The adapter combines process identity with Codex's session ID and the worktree. `SessionStart` (including resume and compaction) and `UserPromptSubmit` deliver a bounded briefing with the Session ID, overlaps and handoff guidance. Shared text is untrusted. `PostToolUse` reports activity. `Stop` and `Interrupt` mark the Session idle. `SubagentStart` and `SubagentStop` use a separate Session per child ID. Only `SessionEnd` finalizes the parent. Closing a tab might leave a host conversation open. A dead process stops renewal, and starting a new host process creates a new run under the same thread reference. The hooks never complete Tasks.
+
+**Verification for #54.** On Linux x64, the unpacked CLI archive ran outside this repository with Codex 0.178.0 and an isolated local model fixture. Codex CLI delivered the briefing and ended one Session. A separate `codex app-server --stdio` run, the provider interface used by T3 Code, reported all eight trusted hooks, delivered context on two turns, kept one Session and ended it at shutdown. The T3 Code 0.1.16 desktop UI, other host versions and remote or cloud providers were not exercised. The app-server test used a protocol client. The live dashboard test uses the installed commands with redacted Codex events and real Postgres.
+
+To repeat the smoke test with a packaged CLI and a test Project:
+
+1. In two worktrees, install and review the hooks above. Open the Project dashboard. Start Codex CLI in one and a local Codex conversation in T3 Code in the other.
+2. Ask each to edit the same repository-relative scratch file. Check for two live Sessions, the overlap, and a fresh doctor receipt in each checkout. Confirm the second briefing names the first Session.
+3. Interrupt one turn, resume and compact. Verify that the same Session stays live. Try a child run and check that finishing it leaves the parent intact.
+4. Close the conversations and their host processes normally. Check the summaries and released claims. Repeat with reporting disabled, then re-enable, upgrade and uninstall. Check that unrelated hooks still work.
+
+The automated fixtures are `apps/cli/test/codex.test.ts` and `apps/web/test/e2e/codex-flow.spec.ts`. The latter runs the installed commands in two linked worktrees and checks the open dashboard without a reload.
+
 ### Automatic recording for harness adapters
 
-An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. Harness installation is separate.
+An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. For the built-in adapter see [Codex CLI and T3 Code](#codex-cli-and-t3-code).
 
 A minimal fixture in a bound shell uses the shell as the lifetime of the run. Use a fresh run ID each time.
 
