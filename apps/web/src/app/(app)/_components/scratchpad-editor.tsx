@@ -179,12 +179,14 @@ export function ScratchpadEditor({
             value={editing.draft.title}
             maxLength={120}
             required
+            readOnly={pending}
             onChange={(event) => update({ title: event.target.value })}
           />
           <Input
             label="Purpose"
             value={editing.draft.purpose}
             maxLength={280}
+            readOnly={pending}
             onChange={(event) => update({ purpose: event.target.value })}
           />
         </>
@@ -198,6 +200,7 @@ export function ScratchpadEditor({
           className="hm-input board-textarea"
           value={editing.draft.body}
           rows={14}
+          readOnly={pending}
           aria-invalid={tooLong || undefined}
           aria-describedby={`${formId}-body-help`}
           onChange={(event) => update({ body: event.target.value })}

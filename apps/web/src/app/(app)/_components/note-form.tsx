@@ -48,6 +48,7 @@ export function NoteForm({ projectId, padRef }: { projectId: string; padRef: str
           id={`${id}-note`}
           className="hm-input board-textarea"
           rows={4}
+          readOnly={pending}
           value={text}
           aria-invalid={tooLong || undefined}
           aria-describedby={`${id}-note-help`}
