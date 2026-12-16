@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   CONFIG_FILENAME,
   idSchema,
@@ -66,6 +66,15 @@ interface InitOptions {
   replace: boolean;
 }
 
+function hasCreateOptions(options: InitOptions): boolean {
+  return (
+    options.name !== undefined ||
+    options.slug !== undefined ||
+    options.org !== undefined ||
+    options.repoUrl !== undefined
+  );
+}
+
 function readOptions(context: CommandContext): InitOptions {
   const text = (name: string) => {
     const value = context.options[name];
@@ -79,17 +88,13 @@ function readOptions(context: CommandContext): InitOptions {
     repoUrl: text("repo-url"),
     replace: context.options.replace === true,
   };
-  const creating = options.name !== undefined || options.slug !== undefined;
-  if (options.project !== undefined && (creating || options.org || options.repoUrl)) {
+  if (options.project !== undefined && hasCreateOptions(options)) {
     throw usageError(
       "--project links an existing Project; it cannot be combined with --name, --slug, --org or --repo-url.",
     );
   }
-  if (creating && (options.name === undefined || options.slug === undefined)) {
-    throw usageError("Creating a Project needs both --name and --slug.");
-  }
-  if (!creating && (options.org !== undefined || options.repoUrl !== undefined)) {
-    throw usageError("--org and --repo-url only apply when creating with --name and --slug.");
+  if ((options.name === undefined) !== (options.slug === undefined)) {
+    throw usageError("To override the directory defaults, supply both --name and --slug.");
   }
   if (options.project !== undefined && !idSchema.safeParse(options.project).success) {
     throw usageError("--project must be a Project id (a uuid).");
@@ -132,27 +137,19 @@ async function chooseOrganization(context: CommandContext, api: HivemindApi): Pr
   );
 }
 
-async function chooseProject(context: CommandContext, api: HivemindApi): Promise<ApiProject> {
-  const { items } = await api.listProjects({ limit: LIST_LIMIT });
-  if (items.length === 0) {
+function directoryProject(dir: string) {
+  const name = basename(dir).trim();
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  if (!projectNameSchema.safeParse(name).success || !projectSlugSchema.safeParse(slug).success) {
     throw usageError(
-      "You have no Projects to link yet.",
-      "Create one: hivemind init --name <name> --slug <slug>",
+      "Cannot derive a valid Project name and slug from this directory.",
+      "Specify both with 'hivemind init --name <name> --slug <slug>'.",
     );
   }
-  if (items.length === 1) {
-    const only = items[0] as ApiProject;
-    context.report.info(`Linking the only Project you can access: ${only.name} (${only.slug}).`);
-    return only;
-  }
-  return context.prompt.select(
-    "Which Project should this repository use?",
-    items.map((project) => ({ label: `${project.name} (${project.slug})`, value: project })),
-    {
-      nonInteractiveHint:
-        "You can access several Projects; pass --project <id>, or --name and --slug to create one.",
-    },
-  );
+  return { name, slug };
 }
 
 async function resolveProject(
@@ -164,7 +161,7 @@ async function resolveProject(
   existing: string | null,
 ): Promise<{ project: ApiProject; created: boolean }> {
   if (principal.kind === "projectKey") {
-    if (options.name !== undefined) {
+    if (hasCreateOptions(options)) {
       throw new CliError("FORBIDDEN", "A Project key cannot create Projects.", {
         hint: `It can only link its own Project: hivemind init --project ${principal.projectId}`,
       });
@@ -177,10 +174,14 @@ async function resolveProject(
   if (options.project !== undefined) {
     return { project: await api.getProject(options.project), created: false };
   }
-  if (options.name === undefined || options.slug === undefined) {
-    return { project: await chooseProject(context, api), created: false };
+  if (existing !== null && !options.replace && !hasCreateOptions(options)) {
+    return { project: await api.getProject(existing), created: false };
   }
 
+  const { name, slug } =
+    options.name !== undefined && options.slug !== undefined
+      ? { name: options.name, slug: options.slug }
+      : directoryProject(bindingDir);
   const organizationId = options.org ?? (await chooseOrganization(context, api));
   if (existing !== null && !options.replace) {
     let bound: ApiProject | null = null;
@@ -189,7 +190,7 @@ async function resolveProject(
     } catch (error) {
       if (!isCliError(error) || error.code !== "NOT_FOUND") throw error;
     }
-    if (!bound || bound.organizationId !== organizationId || bound.slug !== options.slug) {
+    if (!bound || bound.organizationId !== organizationId || bound.slug !== slug) {
       throw new CliError(
         "CONFLICT",
         `${join(bindingDir, CONFIG_FILENAME)} is already bound to Project ${existing}.`,
@@ -211,8 +212,8 @@ async function resolveProject(
   try {
     result = await api.createProject({
       organizationId,
-      name: options.name,
-      slug: options.slug,
+      name,
+      slug,
       repoUrl,
     });
   } catch (error) {
@@ -231,19 +232,18 @@ export const init: CommandDefinition = {
   name: "init",
   summary: "Bind this repository to a Project (writes .hivemind.json)",
   description: [
-    "Links an existing Project (--project) or creates one (--name and --slug;",
-    "an existing Project with the same organization, slug and data is reused),",
-    "then writes .hivemind.json at the top of the current git worktree, or in",
-    "the current directory outside git. Commit the file; it holds only the",
-    "Project id, never a credential or a server address.",
+    "Creates a Project named after the git worktree root (current directory",
+    "outside git). The slug uses lowercase letters, digits and hyphens. Pass",
+    "--name and --slug together to override both. A matching Project in the",
+    "same organization is reused. --repo-url defaults to a safe 'origin' URL.",
     "",
-    "Without flags, a terminal offers your organizations and Projects to choose",
-    "from. Without a terminal, flags are required unless there is exactly one",
-    "choice. --repo-url defaults to the 'origin' remote when it has no",
-    "credentials in it.",
+    "If you belong to several organizations, choose one at the prompt or pass",
+    "--org <id> (required without a terminal). To share a Project across",
+    "repositories, use --project <id> instead.",
     "",
-    "A matching existing .hivemind.json is left alone. A different binding is a",
-    "CONFLICT (exit 2) unless --replace is given. If the Project was created but",
+    "Commit .hivemind.json at the worktree root. It holds only the Project id.",
+    "Running init again without flags keeps the existing binding. Changing it",
+    "requires --replace or you get CONFLICT (exit 2). If the Project was created but",
     "the file could not be written, the error names the Project id: rerun with",
     "--project <id>. A Project key can only link its own Project.",
   ].join("\n"),
@@ -271,6 +271,7 @@ export const init: CommandDefinition = {
     },
   },
   examples: [
+    "hivemind init",
     "hivemind init --name 'Web app' --slug web-app",
     "hivemind init --project 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
     "hivemind init --project 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d --replace",

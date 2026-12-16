@@ -183,11 +183,13 @@ test("login, init, whoami, Project key lifecycle and logout with the compiled CL
     data: { kind: "projectKey", keyId: projectKey.id, projectId },
   });
 
-  const otherRepo = join(sandbox, "other");
+  const otherRepo = join(sandbox, "Other_Repo");
   mkdirSync(otherRepo);
   git(sandbox, "init", "-q", otherRepo);
-  const other = await cli(["init", "--name", "Other", "--slug", `other-${suffix}`, "--json"], {
-    cwd: otherRepo,
+  const other = await cli(["init", "--json"], { cwd: otherRepo });
+  expect(envelope(other).data).toMatchObject({
+    created: true,
+    project: { name: "Other_Repo", slug: "other-repo" },
   });
   const otherId = (envelope(other).data as { project: { id: string } }).project.id;
   const keyElsewhere = await cli(["init", "--project", otherId, "--replace", "--json"], {
