@@ -20,6 +20,7 @@ import {
 import { processBirth } from "../hooks/process.ts";
 import { digest, metadataSchema } from "../hooks/state.ts";
 import { stringifyForTerminal } from "../output.ts";
+import type { DiscoveredConfig } from "../project-resolution.ts";
 import { plannedSessionId, recordingFailure, recordSignal } from "./hook.ts";
 
 const actions = ["install", "doctor", "upgrade", "uninstall", "disable", "enable"] as const;
@@ -78,11 +79,15 @@ function readyHostState(harness: Harness) {
   return "allowed";
 }
 
-async function manage(context: CommandContext, action: Action) {
-  const harness = requireHarness(context);
+export async function manageHarness(
+  context: CommandContext,
+  harness: Harness,
+  action: Action,
+  expected?: DiscoveredConfig,
+) {
   const dryRun = context.options["dry-run"] === true;
   try {
-    const project = await harnessProject(context, harness);
+    const project = await harnessProject(context, harness, expected);
     if (!project) throw usageError("Run hivemind init in this checkout first.");
     const disabled = await project.disabled();
     if (action === "enable" || action === "disable") {
@@ -439,7 +444,7 @@ export const harnessCommands: CommandDefinition[] = [
         action === "doctor"
           ? {}
           : { "dry-run": { type: "boolean", description: "Preview without changing files" } },
-      run: (context) => manage(context, action),
+      run: (context) => manageHarness(context, requireHarness(context), action),
     }),
   ),
   {

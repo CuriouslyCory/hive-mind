@@ -186,6 +186,14 @@ hivemind init --project <id>                           # link an existing Projec
 - **Partial failure.** If the Project was created but the file could not be written, the error gives the Project id; rerun with `hivemind init --project <id>`. The Project is not deleted.
 - **As a Project key.** With no flags, `init` links the key's own Project. `--project` with another Project gets `NOT_FOUND` (exit 4), and `--name` gets `FORBIDDEN` (exit 3).
 
+#### Optional hooks
+
+After creating or replacing `.hivemind.json`, `init` asks which harnesses should report Sessions automatically. Enter one number or several separated by commas, such as `1,3` for Codex and Antigravity. Press Enter to skip. An unchanged binding, a non-interactive run or `--json` skips the hook prompt.
+
+Each choice runs the same installer as `hivemind harness install <harness>` beside the binding. If one install fails, `init` tries the remaining choices, keeps the binding and successful installs, and exits with an error. Use the printed install command to retry. You can also install later or preview changes with `--dry-run`.
+
+Review and commit the hook files with `.hivemind.json`. Each host still needs the CLI on its `PATH`, a login or Project key, and workspace trust. Follow the activation steps for [Codex and T3 Code](#codex-cli-and-t3-code), [Claude Code](#claude-code) or [Antigravity](#google-antigravity).
+
 ## Project keys
 
 A Project key is an organization credential bound to one Project, for CI and headless agents. It can identify itself (`whoami`), read and link its own Project, and use every coordination, ADR and scratchpad command in that Project: each key holds all coordination permissions, `adr:read`, `adr:write`, `scratchpad:read` and `scratchpad:write`, including keys created before those commands existed (ADR-0014, ADR-0017, ADR-0032). It cannot list organizations, create Projects or manage keys. A key belongs to the organization, not to the User who created it: it keeps working after that User leaves the organization, until it is revoked or expires.

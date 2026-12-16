@@ -6,7 +6,7 @@ import type { CommandContext } from "../command.ts";
 import { configDir } from "../credentials/file.ts";
 import { CLI_ERROR_CODES, CliError, usageError } from "../errors.ts";
 import { ensurePrivateDir, readFileNoFollow, withLock, writeFileAtomic } from "../fs-safe.ts";
-import { findProjectConfig } from "../project-resolution.ts";
+import { type DiscoveredConfig, findProjectConfig } from "../project-resolution.ts";
 import { configureAntigravity } from "./antigravity.ts";
 import { digest } from "./state.ts";
 
@@ -205,8 +205,18 @@ export async function configure(
   return withLock(join(folder, ".hivemind.lock"), inspect);
 }
 
-export async function harnessProject(context: CommandContext, harness: Harness) {
-  const binding = await findProjectConfig({ cwd: context.cwd });
+export async function harnessProject(
+  context: CommandContext,
+  harness: Harness,
+  expected?: DiscoveredConfig,
+) {
+  const binding = await findProjectConfig({ cwd: expected?.dir ?? context.cwd });
+  if (
+    expected &&
+    (binding?.path !== expected.path || binding.config.projectId !== expected.config.projectId)
+  ) {
+    throw usageError("The Project binding changed. Check .hivemind.json before installing hooks.");
+  }
   if (!binding) return null;
   const base = configDir(context.env);
   const id = digest(context.origin().origin, binding.config.projectId);

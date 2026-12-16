@@ -18,7 +18,9 @@ import {
   isUncertainOutcome,
   usageError,
 } from "../errors.ts";
-import { bindingDirFor } from "../project-resolution.ts";
+import { harnesses, harnessNames } from "../hooks/harness.ts";
+import { bindingDirFor, type DiscoveredConfig } from "../project-resolution.ts";
+import { manageHarness } from "./harness.ts";
 
 export interface InitData {
   project: ApiProject;
@@ -228,6 +230,36 @@ async function resolveProject(
   return { project: result.project, created: result.created };
 }
 
+async function offerHooks(context: CommandContext, binding: DiscoveredConfig) {
+  const selected = await context.prompt.selectMany(
+    "Install hooks for automatic Session reporting?",
+    harnessNames.map((name) => {
+      const harness = harnesses[name];
+      return { label: `${harness.label} (${harness.path})`, value: harness };
+    }),
+  );
+  let failure: CliError | undefined;
+  for (const harness of selected) {
+    try {
+      const result = await manageHarness(context, harness, "install", binding);
+      for (const line of result.human) context.report.info(line);
+    } catch (error) {
+      if (!isCliError(error)) throw error;
+      failure ??= error;
+      context.report.warn(
+        `${harness.label}: ${error.message} Retry with 'hivemind harness install ${harness.name}'.`,
+      );
+    }
+  }
+  if (failure) {
+    throw new CliError(
+      failure.code,
+      "Wrote .hivemind.json, but some hooks could not be installed.",
+      { cause: failure },
+    );
+  }
+}
+
 export const init: CommandDefinition = {
   name: "init",
   summary: "Bind this repository to a Project (writes .hivemind.json)",
@@ -240,6 +272,9 @@ export const init: CommandDefinition = {
     "If you belong to several organizations, choose one at the prompt or pass",
     "--org <id> (required without a terminal). To share a Project across",
     "repositories, use --project <id> instead.",
+    "",
+    "After writing the binding, interactive runs offer to install hooks for",
+    "one or more harnesses. Press Enter to skip. --json skips this prompt.",
     "",
     "Commit .hivemind.json at the worktree root. It holds only the Project id.",
     "Running init again without flags keeps the existing binding. Changing it",
@@ -321,6 +356,10 @@ export const init: CommandDefinition = {
       human.push(
         `${written.status === "created" ? "Wrote" : "Replaced"} ${written.path}. Commit it so others use the same Project.`,
       );
+    }
+    if (written.status !== "unchanged" && !context.json && context.prompt.available) {
+      context.report.info(`Bound ${dir} to Project ${project.name}.`);
+      await offerHooks(context, { dir, ...written });
     }
     const data: InitData = {
       project,
