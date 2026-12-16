@@ -24,6 +24,17 @@ export function backlogLines(view: unknown, compact = false) {
   const parsed = backlogQueue.safeParse(view);
   if (!parsed.success) return ["Backlog view unavailable on this server or CLI. See --json."];
   const lines = [`Issues & backlog (revision ${parsed.data.revision})`];
+  const { github, refresh } = parsed.data;
+  if (github && refresh) {
+    lines.push(
+      `GitHub ${github.repository}  ${github.enabled ? "enabled" : "disabled"}  ${refresh.stale ? "stale" : "fresh"}${refresh.running ? " refreshing" : ""}${refresh.partial ? " partial" : ""}  last success ${github.lastSuccess ?? "never"}  cursor ${github.cursor ?? "none"}`,
+    );
+    if (refresh.error) lines.push(`  Error ${refresh.error}`);
+    for (const change of github.changes)
+      lines.push(
+        `  ${change.key}  ${change.reason}${refresh.actionable.includes(change.key) ? "  actionable" : ""}`,
+      );
+  }
   for (const phase of parsed.data.phases) {
     lines.push(`${phase.key}  ${phase.title}`);
     for (const item of phase.entries) {
@@ -32,6 +43,11 @@ export function backlogLines(view: unknown, compact = false) {
         `  ${item.key}  ${item.planKey}  ${item.title}`,
         `    ${source ? `${source.url}  ${source.state}  checked ${source.checkedAt}` : "local"}  ${item.rationale}`,
       );
+      const info = item.github;
+      if (info) {
+        lines.push(`    Priority ${info.priority}${info.review ? `  review ${info.review}` : ""}`);
+        for (const pr of info.pulls) lines.push(`    PR #${pr.number}  ${pr.state}`);
+      }
       for (const step of item.steps) {
         lines.push(
           `    ${item.key}/${step.key}  ${step.taskId}  Plan ${step.planStatus}  Task ${step.status}  ${step.ready ? "ready" : (step.waiting ?? "")}`,
@@ -80,7 +96,7 @@ export const backlogApply: CommandDefinition = {
   name: "backlog apply",
   summary: "Apply one JSON change to the backlog at an expected revision",
   description:
-    "Use phase, template, importIssue, edit, refresh, move, moveStep, append, review, evidence or resolve. See docs/cli.md for fields. Review and gate resolution require a User login.",
+    "Use phase, template, importIssue, edit, refresh, move, moveStep, append, review, evidence, resolve, githubConfigure or githubReviewed. See docs/cli.md for fields. Review and gate resolution require a User login.",
   options: {
     project: PROJECT_OPTION,
     session: SESSION_OPTION,

@@ -20,16 +20,71 @@ const key = backlogKeySchema;
 const revision = z.int().min(0).max(2147483647);
 const position = z.int().positive().max(120);
 const rationale = markdownSchema(1024);
+export const githubRepositorySchema = z
+  .string()
+  .max(140)
+  .regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?\/[a-zA-Z0-9_.-]{1,100}$/)
+  .refine((value) => ![".", ".."].includes(value.split("/")[1] ?? ""));
 const source = z.strictObject({
-  repository: z
-    .string()
-    .max(140)
-    .regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?\/[a-zA-Z0-9_.-]{1,100}$/)
-    .refine((value) => ![".", ".."].includes(value.split("/")[1] ?? "")),
+  repository: githubRepositorySchema,
   number: z.int().positive(),
   state: z.enum(["open", "closed"]),
   checkedAt: timestampSchema,
 });
+export const MAX_BACKLOG_BODY_BYTES = 256 * 1024;
+const nodeId = z.string().regex(/^[a-zA-Z0-9_=-]{1,128}$/);
+const label = textSchema(64);
+const number = z.int().positive();
+export const githubFieldsSchema = z
+  .array(z.enum(["dependencies", "labels", "pulls"]))
+  .max(3)
+  .refine((items) => new Set(items).size === items.length);
+export const githubBindingSchema = z.strictObject({
+  repository: githubRepositorySchema,
+  repositoryId: nodeId,
+  fields: githubFieldsSchema,
+});
+const policy = z.strictObject({
+  phase: key,
+  order: z.array(number).max(120),
+  labels: z.array(label).max(32),
+  template: key.optional(),
+});
+const observation = z.strictObject({
+  issueId: nodeId,
+  updatedAt: timestampSchema,
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  labels: z.array(label).max(32),
+  blockedBy: z.array(number).max(32),
+  externalBlocker: z.boolean(),
+  pulls: z.array(z.strictObject({ number, state: z.enum(["open", "closed", "merged"]) })).max(32),
+});
+export const githubIssueSchema = observation.extend({
+  number,
+  title: planTitleSchema,
+  state: source.shape.state,
+});
+export type GithubIssue = z.infer<typeof githubIssueSchema>;
+const failure = z.enum([
+  "rate-limited",
+  "inaccessible",
+  "incomplete",
+  "provider-unavailable",
+  "reconciliation-failed",
+  "identity-mismatch",
+  "interrupted",
+]);
+export const githubSyncSchema = githubBindingSchema.extend({
+  policy,
+  enabled: z.boolean(),
+  cursor: timestampSchema.nullable(),
+  lastSuccess: timestampSchema.nullable(),
+  lease: z.strictObject({ id: idSchema, expiresAt: timestampSchema, owner: z.string() }).nullable(),
+  error: failure.nullable(),
+  changes: z.array(z.strictObject({ key, reason: textSchema(256) })).max(120),
+});
+export type GithubSync = z.infer<typeof githubSyncSchema>;
+const github = { key: z.literal("github") };
 const dependency = z
   .string()
   .max(97)
@@ -51,6 +106,22 @@ const stepInput = spec.extend({ taskId: idSchema.optional() });
 const template = z.strictObject({ key, steps: z.array(spec).min(1).max(16) });
 const link = { key, stepKey: key, url: evidenceUrlSchema };
 export const backlogChangeSchema = z.discriminatedUnion("op", [
+  githubBindingSchema.extend({
+    ...github,
+    op: z.literal("githubConfigure"),
+    enabled: z.boolean(),
+    policy: policy.optional(),
+  }),
+  z.strictObject({ ...github, op: z.literal("githubStart"), scanId: idSchema, force: z.boolean() }),
+  z.strictObject({ ...github, op: z.literal("githubFail"), scanId: idSchema, error: failure }),
+  githubBindingSchema.extend({
+    ...github,
+    op: z.literal("githubSync"),
+    scanId: idSchema,
+    issues: z.array(githubIssueSchema).max(120),
+    cursor: timestampSchema.nullable(),
+  }),
+  z.strictObject({ op: z.literal("githubReviewed"), key }),
   z.strictObject({
     op: z.literal("phase"),
     key,
@@ -108,6 +179,14 @@ const liveStep = storedStep.extend({
   updatedAt: timestampSchema,
 });
 const entryDetails = z.strictObject({
+  github: observation
+    .extend({
+      pinned: z.boolean(),
+      review: z.enum(["match", "scope"]).nullable(),
+      priority: textSchema(256),
+    })
+    .optional(),
+
   key,
   title: planTitleSchema,
   rationale,
@@ -118,6 +197,7 @@ const entryDetails = z.strictObject({
 function snapshot<T extends z.ZodType>(step: T) {
   const entry = entryDetails.extend({ steps: z.array(step).min(1).max(16) });
   return z.strictObject({
+    github: githubSyncSchema.optional(),
     templates: z.array(template).max(16),
     phases: z
       .array(z.strictObject({ key, title: planTitleSchema, entries: z.array(entry).max(120) }))
@@ -127,6 +207,15 @@ function snapshot<T extends z.ZodType>(step: T) {
 export const availableBacklogSchema = snapshot(liveStep).extend({
   kind: z.literal("issues_backlog"),
   available: z.literal(true),
+  refresh: z
+    .strictObject({
+      stale: z.boolean(),
+      partial: z.boolean(),
+      running: z.boolean(),
+      error: failure.nullable(),
+      actionable: z.array(key).max(120),
+    })
+    .optional(),
   asOf: timestampSchema,
   revision,
 });

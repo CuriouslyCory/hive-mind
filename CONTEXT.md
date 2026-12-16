@@ -63,7 +63,7 @@ The built-in scratchpad `active-threads`: the live Sessions with their focus, cl
 _Avoid_: dashboard, status (that is `hivemind status`)
 
 **Issues & backlog**:
-The built-in scratchpad `issues-backlog` shows a Project's shared queue in phase, entry and step order. Each entry records why it has priority, links one Plan and can track a GitHub issue. A local entry needs no GitHub link. External state and freshness are observations, separate from Task progress. See ADR-0033.
+The built-in scratchpad `issues-backlog` shows a Project's shared queue in phase, entry and step order. Each entry records why it has priority, links one Plan and can track a GitHub issue. A local entry needs no GitHub link. External state and freshness are observations, separate from Task progress. A Project can opt into read-only GitHub refresh for one repository. A scan updates external observations and ranks unpinned issues. A merge, deployment, verification and Task completion are separate facts. See ADR-0033 and ADR-0035.
 
 **Backlog step**:
 A brief and finish criteria for one Task, identified by a stable `entry/step` key within the Project. It can declare expected Scopes, prerequisite steps, a gate and evidence links. Templates supply initial steps. By default, planning comes first and implementation waits for approval.

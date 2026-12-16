@@ -158,6 +158,7 @@ function output(harness: Harness, result: Recorded, event: string) {
     const overview = result.briefing;
     const details = overview
       ? stringifyForTerminal({
+          github: overview.github,
           complete: overview.complete,
           overlaps: overview.overlaps,
           liveSessions: overview.liveSessions,

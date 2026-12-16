@@ -1,8 +1,14 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { CoordinationContext, Transaction } from "./coordination.ts";
+import { githubWaiting, refreshStatus } from "./github.ts";
 import { staleAt } from "./lifecycle.ts";
 import { selectTaskViews, toTaskView } from "./plan.ts";
-import { type Backlog, type BacklogStep, backlogRevision } from "./schema/backlog.ts";
+import {
+  type Backlog,
+  type BacklogEntry,
+  type BacklogStep,
+  backlogRevision,
+} from "./schema/backlog.ts";
 import { type Task, task } from "./schema/coordination.ts";
 import { event } from "./schema/event.ts";
 
@@ -67,6 +73,9 @@ export async function stepConflict(
   const steps = stepIndex(row.snapshot);
   const step = [...steps.values()].find((item) => item.taskId === current.id);
   if (!step) return null;
+  const entry = entriesOf(row.snapshot).find((item) => item.steps.includes(step));
+  const external = entry && !finishing && githubWaiting(entry);
+  if (external) return external;
   const done = await completedRequirements(tx, projectId, steps, step);
   const waiting = prerequisite(step, done);
   if (waiting || !finishing) return waiting;
@@ -76,7 +85,7 @@ export async function stepConflict(
 
 export async function readBacklog({ tx, now }: CoordinationContext, projectId: string) {
   const current = await revisionOf(tx, projectId);
-  const queue = current?.snapshot ?? { templates: [], phases: [] };
+  const queue: Backlog = current?.snapshot ?? { templates: [], phases: [] };
   const steps = stepIndex(queue);
   const ids = [...steps.values()].map((step) => step.taskId);
   const rows = ids.length
@@ -106,7 +115,7 @@ export async function readBacklog({ tx, now }: CoordinationContext, projectId: s
         .orderBy(event.taskId, desc(event.seq))
     : [];
   const lastRelease = new Map(releases.map((row) => [row.taskId, row]));
-  function live(step: BacklogStep) {
+  function live(step: BacklogStep, entry: BacklogEntry) {
     const row = byId.get(step.taskId);
     if (!row) throw new Error("Missing backlog Task");
     const { task, claim } = toTaskView(row, now);
@@ -132,7 +141,8 @@ export async function readBacklog({ tx, now }: CoordinationContext, projectId: s
         ? null
         : row.planStatus !== "active"
           ? `Plan is ${row.planStatus}`
-          : (prerequisite(step, done) ??
+          : (githubWaiting(entry) ??
+            prerequisite(step, done) ??
             (task.status === "blocked" ? "Task blocked" : claim ? "Claimed" : null));
     return {
       ...step,
@@ -152,16 +162,28 @@ export async function readBacklog({ tx, now }: CoordinationContext, projectId: s
       updatedAt: task.updatedAt.toISOString(),
     };
   }
+  const phases = queue.phases.map((phase) => ({
+    ...phase,
+    entries: phase.entries.map((entry) => ({
+      ...entry,
+      steps: entry.steps.map((step) => live(step, entry)),
+    })),
+  }));
+  const sync = queue.github;
+  const changed = new Set(sync?.changes.map((item) => item.key));
+  const actionable = phases.flatMap((phase) =>
+    phase.entries
+      .filter((entry) => changed.has(entry.key) && entry.steps.some((step) => step.ready))
+      .map((entry) => entry.key),
+  );
   return {
+    ...(sync && { github: sync, refresh: { ...refreshStatus(sync, now), actionable } }),
     kind: "issues_backlog" as const,
     available: true as const,
     asOf: now.toISOString(),
     revision: current?.revision ?? 0,
     templates: queue.templates,
-    phases: queue.phases.map((phase) => ({
-      ...phase,
-      entries: phase.entries.map((entry) => ({ ...entry, steps: entry.steps.map(live) })),
-    })),
+    phases,
   };
 }
 export type BacklogView = Awaited<ReturnType<typeof readBacklog>>;

@@ -30,11 +30,30 @@ export async function processBirth(pid: number): Promise<string | null> {
 export async function launchWorker(context: CommandContext, key: string, cwd: string) {
   const args = ["hook", "--watch", key, "--server", context.origin().origin];
   if (BUILD_TARGET === "node") args.unshift(fileURLToPath(new URL("../index.ts", import.meta.url)));
-  const { HOME, PATH, XDG_CONFIG_HOME, HIVEMIND_TOKEN, NODE_EXTRA_CA_CERTS, SSL_CERT_FILE } =
-    context.env;
+  const {
+    HOME,
+    PATH,
+    XDG_CONFIG_HOME,
+    GH_CONFIG_DIR,
+    GH_TOKEN,
+    GITHUB_TOKEN,
+    HIVEMIND_TOKEN,
+    NODE_EXTRA_CA_CERTS,
+    SSL_CERT_FILE,
+  } = context.env;
   const child = spawn(process.execPath, args, {
     cwd,
-    env: { HOME, PATH, XDG_CONFIG_HOME, HIVEMIND_TOKEN, NODE_EXTRA_CA_CERTS, SSL_CERT_FILE },
+    env: {
+      HOME,
+      PATH,
+      XDG_CONFIG_HOME,
+      GH_CONFIG_DIR,
+      GH_TOKEN,
+      GITHUB_TOKEN,
+      HIVEMIND_TOKEN,
+      NODE_EXTRA_CA_CERTS,
+      SSL_CERT_FILE,
+    },
     detached: true,
     stdio: "ignore",
   });
