@@ -101,6 +101,75 @@ describeDb("/api/v1 Sessions, Task actions, Scopes and status", () => {
     return output.session;
   }
 
+  it("isolates usage, enforces attribution and aggregates each measurement once", async () => {
+    const project = await api.createProject(owner);
+    const session = await startSession(owner.token, project);
+    const endpoint = `/projects/${project}/usage`;
+    const sample = {
+      sessionId: session.id,
+      source: "hook prompt",
+      encoding: "o200k_base",
+      measurementId: uuid(),
+      contextTokens: 100,
+      reportTokens: 0,
+      overlaps: 2,
+      heldSteps: 1,
+      handoffs: 1,
+    };
+    for (const token of [outsider.token, keyB.secret]) {
+      await expectError(call(token, endpoint), 404);
+      await expectError(call(token, endpoint, { body: sample }), 404);
+    }
+    await expectError(call(member.token, endpoint, { body: sample }), 403);
+    const record = (fields: Record<string, unknown>) =>
+      call(owner.token, endpoint, { body: { ...sample, ...fields } });
+    await expectError(record({ sessionId: (await startSession(owner.token, projectB)).id }), 404);
+    await expectError(record({ contextTokens: -1 }), 400);
+    await expectError(record({ prompt: "private" }), 400);
+    await expectError(record({ avoided: "conflict" }), 400);
+    expect(await ok(record({}))).toEqual({ recorded: true });
+    expect(await ok(record({}))).toEqual({ recorded: false });
+    await ok(record({ measurementId: uuid(), sessionId: undefined }));
+    await ok(
+      record({
+        measurementId: uuid(),
+        source: "checkpoint",
+        reportTokens: 18,
+        avoided: "duplicate-work",
+      }),
+    );
+    expect(await ok(call(member.token, endpoint))).toMatchObject({
+      projectId: project,
+      rows: [
+        { source: "checkpoint", measurements: 1, reportTokens: 18, reportedDuplicatesAvoided: 1 },
+        {
+          source: "hook prompt",
+          measurements: 2,
+          contextTokens: 200,
+          overlaps: 4,
+          heldSteps: 2,
+          handoffs: 2,
+        },
+      ],
+    });
+    expect(await ok(call(owner.token, `${endpoint}?sessionId=${session.id}`))).toMatchObject({
+      rows: [
+        { source: "checkpoint" },
+        { source: "hook prompt", measurements: 1, contextTokens: 100 },
+      ],
+    });
+    for (const filter of ["since=2100-01-01T00:00:00Z", "until=2000-01-01T00:00:00Z"]) {
+      expect(await ok(call(owner.token, `${endpoint}?${filter}`))).toEqual({
+        projectId: project,
+        rows: [],
+      });
+    }
+    expect(await ok(call(keyA.secret, `/projects/${projectA}/usage`))).toEqual({
+      projectId: projectA,
+      rows: [],
+    });
+  });
+
   async function activeTask(projectId: string, token = owner.token) {
     const { plan } = createPlanOutputSchema.parse(
       await ok(

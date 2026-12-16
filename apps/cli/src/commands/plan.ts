@@ -287,6 +287,7 @@ export const planLog: CommandDefinition = {
     );
     return {
       data: result,
+      usage: { projectId, sessionId, source: "plan log", reportText: message },
       human: [result.created ? `Logged ${result.event.id}.` : `Already logged ${result.event.id}.`],
     };
   },
@@ -338,6 +339,7 @@ export const planDecide: CommandDefinition = {
     );
     return {
       data: result,
+      usage: { projectId, sessionId, source: "plan decide", reportText: text },
       human: [
         result.created
           ? `Recorded decision ${result.event.id}.`

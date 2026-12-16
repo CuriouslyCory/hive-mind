@@ -1,0 +1,16 @@
+[
+  {
+    "procedure": "projects.usage.record",
+    "operationId": "recordUsage",
+    "method": "POST",
+    "path": "/projects/{id}/usage",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.usage.report",
+    "operationId": "usageReport",
+    "method": "GET",
+    "path": "/projects/{id}/usage",
+    "successStatus": 200
+  }
+]

@@ -4,6 +4,7 @@ import {
   MAX_ADR_UPLOAD_BODY_BYTES,
   MAX_MANAGEMENT_BODY_BYTES,
   PROJECT_KEY_PERMISSIONS,
+  USAGE_HEADER,
 } from "@hivemind/contract";
 import {
   type FakeServer,
@@ -80,7 +81,7 @@ export const ORG_B: FakeOrganization = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export async function startFakeBackend(
-  options: { organizations?: FakeOrganization[] } = {},
+  options: { organizations?: FakeOrganization[]; usage?: boolean } = {},
 ): Promise<FakeBackend> {
   const users = new Map<string, FakeUser>([
     [
@@ -121,6 +122,7 @@ export async function startFakeBackend(
   const publicKey = ({ secret: _secret, ...key }: FakeKey) => key;
 
   const handle = (request: RecordedRequest, response: ServerResponse): void | Promise<void> => {
+    if (options.usage) response.setHeader(USAGE_HEADER, "1");
     const url = new URL(request.url, "http://fake");
     const token = request.authorization?.replace(/^Bearer /, "") ?? null;
     const user = token ? users.get(token) : undefined;

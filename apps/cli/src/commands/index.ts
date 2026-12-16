@@ -50,6 +50,7 @@ import {
 } from "./session.ts";
 import { status } from "./status.ts";
 import { taskAdd, taskBlock, taskClaim, taskDone, taskRelease, taskStart } from "./task.ts";
+import { usage } from "./usage.ts";
 import { whoami } from "./whoami.ts";
 
 export const COMMANDS: readonly CommandDefinition[] = [
@@ -61,6 +62,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   keyList,
   keyRevoke,
   status,
+  usage,
   hook,
   checkpoint,
   ...harnessCommands,

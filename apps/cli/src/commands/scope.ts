@@ -151,6 +151,7 @@ export const scopeCheck: CommandDefinition = {
     }
     if (nextCursor !== null) human.push(`More: --cursor ${nextCursor}`);
     return {
+      usage: { projectId, sessionId, source: "scope check", overlaps: items.length },
       data: {
         sessionId,
         items,

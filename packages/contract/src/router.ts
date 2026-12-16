@@ -127,6 +127,12 @@ import {
   taskActionOutputSchema,
   taskPageSchema,
 } from "./task.ts";
+import {
+  recordUsageInputSchema,
+  recordUsageOutputSchema,
+  usageReportInputSchema,
+  usageReportSchema,
+} from "./usage.ts";
 
 export const API_BASE_PATH = "/api/v1";
 
@@ -646,6 +652,30 @@ export const apiContract = {
         .output(eventIterator(eventStreamFrameSchema)),
     },
 
+    usage: {
+      record: base
+        .route({
+          method: "POST",
+          path: "/projects/{id}/usage",
+          successStatus: 200,
+          operationId: "recordUsage",
+          tags: ["Usage"],
+          summary: "Record one CLI token estimate",
+        })
+        .input(recordUsageInputSchema)
+        .output(recordUsageOutputSchema),
+      report: base
+        .route({
+          method: "GET",
+          path: "/projects/{id}/usage",
+          successStatus: 200,
+          operationId: "usageReport",
+          tags: ["Usage"],
+          summary: "Group token estimates and coordination signals by source",
+        })
+        .input(usageReportInputSchema)
+        .output(usageReportSchema),
+    },
     status: base
       .route({
         method: "GET",

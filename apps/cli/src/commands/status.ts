@@ -106,6 +106,12 @@ export const status: CommandDefinition = {
     const projectId = await projectOf(context);
     const result = await (await context.api()).getProjectStatus(projectId, sessionId);
     return {
+      usage: {
+        projectId,
+        sessionId,
+        source: context.options.brief && !context.json ? "status brief" : "status",
+        overlaps: result.overlaps.length,
+      },
       data: result,
       human: context.options.brief === true ? briefLines(result) : fullLines(result),
     };

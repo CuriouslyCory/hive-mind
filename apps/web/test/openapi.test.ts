@@ -32,6 +32,7 @@ const ROUTE_FIXTURES = [
   "routes.adr.json",
   "routes.scratchpad.json",
   "routes.backlog.json",
+  "routes.usage.json",
 ];
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
@@ -291,6 +292,17 @@ describeDb("the served API", () => {
       uploadCollectionBatch: { batchIndex: 0, paths: ["README.md"] },
       finalizeCollection: {},
       reserveAdr: { adrId: crypto.randomUUID(), title: "OpenAPI", slug: "openapi" },
+      recordUsage: {
+        sessionId,
+        measurementId: crypto.randomUUID(),
+        source: "status",
+        encoding: "o200k_base",
+        contextTokens: 100,
+        reportTokens: 0,
+        overlaps: 0,
+        heldSteps: 0,
+        handoffs: 0,
+      },
       pickupWork: { sessionId, requestId: crypto.randomUUID() },
       changeBacklog: { expectedRevision: 0, change: { op: "phase", key: "now", title: "Now" } },
       createScratchpad: { scratchpadId: crypto.randomUUID(), key: "openapi", title: "OpenAPI" },

@@ -17,7 +17,9 @@ import {
   runStore,
   signalSchema,
 } from "../hooks/state.ts";
+import { stringifyForTerminal } from "../output.ts";
 import { bindingDirFor, findProjectConfig } from "../project-resolution.ts";
+import type { UsageSample } from "../usage.ts";
 import { backgroundRefresh } from "./github.ts";
 
 class RecordingFailure extends Error {}
@@ -167,7 +169,7 @@ async function record(
     run.phase === "live" &&
     (run.degraded === null || run.degraded === "scopes-incomplete")
   ) {
-    return result(run);
+    return result(projectId, run);
   }
   if (!run) {
     if (!input) throw new RecordingFailure("missing-run");
@@ -196,7 +198,7 @@ async function record(
   }
   if (terminal(run)) {
     await store.save(run);
-    return result(run);
+    return result(projectId, run);
   }
   if (finalize) {
     if (run.phase !== "ending") {
@@ -263,17 +265,18 @@ async function record(
         run.briefed = true;
         await store.save(run);
       }
-      return result(run, overview, work);
+      return result(projectId, run, overview, work);
     } catch {
       run.degraded ??= "briefing-unavailable";
       await store.save(run);
-      return result(run, undefined, work);
+      return result(projectId, run, undefined, work);
     }
   }
-  return result(run);
+  return result(projectId, run);
 }
 
 function result(
+  projectId: string,
   run: Run,
   overview?: Awaited<ReturnType<typeof briefing>>,
   work?: Awaited<ReturnType<typeof pickup>>,
@@ -281,11 +284,31 @@ function result(
   const sessionId = run.confirmed ? run.sessionId : null;
   const status = run.phase === "live" ? run.status : run.phase;
   return {
+    projectId,
     sessionId,
     status,
     degraded: run.degraded,
     briefing: overview ?? null,
     pickup: work ?? null,
+  };
+}
+
+export function briefingUsage(
+  recorded: ReturnType<typeof result>,
+  source: UsageSample["source"],
+  contextText: string,
+): UsageSample | undefined {
+  const { projectId, sessionId, briefing } = recorded;
+  if (!sessionId || !contextText) return undefined;
+  return {
+    projectId,
+    sessionId,
+    source: recorded.pickup?.status === "conflict" ? "hook pickup conflict" : source,
+    contextText,
+    overlaps: briefing?.overlaps.length ?? 0,
+    heldSteps:
+      briefing?.steps.filter((step) => step.holder && step.holder !== sessionId).length ?? 0,
+    handoffs: briefing?.handoffs.length ?? 0,
   };
 }
 
@@ -477,9 +500,18 @@ export const hook: CommandDefinition = {
         await watch(context, context.options.watch);
         return { data: {}, human: [] };
       }
-      const data = await callback(bounded(context));
+      const recorded = await callback(bounded(context));
+      const { projectId, ...data } = recorded;
+      const usage =
+        data.briefing || data.pickup
+          ? briefingUsage(
+              recorded,
+              "hook adapter",
+              stringifyForTerminal({ briefing: data.briefing, pickup: data.pickup }),
+            )
+          : undefined;
       if (data.degraded) context.report.warn(`Hook recording degraded (${data.degraded}).`);
-      return { data, human: [JSON.stringify(data)] };
+      return { usage, data, human: [JSON.stringify(data)] };
     } catch (error) {
       const degraded = recordingFailure(error);
       context.report.warn(`Hook recording degraded (${degraded}).`);
