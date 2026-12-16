@@ -1,6 +1,12 @@
-import { BacklogError, changeBacklog as change, backlogHistory as history } from "@hivemind/db";
+import {
+  BacklogError,
+  changeBacklog as change,
+  backlogHistory as history,
+  pickupWork,
+  recommendWork,
+} from "@hivemind/db";
 import { apiError } from "./authorize";
-import { authorizeProject, coordinationError } from "./coordination-auth";
+import { authorizeProject, coordinationError, lifecycleError } from "./coordination-auth";
 import { toEventDto } from "./coordination-dto";
 import { api } from "./implementer";
 
@@ -54,5 +60,36 @@ export const backlogHistory = api.projects.backlog.history.handler(
       stepKey: event.payload.stepKey,
       key: event.payload.key,
     };
+  },
+);
+
+export const recommend = api.projects.backlog.recommend.handler(
+  async ({ input, context: { db, principal } }) => {
+    await authorizeProject(db, principal, input.id, [...BACKLOG_READ, "scope:read"]);
+    return recommendWork(db, input.id, input.limit);
+  },
+);
+export const pickup = api.projects.backlog.pickup.handler(
+  async ({ input, context: { db, principal } }) => {
+    const access = await authorizeProject(db, principal, input.id, [
+      ...BACKLOG_READ,
+      "scope:read",
+      "task:write",
+      "session:write",
+      "scope:write",
+    ]);
+    try {
+      const { id, ...request } = input;
+      const result = await pickupWork(db, {
+        ...request,
+        projectId: id,
+        principal: access.principal,
+      });
+      if (result.status !== "ok") throw lifecycleError(result, () => apiError("NOT_FOUND"));
+      return result.data;
+    } catch (error) {
+      if (error instanceof BacklogError) throw apiError(error.code, error.message);
+      throw error;
+    }
   },
 );

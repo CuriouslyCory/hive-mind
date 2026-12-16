@@ -156,43 +156,50 @@ export async function addDeclaredScope(
   return withAuthorizedCoordinationLock(db, input, async (context) => {
     const access = await ownLiveSession(context, input);
     if (access.status !== "ok") return access;
-    const { tx, now } = context;
+    const result = await declareScopes(context, input, [value]);
+    if (result.status !== "ok") return result;
+    const row = result.scopes.find((row) => row.value === value);
+    if (!row) throw new Error("Missing declared Scope");
+    return { status: "ok", scope: row, created: result.created };
+  });
+}
 
-    const [existing] = await tx
-      .select()
-      .from(scope)
-      .where(
-        and(
-          eq(scope.sessionId, input.sessionId),
-          eq(scope.source, "declared"),
-          eq(scope.value, value),
-        ),
-      )
-      .limit(1);
-    if (existing) return { status: "ok", scope: existing, created: false };
-
-    const [declared] = await tx
-      .select({ n: count() })
-      .from(scope)
-      .where(and(eq(scope.sessionId, input.sessionId), eq(scope.source, "declared")));
-    if ((declared?.n ?? 0) >= MAX_DECLARED_SCOPES_PER_SESSION) {
-      return conflict(
-        "declared_capacity",
-        `Session ${input.sessionId} already has ${MAX_DECLARED_SCOPES_PER_SESSION} declared Scopes; remove one first.`,
-      );
-    }
-
-    const [row] = await tx
-      .insert(scope)
-      .values({
+export async function declareScopes(
+  { tx, now }: CoordinationContext,
+  input: OwnSessionInput,
+  patterns: string[],
+): Promise<ScopeStoreOutcome<{ scopes: Scope[]; created: boolean }>> {
+  const values = new Set<string>();
+  for (const pattern of patterns) {
+    const normalized = normalizeDeclaredPattern(pattern);
+    if (normalized.status === "invalid") return normalized;
+    values.add(normalized.pattern);
+  }
+  const existing = await tx
+    .select()
+    .from(scope)
+    .where(and(eq(scope.sessionId, input.sessionId), eq(scope.source, "declared")));
+  for (const row of existing) values.delete(row.value);
+  if (!values.size) return { status: "ok", scopes: existing, created: false };
+  if (existing.length + values.size > MAX_DECLARED_SCOPES_PER_SESSION) {
+    return conflict(
+      "declared_capacity",
+      `Session ${input.sessionId} would exceed ${MAX_DECLARED_SCOPES_PER_SESSION} declared Scopes. Remove unused Scopes first.`,
+    );
+  }
+  const rows = await tx
+    .insert(scope)
+    .values(
+      [...values].map((value) => ({
         projectId: input.projectId,
         sessionId: input.sessionId,
-        source: "declared",
+        source: "declared" as const,
         value,
         createdAt: now,
-      })
-      .returning();
-    if (!row) throw new Error("scope insert returned no row");
+      })),
+    )
+    .returning();
+  for (const row of rows) {
     await insertEvent(tx, {
       projectId: input.projectId,
       type: "scope.added",
@@ -201,8 +208,8 @@ export async function addDeclaredScope(
       sessionId: input.sessionId,
       now,
     });
-    return { status: "ok", scope: row, created: true };
-  });
+  }
+  return { status: "ok", scopes: rows, created: true };
 }
 
 export interface RemoveScopeInput extends OwnSessionInput {
@@ -1010,29 +1017,11 @@ export async function summarizeProjectOverlaps(
   const sessionLimit = pageLimit(input.sessionLimit);
   const overlapLimit = pageLimit(input.overlapLimit);
 
-  const fetched = await tx
-    .select(sessionColumns)
-    .from(agentSession)
-    .where(and(eq(agentSession.projectId, input.projectId), liveSessionCondition(now)))
-    .orderBy(asc(agentSession.id))
-    .limit(sessionLimit + 1);
-  const sessions = fetched.slice(0, sessionLimit);
-  const rows =
-    sessions.length < 2
-      ? []
-      : await tx
-          .select()
-          .from(scope)
-          .where(
-            and(
-              eq(scope.projectId, input.projectId),
-              inArray(
-                scope.sessionId,
-                sessions.map((session) => session.id),
-              ),
-            ),
-          )
-          .orderBy(asc(scope.sessionId), asc(scope.source), asc(scope.value));
+  const { sessions, rows, capped } = await readLiveScopes(
+    { tx, now },
+    input.projectId,
+    sessionLimit,
+  );
 
   const context = new ScopeMatchContext();
   const items: ScopeOverlapItem[] = [];
@@ -1054,7 +1043,7 @@ export async function summarizeProjectOverlaps(
     }
   });
   if (sessions.length > 1) reasons.push(...scopeIncompleteReason(sessions));
-  if (fetched.length > sessionLimit) reasons.push({ kind: "sessions_capped", limit: sessionLimit });
+  if (capped) reasons.push({ kind: "sessions_capped", limit: sessionLimit });
   if (items.length > overlapLimit) reasons.push({ kind: "results_continued" });
 
   return {
@@ -1065,4 +1054,43 @@ export async function summarizeProjectOverlaps(
     incompleteSessionIds: sessions.filter((s) => !isScopeComplete(s)).map((s) => s.id),
     warning: overlapWarning(reasons),
   };
+}
+
+export async function readLiveScopes(
+  { tx, now }: CoordinationContext,
+  projectId: string,
+  sessionLimit: number,
+  exclude?: string,
+) {
+  const fetched = await tx
+    .select(sessionColumns)
+    .from(agentSession)
+    .where(
+      and(
+        eq(agentSession.projectId, projectId),
+        liveSessionCondition(now),
+        exclude ? ne(agentSession.id, exclude) : undefined,
+      ),
+    )
+    .orderBy(asc(agentSession.id))
+    .limit(sessionLimit + 1);
+  const sessions = fetched.slice(0, sessionLimit);
+  const rows =
+    sessions.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(scope)
+          .where(
+            and(
+              eq(scope.projectId, projectId),
+              inArray(
+                scope.sessionId,
+                sessions.map((session) => session.id),
+              ),
+            ),
+          )
+          .orderBy(asc(scope.sessionId), asc(scope.source), asc(scope.value));
+
+  return { sessions, rows, capped: fetched.length > sessionLimit };
 }

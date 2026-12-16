@@ -259,27 +259,37 @@ export async function attachSession(
       return notFound;
     }
 
-    if (session.attachedPlanId === planId && session.attachedTaskId === taskId) {
-      return { status: "ok", session, changed: false };
-    }
-    const [row] = await tx
-      .update(agentSession)
-      .set({ attachedPlanId: planId, attachedTaskId: taskId, updatedAt: now })
-      .where(eq(agentSession.id, session.id))
-      .returning();
-    if (!row) throw new Error("agent_session update returned no row");
-    await insertEvent(tx, {
-      projectId: input.projectId,
-      type: "session.attached",
-      payload: { previousPlanId: session.attachedPlanId, previousTaskId: session.attachedTaskId },
-      actor: { ...input.principal, sessionId: session.id },
-      planId,
-      taskId,
-      sessionId: session.id,
-      now,
-    });
-    return { status: "ok", session: sessionState(row, now), changed: true };
+    return setSessionFocus({ tx, now }, input, session, planId, taskId);
   });
+}
+
+export async function setSessionFocus(
+  { tx, now }: CoordinationContext,
+  input: OwnedSessionRef,
+  session: SessionState,
+  planId: string | null,
+  taskId: string | null,
+): Promise<{ status: "ok"; session: SessionState; changed: boolean }> {
+  if (session.attachedPlanId === planId && session.attachedTaskId === taskId) {
+    return { status: "ok", session, changed: false };
+  }
+  const [row] = await tx
+    .update(agentSession)
+    .set({ attachedPlanId: planId, attachedTaskId: taskId, updatedAt: now })
+    .where(eq(agentSession.id, session.id))
+    .returning();
+  if (!row) throw new Error("agent_session update returned no row");
+  await insertEvent(tx, {
+    projectId: input.projectId,
+    type: "session.attached",
+    payload: { previousPlanId: session.attachedPlanId, previousTaskId: session.attachedTaskId },
+    actor: { ...input.principal, sessionId: session.id },
+    planId,
+    taskId,
+    sessionId: session.id,
+    now,
+  });
+  return { status: "ok", session: sessionState(row, now), changed: true };
 }
 
 export interface CollectionGenerationState {

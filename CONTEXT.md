@@ -68,6 +68,9 @@ The built-in scratchpad `issues-backlog` shows a Project's shared queue in phase
 **Backlog step**:
 A brief and finish criteria for one Task, identified by a stable `entry/step` key within the Project. It can declare expected Scopes, prerequisite steps, a gate and evidence links. Templates supply initial steps. By default, planning comes first and implementation waits for approval.
 
+**Recommendation and pickup**:
+A recommendation ranks ready backlog steps alongside live work without reserving them. Pickup claims and starts one exact step or the best eligible one for an owned live Session, attaches focus and declares expected Scopes. See ADR-0034.
+
 **Gate**:
 A required decision or external verification. A User resolves it with an explicit backlog change and evidence link. The revision and Event identify who resolved it and when. Only a Task's claim holder can finish the Task.
 

@@ -2,53 +2,26 @@ import {
   backlogChangeSchema,
   ISSUES_BACKLOG_KEY,
   MAX_MANAGEMENT_BODY_BYTES,
+  stepRefSchema,
 } from "@hivemind/contract";
-import { z } from "zod";
+import { backlogQueue, type WorkBrief } from "../client.ts";
 import type { CommandDefinition } from "../command.ts";
 import { usageError } from "../errors.ts";
 import { readTextFlags } from "../text-input.ts";
 import {
+  createWithRecovery,
+  creationId,
+  idOption,
   optionalSessionOf,
   PROJECT_OPTION,
   projectOf,
   SESSION_OPTION,
+  sessionOf,
   stringOption,
 } from "./coordination.ts";
 
-const step = z.looseObject({
-  key: z.string(),
-  taskId: z.string(),
-  status: z.string(),
-  planStatus: z.string(),
-  ready: z.boolean(),
-  waiting: z.string().nullable(),
-  claim: z.looseObject({ sessionId: z.string(), leaseExpiresAt: z.string() }).nullable(),
-  recovery: z.looseObject({ sessionId: z.string(), at: z.string() }).nullable(),
-  brief: z.string(),
-  finish: z.string(),
-  scopes: z.array(z.string()).optional(),
-  requires: z.array(z.string()).optional(),
-  evidence: z.array(z.string()),
-  resolution: z
-    .looseObject({ userId: z.string(), url: z.string(), revision: z.number() })
-    .nullable(),
-  blockedReason: z.string().nullable(),
-});
-const entry = z.looseObject({
-  key: z.string(),
-  title: z.string(),
-  planKey: z.string(),
-  rationale: z.string(),
-  source: z.looseObject({ url: z.string(), state: z.string(), checkedAt: z.string() }).nullable(),
-  steps: z.array(step),
-});
-const queue = z.looseObject({
-  revision: z.number(),
-  phases: z.array(z.looseObject({ key: z.string(), title: z.string(), entries: z.array(entry) })),
-});
-
 export function backlogLines(view: unknown, compact = false) {
-  const parsed = queue.safeParse(view);
+  const parsed = backlogQueue.safeParse(view);
   if (!parsed.success) return ["Backlog view unavailable on this server or CLI. See --json."];
   const lines = [`Issues & backlog (revision ${parsed.data.revision})`];
   for (const phase of parsed.data.phases) {
@@ -183,5 +156,99 @@ export const backlogHistory: CommandDefinition = {
         JSON.stringify(result.snapshot, null, 2),
       ],
     };
+  },
+};
+
+function workLines({
+  ref,
+  priority,
+  phase,
+  entry,
+  step,
+  scope,
+  external,
+  handoff,
+  prerequisites,
+}: WorkBrief) {
+  const lines = [
+    `${ref}  ${phase} #${priority}  ${entry.planKey}  ${entry.title}`,
+    `  Task ${step.taskId}  ${entry.rationale}`,
+    `  ${step.brief}`,
+    `  Finish: ${step.finish}`,
+  ];
+  if (step.claim)
+    lines.push(`  Claimed by ${step.claim.sessionId} until ${step.claim.leaseExpiresAt}`);
+  if (entry.source)
+    lines.push(
+      `  ${entry.source.url}  ${entry.source.state}  ${external} (checked ${entry.source.checkedAt})`,
+    );
+  if (step.scopes?.length) lines.push(`  Expected Scopes: ${step.scopes.join(", ")}`);
+  const match = scope.overlap;
+  if (match)
+    lines.push(
+      `  Overlap with ${match.against}: ${match.pattern} matches ${match.source} ${JSON.stringify(match.value)} at ${JSON.stringify(match.witness)}`,
+    );
+  else if (!scope.gaps.length) lines.push("  No Scope overlap found.");
+  for (const gap of scope.gaps) lines.push(`  Scope check incomplete: ${gap}`);
+  for (const prerequisite of prerequisites)
+    lines.push(`  Requires ${prerequisite.ref}  ${prerequisite.evidence.join(" ")}`);
+  if (step.gate) lines.push(`  ${step.gate.kind}: ${step.gate.reason}  ${step.resolution?.url}`);
+  if (step.recovery)
+    lines.push(
+      `  Previous Session ${step.recovery.sessionId} (claim ended ${step.recovery.at})`,
+      `  ${handoff?.intent}  ${handoff?.summary ?? "No final summary."}`,
+    );
+  for (const url of step.evidence) lines.push(`  Evidence: ${url}`);
+  return lines;
+}
+
+export const backlogRecommend: CommandDefinition = {
+  name: "backlog recommend",
+  summary: "Rank ready steps alongside live work without claiming anything",
+  examples: ["hivemind backlog recommend --limit 2 --json"],
+  options: {
+    project: PROJECT_OPTION,
+    limit: { type: "string", valueName: "n", description: "Number of picks, 1 to 3 (default 3)" },
+  },
+  async run(context) {
+    const limit = stringOption(context, "limit") ?? "3";
+    if (!/^[123]$/.test(limit)) throw usageError("--limit must be 1, 2 or 3.");
+    const id = await projectOf(context);
+    const data = await (await context.api()).recommendWork(id, Number(limit));
+    const human = [`Recommendations at revision ${data.revision} (unclaimed)`];
+    if (data.noWork) human.push(data.noWork.reason, data.noWork.nextCheck);
+    for (const [index, item] of data.recommendations.entries()) {
+      const [title, ...details] = workLines(item);
+      human.push(`${index + 1}. ${title}`, ...details);
+    }
+    for (const item of data.skipped)
+      human.push(`Skipped ${item.ref}  ${item.reason}  ${item.nextCheck}`);
+    return { data, human };
+  },
+};
+
+export const backlogPickup: CommandDefinition = {
+  name: "backlog pickup",
+  summary: "Claim, focus and start one exact step or the best available step",
+  args: [{ name: "entry/step", description: "Exact step to pick up (default best available)" }],
+  options: { project: PROJECT_OPTION, session: SESSION_OPTION, id: idOption("pickup") },
+  examples: ["hivemind backlog pickup docs/verify", "hivemind backlog pickup --json"],
+  async run(context) {
+    const target = context.args[0];
+    if (target !== undefined && !stepRefSchema.safeParse(target).success)
+      throw usageError("Expected an exact entry/step key.");
+    const sessionId = sessionOf(context);
+    const requestId = creationId(context);
+    const id = await projectOf(context);
+    const api = await context.api();
+    const data = await createWithRecovery(
+      context,
+      { what: "pickup", id: requestId, inspect: `hivemind backlog show --project ${id}` },
+      () => api.pickupWork(id, { sessionId, requestId, target }),
+    );
+    const human = [`${data.replayed ? "Replayed pickup" : "Pickup"} ${requestId}`];
+    if (data.picked) human.push(...workLines(data.picked));
+    if (data.noWork) human.push(data.noWork.reason, data.noWork.nextCheck);
+    return { data, human };
   },
 };

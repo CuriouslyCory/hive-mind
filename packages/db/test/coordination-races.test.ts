@@ -2,10 +2,12 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   blockTask,
+  changeBacklog,
   claimTask,
   doneTask,
   endSession,
   heartbeatSession,
+  pickupWork,
   releaseTask,
   startTask,
 } from "../src/index.ts";
@@ -81,6 +83,48 @@ async function queueBehindLock<T>(
 }
 
 describeDb("coordination races", () => {
+  it("picks from the order and claims committed while waiting for the Project lock", async () => {
+    const { project, principal, sessions } = await setup(2);
+    const writer = { projectId: project.id, principal };
+    const db = testDb.db;
+    await changeBacklog(db, {
+      ...writer,
+      expectedRevision: 0,
+      change: { op: "phase", key: "now", title: "Now" },
+    });
+    await changeBacklog(db, {
+      ...writer,
+      expectedRevision: 1,
+      change: {
+        op: "importIssue",
+        key: "docs",
+        phase: "now",
+        title: "Guides",
+        rationale: "Release",
+        steps: ["one", "two"].map((key) => ({ key, brief: key, finish: "Link review" })),
+      },
+    });
+    const order = await queueBehindLock<string | undefined>(project.id, [
+      async (pool) => {
+        const result = await changeBacklog(pools.db(pool), {
+          ...writer,
+          expectedRevision: 2,
+          change: { op: "moveStep", key: "docs", stepKey: "two", position: 1 },
+        });
+        return result.status;
+      },
+      ...sessions.map((session) => async (pool: number) => {
+        const result = await pickupWork(pools.db(pool), {
+          ...writer,
+          requestId: uuid(),
+          sessionId: session.id,
+        });
+        return result.status === "ok" ? result.data.picked?.ref : result.status;
+      }),
+    ]);
+    expect(order).toEqual(["ok", "docs/two", "docs/one"]);
+  });
+
   it("simultaneous claims have exactly one winner", async () => {
     const { project, task, sessions, as } = await setup(6);
     const results = await queueBehindLock(

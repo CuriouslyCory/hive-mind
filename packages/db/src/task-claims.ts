@@ -126,94 +126,101 @@ export async function claimTask(
   db: Db,
   input: TaskActionInput & { steal?: boolean },
 ): Promise<TaskActionResult<{ stolenFromSessionId: string | null }>> {
-  return taskAction<{ stolenFromSessionId: string | null }>(db, input, async (context) => {
-    const { tx, now } = context;
-    const loaded = await loadAction(context, input);
-    if (loaded.status !== "ok") return loaded;
-    const { session, task: before, holder } = loaded;
-    const notLive = notLiveSessionConflict(session);
-    if (notLive) return notLive;
-    if (loaded.planStatus !== "active") {
-      return conflict(
-        `The Plan is ${loaded.planStatus}; Tasks can be claimed only in an active Plan.`,
-      );
-    }
-    if (before.status === "done") return conflict("The Task is done.");
-    if (holder?.id === session.id && isClaimUsable(before, holder, now)) {
-      return { status: "ok", task: before, changed: false, stolenFromSessionId: null };
-    }
+  return taskAction<{ stolenFromSessionId: string | null }>(db, input, (context) =>
+    claimTaskLocked(context, input),
+  );
+}
 
-    const waiting = await stepConflict(tx, input.projectId, before.id, false);
-    if (waiting) return conflict(waiting);
-    const eligible = input.steal ? sql`true` : claimableCondition(now);
-    const leaseExpiresAt = new Date(now.getTime() + CLAIM_LEASE_MS);
-    const [claimed] = await tx
-      .update(task)
-      .set({ claimedBySessionId: session.id, claimedAt: now, leaseExpiresAt, updatedAt: now })
-      .where(
-        and(
-          eq(task.id, before.id),
-          eq(task.projectId, input.projectId),
-          ne(task.status, "done"),
-          sql`exists (select 1 from ${plan} where ${plan.id} = ${task.planId} and ${plan.status} = 'active')`,
-          eligible,
-        ),
-      )
-      .returning();
-    if (!claimed) return notHolderConflict(loaded, now);
+export async function claimTaskLocked(
+  context: CoordinationContext,
+  input: TaskActionInput & { steal?: boolean },
+): Promise<TaskActionOutcome<{ stolenFromSessionId: string | null }>> {
+  const { tx, now } = context;
+  const loaded = await loadAction(context, input);
+  if (loaded.status !== "ok") return loaded;
+  const { session, task: before, holder } = loaded;
+  const notLive = notLiveSessionConflict(session);
+  if (notLive) return notLive;
+  if (loaded.planStatus !== "active") {
+    return conflict(
+      `The Plan is ${loaded.planStatus}; Tasks can be claimed only in an active Plan.`,
+    );
+  }
+  if (before.status === "done") return conflict("The Task is done.");
+  if (holder?.id === session.id && isClaimUsable(before, holder, now)) {
+    return { status: "ok", task: before, changed: false, stolenFromSessionId: null };
+  }
 
-    let stolenFromSessionId: string | null = null;
-    const actor = { ...input.principal, sessionId: session.id };
-    if (holder && before.leaseExpiresAt) {
-      if (holder.id !== session.id && isClaimUsable(before, holder, now)) {
-        stolenFromSessionId = holder.id;
-        await insertEvent(tx, {
-          projectId: input.projectId,
-          type: "task.released",
-          payload: { reason: "stolen" },
-          actor,
-          planId: before.planId,
-          taskId: before.id,
-          sessionId: holder.id,
-          now,
-        });
-      } else {
-        const holderState = sessionState(holder, now);
-        const leaseLapsed = before.leaseExpiresAt.getTime() <= now.getTime();
-        const reason = leaseLapsed
-          ? "lease_expired"
-          : holderState.effectiveStatus === "stale"
-            ? "session_stale"
-            : "session_abandoned";
-        await insertEvent(tx, {
-          projectId: input.projectId,
-          type: "task.released",
-          payload: { reason },
-          actor: { kind: "system" },
-          planId: before.planId,
-          taskId: before.id,
-          sessionId: holder.id,
-          now,
-          effectiveAt: leaseLapsed
-            ? before.leaseExpiresAt
-            : reason === "session_stale"
-              ? staleAt(holder)
-              : abandonedAt(holder),
-        });
-      }
+  const waiting = await stepConflict(tx, input.projectId, before, false);
+  if (waiting) return conflict(waiting);
+  const eligible = input.steal ? sql`true` : claimableCondition(now);
+  const leaseExpiresAt = new Date(now.getTime() + CLAIM_LEASE_MS);
+  const [claimed] = await tx
+    .update(task)
+    .set({ claimedBySessionId: session.id, claimedAt: now, leaseExpiresAt, updatedAt: now })
+    .where(
+      and(
+        eq(task.id, before.id),
+        eq(task.projectId, input.projectId),
+        ne(task.status, "done"),
+        sql`exists (select 1 from ${plan} where ${plan.id} = ${task.planId} and ${plan.status} = 'active')`,
+        eligible,
+      ),
+    )
+    .returning();
+  if (!claimed) return notHolderConflict(loaded, now);
+
+  let stolenFromSessionId: string | null = null;
+  const actor = { ...input.principal, sessionId: session.id };
+  if (holder && before.leaseExpiresAt) {
+    if (holder.id !== session.id && isClaimUsable(before, holder, now)) {
+      stolenFromSessionId = holder.id;
+      await insertEvent(tx, {
+        projectId: input.projectId,
+        type: "task.released",
+        payload: { reason: "stolen" },
+        actor,
+        planId: before.planId,
+        taskId: before.id,
+        sessionId: holder.id,
+        now,
+      });
+    } else {
+      const holderState = sessionState(holder, now);
+      const leaseLapsed = before.leaseExpiresAt.getTime() <= now.getTime();
+      const reason = leaseLapsed
+        ? "lease_expired"
+        : holderState.effectiveStatus === "stale"
+          ? "session_stale"
+          : "session_abandoned";
+      await insertEvent(tx, {
+        projectId: input.projectId,
+        type: "task.released",
+        payload: { reason },
+        actor: { kind: "system" },
+        planId: before.planId,
+        taskId: before.id,
+        sessionId: holder.id,
+        now,
+        effectiveAt: leaseLapsed
+          ? before.leaseExpiresAt
+          : reason === "session_stale"
+            ? staleAt(holder)
+            : abandonedAt(holder),
+      });
     }
-    await insertEvent(tx, {
-      projectId: input.projectId,
-      type: "task.claimed",
-      payload: { stolenFromSessionId, leaseExpiresAt: leaseExpiresAt.toISOString() },
-      actor,
-      planId: claimed.planId,
-      taskId: claimed.id,
-      sessionId: session.id,
-      now,
-    });
-    return { status: "ok", task: claimed, changed: true, stolenFromSessionId };
+  }
+  await insertEvent(tx, {
+    projectId: input.projectId,
+    type: "task.claimed",
+    payload: { stolenFromSessionId, leaseExpiresAt: leaseExpiresAt.toISOString() },
+    actor,
+    planId: claimed.planId,
+    taskId: claimed.id,
+    sessionId: session.id,
+    now,
   });
+  return { status: "ok", task: claimed, changed: true, stolenFromSessionId };
 }
 
 export async function releaseTask(db: Db, input: TaskActionInput): Promise<TaskActionResult> {
@@ -245,52 +252,57 @@ export async function releaseTask(db: Db, input: TaskActionInput): Promise<TaskA
 }
 
 export async function startTask(db: Db, input: TaskActionInput): Promise<TaskActionResult> {
-  return taskAction<object>(db, input, async (context) => {
-    const { tx, now } = context;
-    const loaded = await loadAction(context, input);
-    if (loaded.status !== "ok") return loaded;
-    const { session, task: before } = loaded;
-    const notLive = notLiveSessionConflict(session);
-    if (notLive) return notLive;
-    if (loaded.planStatus !== "active") {
-      return conflict(
-        `The Plan is ${loaded.planStatus}; Tasks can be started only in an active Plan.`,
-      );
-    }
-    if (before.status === "done") return conflict("The Task is done.");
-    const holds = loaded.holder?.id === session.id && isClaimUsable(before, loaded.holder, now);
-    if (holds && before.status === "in_progress") {
-      return { status: "ok", task: before, changed: false };
-    }
+  return taskAction<object>(db, input, (context) => startTaskLocked(context, input));
+}
 
-    const waiting = await stepConflict(tx, input.projectId, before.id, false);
-    if (waiting) return conflict(waiting);
-    const [started] = await tx
-      .update(task)
-      .set({ status: "in_progress", blockReason: null, blockedAt: null, updatedAt: now })
-      .where(
-        and(
-          eq(task.id, before.id),
-          heldBy(session.id, now),
-          inArray(task.status, ["todo", "blocked"]),
-        ),
-      )
-      .returning();
-    if (started) {
-      await insertEvent(tx, {
-        projectId: input.projectId,
-        type: "task.started",
-        payload: { from: before.status },
-        actor: { ...input.principal, sessionId: session.id },
-        planId: started.planId,
-        taskId: started.id,
-        sessionId: session.id,
-        now,
-      });
-      return { status: "ok", task: started, changed: true };
-    }
-    return notHolderConflict(loaded, now);
-  });
+export async function startTaskLocked(
+  context: CoordinationContext,
+  input: TaskActionInput,
+): Promise<TaskActionOutcome<object>> {
+  const { tx, now } = context;
+  const loaded = await loadAction(context, input);
+  if (loaded.status !== "ok") return loaded;
+  const { session, task: before } = loaded;
+  const notLive = notLiveSessionConflict(session);
+  if (notLive) return notLive;
+  if (loaded.planStatus !== "active") {
+    return conflict(
+      `The Plan is ${loaded.planStatus}; Tasks can be started only in an active Plan.`,
+    );
+  }
+  if (before.status === "done") return conflict("The Task is done.");
+  const holds = loaded.holder?.id === session.id && isClaimUsable(before, loaded.holder, now);
+  if (holds && before.status === "in_progress") {
+    return { status: "ok", task: before, changed: false };
+  }
+
+  const waiting = await stepConflict(tx, input.projectId, before, false);
+  if (waiting) return conflict(waiting);
+  const [started] = await tx
+    .update(task)
+    .set({ status: "in_progress", blockReason: null, blockedAt: null, updatedAt: now })
+    .where(
+      and(
+        eq(task.id, before.id),
+        heldBy(session.id, now),
+        inArray(task.status, ["todo", "blocked"]),
+      ),
+    )
+    .returning();
+  if (started) {
+    await insertEvent(tx, {
+      projectId: input.projectId,
+      type: "task.started",
+      payload: { from: before.status },
+      actor: { ...input.principal, sessionId: session.id },
+      planId: started.planId,
+      taskId: started.id,
+      sessionId: session.id,
+      now,
+    });
+    return { status: "ok", task: started, changed: true };
+  }
+  return notHolderConflict(loaded, now);
 }
 
 export async function blockTask(
@@ -349,7 +361,7 @@ export async function doneTask(db: Db, input: TaskActionInput): Promise<TaskActi
     const closed = closedPlanConflict(loaded.planStatus);
     if (closed) return closed;
 
-    const waiting = await stepConflict(tx, input.projectId, before.id, true);
+    const waiting = await stepConflict(tx, input.projectId, before, true);
     if (waiting) return conflict(waiting);
     const [done] = await tx
       .update(task)

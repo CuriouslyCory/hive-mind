@@ -140,6 +140,7 @@ export {
   SESSION_STALE_AFTER_MS,
   type SessionLiveness,
 } from "./liveness.ts";
+export { pickupWork } from "./pickup.ts";
 export {
   type AddTaskOutcome,
   type AppendPlanLogOutcome,
@@ -198,6 +199,7 @@ export {
   type DbOrTransaction,
   type ProjectInput,
 } from "./project.ts";
+export { recommendWork } from "./recommend.ts";
 export {
   ADR_STATES,
   ADR_STATUSES,

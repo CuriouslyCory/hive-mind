@@ -3,7 +3,7 @@ import type { CoordinationContext, Transaction } from "./coordination.ts";
 import { staleAt } from "./lifecycle.ts";
 import { selectTaskViews, toTaskView } from "./plan.ts";
 import { type Backlog, type BacklogStep, backlogRevision } from "./schema/backlog.ts";
-import { task } from "./schema/coordination.ts";
+import { type Task, task } from "./schema/coordination.ts";
 import { event } from "./schema/event.ts";
 
 export async function revisionOf(tx: Transaction, projectId: string, revision?: number) {
@@ -59,21 +59,19 @@ export async function completedRequirements(
 export async function stepConflict(
   tx: Transaction,
   projectId: string,
-  taskId: string,
+  current: Task,
   finishing: boolean,
 ) {
   const row = await revisionOf(tx, projectId);
   if (!row) return null;
   const steps = stepIndex(row.snapshot);
-  const step = [...steps.values()].find((item) => item.taskId === taskId);
+  const step = [...steps.values()].find((item) => item.taskId === current.id);
   if (!step) return null;
   const done = await completedRequirements(tx, projectId, steps, step);
-  return (
-    prerequisite(step, done) ??
-    (finishing && !step.evidence.length
-      ? "Record evidence for this backlog step before finishing it."
-      : null)
-  );
+  const waiting = prerequisite(step, done);
+  if (waiting || !finishing) return waiting;
+  if (current.status !== "in_progress") return "Start this backlog step before finishing it.";
+  return step.evidence.length ? null : "Record evidence for this backlog step before finishing it.";
 }
 
 export async function readBacklog({ tx, now }: CoordinationContext, projectId: string) {

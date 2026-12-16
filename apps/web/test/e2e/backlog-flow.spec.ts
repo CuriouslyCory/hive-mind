@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { availableBacklogSchema, backlogHistorySchema } from "@hivemind/contract";
+import {
+  availableBacklogSchema,
+  backlogHistorySchema,
+  pickupSchema,
+  recommendationsSchema,
+} from "@hivemind/contract";
 import { expect, test } from "@playwright/test";
 import pg from "pg";
 import { cliRunner, failure, okData } from "./cli-runner";
@@ -130,7 +135,34 @@ test("a CLI planning handoff survives reorder, replay and reopening", async () =
       ready: true,
       resolution: { userId: user.id, revision: 11, url },
     });
-    okData(await task("claim", implement.taskId));
+    const ranked = recommendationsSchema.parse(
+      okData(await run("backlog", "recommend", "--limit", "2")),
+    );
+    expect(ranked.recommendations).toHaveLength(2);
+    expect(ranked.recommendations[0]).toMatchObject({
+      ref: "docs/verify",
+      external: "stale",
+      entry: { source: { state: "closed" } },
+    });
+    const requestId = crypto.randomUUID();
+    const pickup = async () =>
+      pickupSchema.parse(
+        okData(
+          await run("backlog", "pickup", "ship/implement", "--session", session, "--id", requestId),
+        ),
+      );
+    expect(await pickup()).toMatchObject({
+      replayed: false,
+      picked: {
+        ref: "ship/implement",
+        prerequisites: [{ ref: "ship/plan", evidence: [url] }],
+        step: { status: "in_progress", claim: { sessionId: session } },
+      },
+    });
+    expect(await pickup()).toMatchObject({ replayed: true, picked: { ref: "ship/implement" } });
+    expect(okData(await run("backlog", "pickup", "--session", session))).toMatchObject({
+      picked: { ref: "docs/verify" },
+    });
   } finally {
     await pool.end();
     rmSync(home, { recursive: true, force: true });
