@@ -25,8 +25,10 @@ test("the skip link moves focus to the sign-in card", async ({ page }) => {
   await expect(skip).toBeInViewport();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
+  const signIn = page.getByRole("button", { name: "Sign in with GitHub" });
+  await expect(signIn).toBeEnabled();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Sign in with GitHub" })).toBeFocused();
+  await expect(signIn).toBeFocused();
 });
 
 test("Back to HiveMind opens the landing page, and Back returns to sign-in", async ({ page }) => {
