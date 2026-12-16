@@ -220,11 +220,12 @@ it("handles CLI and editor fixtures across repeated invocations, duplicates, mis
     {},
   );
 
+  const longToolId = `toolu_${"x".repeat(506)}`;
   expect(
     await fire(
       cliFixture("PostToolUse", {
         stepIdx: 3,
-        toolCall: { id: "toolu_01", name: "read_file", args: { Path: secret } },
+        toolCall: { id: longToolId, name: "read_file", args: { Path: secret } },
         result: secret.repeat(200),
         error: "",
       }),
@@ -234,12 +235,16 @@ it("handles CLI and editor fixtures across repeated invocations, duplicates, mis
     await fire(
       cliFixture("PostToolUse", {
         stepIdx: 3,
-        toolCall: { id: "toolu_01", name: "read_file", args: { Path: secret } },
+        toolCall: { id: longToolId, name: "read_file", args: { Path: secret } },
         result: secret,
         error: "",
       }),
     ),
   ).toEqual({});
+  const runFiles = readdirSync(join(home, "hivemind", "runs"))
+    .map((name) => readFileSync(join(home, "hivemind", "runs", name), "utf8"))
+    .join("");
+  expect(runFiles).not.toContain(longToolId);
   expect(
     await fire(cliFixture("PostInvocation", { invocationNum: 0, initialNumSteps: 1 })),
   ).toEqual({});

@@ -262,14 +262,14 @@ function antigravityOutput(result: Recorded, event: AntigravityEvent) {
 function mapAntigravitySignal(input: z.infer<typeof antigravityPayload>) {
   switch (input.hookEventName) {
     case "SessionStart":
-      return { event: "start" as const, dedupeKey: "SessionStart" };
+      return { event: "start" as const, dedupeKey: digest("SessionStart") };
     case "PreInvocation": {
       const invocation = input.invocationNum ?? 0;
       return {
         event: invocation === 0 ? ("resume" as const) : ("activity" as const),
         dedupeKey:
           input.invocationNum != null && input.initialNumSteps != null
-            ? `PreInvocation:${input.invocationNum}:${input.initialNumSteps}`
+            ? digest("PreInvocation", input.invocationNum, input.initialNumSteps)
             : undefined,
       };
     }
@@ -278,7 +278,7 @@ function mapAntigravitySignal(input: z.infer<typeof antigravityPayload>) {
         event: "activity" as const,
         dedupeKey:
           input.toolCall?.id || input.stepIdx != null
-            ? `PostToolUse:${input.toolCall?.id ?? ""}:${input.stepIdx ?? ""}`
+            ? digest("PostToolUse", input.toolCall?.id ?? "", input.stepIdx ?? "")
             : undefined,
       };
     case "PostInvocation":
@@ -286,7 +286,7 @@ function mapAntigravitySignal(input: z.infer<typeof antigravityPayload>) {
         event: "activity" as const,
         dedupeKey:
           input.invocationNum != null && input.initialNumSteps != null
-            ? `PostInvocation:${input.invocationNum}:${input.initialNumSteps}`
+            ? digest("PostInvocation", input.invocationNum, input.initialNumSteps)
             : undefined,
       };
     case "Stop": {
@@ -298,7 +298,12 @@ function mapAntigravitySignal(input: z.infer<typeof antigravityPayload>) {
         event: backgroundRunning ? ("activity" as const) : ("stop" as const),
         dedupeKey:
           input.executionNum != null || input.terminationReason
-            ? `Stop:${input.executionNum ?? ""}:${input.terminationReason ?? ""}:${input.fullyIdle ?? ""}`
+            ? digest(
+                "Stop",
+                input.executionNum ?? "",
+                input.terminationReason ?? "",
+                input.fullyIdle ?? "",
+              )
             : undefined,
       };
     }

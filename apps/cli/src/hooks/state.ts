@@ -35,7 +35,7 @@ const runSchema = z.strictObject({
   sessionId: idSchema,
   confirmed: z.boolean().default(false),
   briefed: z.boolean().optional(),
-  lastEventKey: z.string().max(128).optional(),
+  lastEventKey: digestSchema.optional(),
   idleSince: z.int().optional(),
   agent: z.string().max(120),
   intent: z.string().max(120),
