@@ -2,7 +2,9 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { CommandContext } from "../command.ts";
-import { codexCommand, events } from "./codex.ts";
+import { eventNames, harnesses } from "./harness.ts";
+
+const codex = harnesses.codex;
 
 const response = z.object({
   id: z.literal(2),
@@ -26,12 +28,12 @@ function state(message: unknown) {
   const hooks = response
     .parse(message)
     .result.data.flatMap((item) => item.hooks)
-    .filter((item) => item.command === codexCommand);
+    .filter((item) => item.command === codex.command);
   if (hooks.some((item) => !item.enabled)) return "disabled";
   if (hooks.some((item) => item.trustStatus !== "trusted" && item.trustStatus !== "managed"))
     return "review-required";
-  if (hooks.length > Object.keys(events).length) return "duplicate";
-  return Object.keys(events).every((name) =>
+  if (hooks.length > eventNames(codex).length) return "duplicate";
+  return eventNames(codex).every((name) =>
     hooks.some((item) => item.eventName.toLowerCase() === name.toLowerCase()),
   )
     ? "enabled"

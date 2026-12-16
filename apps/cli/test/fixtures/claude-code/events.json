@@ -1,0 +1,311 @@
+{
+  "harness": "claude-code",
+  "version": "2.1.348",
+  "secret": "unshared fixture contents",
+  "events": {
+    "SessionStart.startup": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "hook_event_name": "SessionStart",
+        "source": "startup"
+      },
+      "output": {
+        "hookSpecificOutput": {
+          "hookEventName": "SessionStart"
+        }
+      }
+    },
+    "UserPromptSubmit": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "unshared fixture contents"
+      },
+      "output": {
+        "hookSpecificOutput": {
+          "hookEventName": "UserPromptSubmit"
+        }
+      }
+    },
+    "PostToolUse": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-haiku-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "unshared fixture contents",
+          "description": "unshared fixture contents"
+        },
+        "tool_response": {
+          "stdout": "unshared fixture contents",
+          "stderr": "",
+          "interrupted": false
+        },
+        "tool_use_id": "toolu_fixture",
+        "duration_ms": 12
+      },
+      "output": {}
+    },
+    "PostToolUseFailure": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-haiku-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "hook_event_name": "PostToolUseFailure",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "unshared fixture contents",
+          "description": "unshared fixture contents"
+        },
+        "tool_use_id": "toolu_fixture",
+        "error": "Exit code 2\nunshared fixture contents",
+        "is_interrupt": false,
+        "duration_ms": 75
+      },
+      "output": {}
+    },
+    "Stop": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-haiku-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "unshared fixture contents",
+        "background_tasks": [],
+        "session_crons": []
+      },
+      "output": {}
+    },
+    "StopFailure": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "hook_event_name": "StopFailure",
+        "error": "rate_limit",
+        "error_details": "unshared fixture contents",
+        "last_assistant_message": "unshared fixture contents"
+      },
+      "output": {}
+    },
+    "Interrupt": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-haiku-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "hook_event_name": "Interrupt",
+        "source": "user",
+        "reason": "stop",
+        "via": "client"
+      },
+      "output": {}
+    },
+    "SubagentStart": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "agent_id": "fixture-child",
+        "agent_type": "general-purpose",
+        "hook_event_name": "SubagentStart"
+      },
+      "output": {
+        "hookSpecificOutput": {
+          "hookEventName": "SubagentStart"
+        }
+      }
+    },
+    "PostToolUse.child": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-haiku-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "agent_id": "fixture-child",
+        "agent_type": "general-purpose",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "unshared fixture contents"
+        },
+        "tool_response": {
+          "stdout": "unshared fixture contents"
+        },
+        "tool_use_id": "toolu_fixture_child",
+        "duration_ms": 9
+      },
+      "output": {}
+    },
+    "SubagentStop": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-haiku-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "agent_id": "fixture-child",
+        "agent_type": "general-purpose",
+        "hook_event_name": "SubagentStop",
+        "stop_hook_active": false,
+        "agent_transcript_path": "/redacted/agent.jsonl",
+        "last_assistant_message": "unshared fixture contents",
+        "background_tasks": [],
+        "session_crons": []
+      },
+      "output": {}
+    },
+    "SessionStart.resume": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "hook_event_name": "SessionStart",
+        "source": "resume",
+        "model": "claude-haiku-5-5"
+      },
+      "output": {
+        "hookSpecificOutput": {
+          "hookEventName": "SessionStart"
+        }
+      }
+    },
+    "SubagentStop.compaction": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "permission_mode": "bypassPermissions",
+        "effort": {
+          "level": "medium"
+        },
+        "model": "claude-haiku-5-5",
+        "context_window": {
+          "context_window_size": 1000000
+        },
+        "agent_id": "fixture-compactor",
+        "agent_type": "",
+        "hook_event_name": "SubagentStop",
+        "stop_hook_active": false,
+        "agent_transcript_path": "/redacted/agent.jsonl",
+        "last_assistant_message": "unshared fixture contents"
+      },
+      "output": {}
+    },
+    "SessionStart.compact": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "hook_event_name": "SessionStart",
+        "source": "compact",
+        "model": "claude-haiku-5-5"
+      },
+      "output": {
+        "hookSpecificOutput": {
+          "hookEventName": "SessionStart"
+        }
+      }
+    },
+    "SessionEnd.clear": {
+      "input": {
+        "session_id": "fixture-session",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "hook_event_name": "SessionEnd",
+        "reason": "clear"
+      },
+      "output": {}
+    },
+    "SessionStart.clear": {
+      "input": {
+        "session_id": "fixture-session-cleared",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "hook_event_name": "SessionStart",
+        "source": "clear"
+      },
+      "output": {
+        "hookSpecificOutput": {
+          "hookEventName": "SessionStart"
+        }
+      }
+    },
+    "SessionEnd": {
+      "input": {
+        "session_id": "fixture-session-cleared",
+        "transcript_path": "/redacted/transcript.jsonl",
+        "cwd": "/redacted/checkout",
+        "prompt_id": "00000000-0000-4000-8000-000000000001",
+        "hook_event_name": "SessionEnd",
+        "reason": "other"
+      },
+      "output": {}
+    }
+  }
+}

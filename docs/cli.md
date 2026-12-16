@@ -330,7 +330,7 @@ Installation merges eight command groups into `.codex/hooks.json` beside the bin
 | `harness disable codex`, `harness enable codex` | Opt out or back in locally for the bound Project and server across worktrees. Disabling stops new reports and helper renewal. Existing Sessions expire normally. |
 | `harness uninstall codex` | Remove the exact installed groups. Close running conversations first so their end hooks can fire. Restart Codex after changing registrations. |
 
-Use `--dry-run` on any mutating command. With `--json`, installation changes are event names in `data.changes`. Doctor reports `configured`, `disabled`, `host`, `modified`, `receipt` and `hint`. A null receipt means no callback was recorded here. The receipt stores timestamps, event name and a bounded failure code locally under the CLI configuration directory. A past success says nothing about whether the current configuration is trusted.
+Use `--dry-run` on any mutating command. With `--json`, installation changes are event names in `data.changes`. Doctor reports `configured`, `disabled`, `host`, `version`, `modified`, `receipt`, `limitations` and `hint`. For Codex, `version` is null and `limitations` is empty. A null receipt means no callback was recorded here. The receipt stores timestamps, event name and a bounded failure code locally under the CLI configuration directory. A past success says nothing about whether the current configuration is trusted.
 
 - **Missing, disabled or review-required** — check Project trust and the eight entries in `/hooks`. Also check the host's hooks feature, CLI version and `PATH`. Remove duplicate registrations from other layers if doctor reports duplicates.
 - **Unknown host** — Codex was unavailable or its app-server did not answer the hook listing in time. Verify the executable and environment used by the provider.
@@ -347,11 +347,42 @@ To repeat the smoke test with a packaged CLI and a test Project:
 3. Interrupt one turn, resume and compact. Verify that the same Session stays live. Try a child run and check that finishing it leaves the parent intact.
 4. Close the conversations and their host processes normally. Check the summaries and released claims. Repeat with reporting disabled, then re-enable, upgrade and uninstall. Check that unrelated hooks still work.
 
-The automated fixtures are `apps/cli/test/codex.test.ts` and `apps/web/test/e2e/codex-flow.spec.ts`. The latter runs the installed commands in two linked worktrees and checks the open dashboard without a reload.
+The automated fixtures are `apps/cli/test/codex.test.ts` and `apps/web/test/e2e/harness-flow.spec.ts`. The latter runs the installed Codex commands in one linked worktree and the Claude Code commands in another, then checks the open dashboard without a reload.
+
+### Claude Code
+
+Claude Code uses the same installer, callback handler, briefing, payload allowlist, local state and opt-out as Codex. Use a build with `hivemind harness --help` on the `PATH` of the machine that runs Claude Code, log in there and bind the checkout with `hivemind init`.
+
+```bash
+hivemind harness install claude-code --dry-run
+hivemind harness install claude-code
+hivemind harness doctor claude-code
+```
+
+Installation merges ten command groups into the Project settings file `.claude/settings.json` beside the binding: `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `StopFailure`, `Interrupt`, `SubagentStart`, `SubagentStop` and `SessionEnd`. Permissions, environment, other settings and other hooks in that file survive install, upgrade and uninstall. `.claude/settings.local.json` and your user settings are never written. Commit `.claude/settings.json` with `.hivemind.json` to share it across worktrees. The `install`, `upgrade`, `disable`, `enable` and `uninstall` commands behave as in the Codex table, with `claude-code` as the harness and `.claude/settings.json` as the file.
+
+**Activation.** Accept the workspace trust prompt the first time Claude Code opens the checkout. Install before you start a session. A session that was already running might not pick up the change, so restart it. `/hooks` in the session lists the ten entries. Claude Code runs a handler that appears in several settings files only once, so a copy in user or local settings does not double the reports.
+
+**Doctor.** Claude Code has no interface that lists the hooks a running session loaded. As a replacement, doctor reads the settings files in precedence order (managed, local, Project, user) and reports `host`:
+
+- **allowed** — no settings file turns hooks off.
+- **disabled** — the winning `disableAllHooks` is `true`. Remove it or set it to `false` in the Project's local settings.
+- **managed-only** — managed settings set `allowManagedHooksOnly`, which blocks Project hooks. An administrator must allow them.
+- **unknown** — a settings file is not valid JSON.
+
+`version` is the output of `claude --version`, or null when `claude` is not on the `PATH` of the doctor command. Hosts such as T3 Code can run a bundled Claude Code that is not on `PATH`. `limitations` states that doctor cannot see the loaded hooks. A past callback timestamp is the evidence that a session ran them.
+
+**Lifecycle.** The callback reads the same identity fields as the Codex callback and ignores prompts, tool input and output, assistant messages, errors and transcript paths. `$PPID` is the Claude Code process. `SessionStart` with `startup` starts a Session; `resume`, `compact`, `clear` and `fork` resume it or start one for a new Claude Code session ID. `SessionStart`, `UserPromptSubmit` and `SubagentStart` deliver the briefing. `PostToolUse` and `PostToolUseFailure` report activity. `Stop`, `StopFailure` and `Interrupt` mark the Session idle and keep it live. A tool call inside a subagent carries the subagent's ID and counts toward the child Session, which `SubagentStop` ends. Compaction reports a `SubagentStop` with no start; it is ignored. `SessionEnd` finalizes the run, including `/clear` and `/resume`, which end the old Claude Code session before the next one starts. Claude Code allows `SessionEnd` hooks 1.5 seconds unless a hook sets a longer timeout, and this hook sets 7. If Claude Code stops the hook earlier, the helper sees the process exit and the Session expires on the normal timeline.
+
+**Session identity.** On the parent's `SessionStart`, the callback appends `export HIVEMIND_SESSION=<id>` to the file named by `CLAUDE_ENV_FILE`. Claude Code runs that file before each Bash command in the same session, so `hivemind` commands run by the agent use the reported Session. It replaces any `HIVEMIND_SESSION` inherited from the shell that started Claude Code, and nothing outside that Claude Code session sees it. Subagents run Bash in the parent's environment, so their briefing names the child Session to pass with `--session`. If the file cannot be written, the callback reports `session-env-unavailable` and the briefing still names the Session.
+
+**Verification for #55.** On Linux x64 with Claude Code 2.1.348 and Codex CLI 0.178.0, a real headless Claude Code run (`claude -p --model haiku`, stream-json input) in one linked worktree and the installed Codex hook commands in the other ran against `next dev` and Postgres. The task never mentioned hive-mind. Results: two distinct Sessions on the dashboard; the briefing in the Claude Code transcript on every start and prompt; an `export HIVEMIND_SESSION` line for that Session in the session environment file, although Claude Code was started with a different inherited value (a separate probe confirmed that Bash commands see such exports); a Task claim, made during a 100-second `sleep`, renewed by the helper before the tool finished; the shared `shared.ts` overlap in the next briefing and on the dashboard; `Stop` left the Session idle and live; closing input ran `SessionEnd`, which recorded the summary and released the claim. Separate headless runs observed `Interrupt` on an interrupted turn, `PostToolUseFailure`, `SessionStart` with `resume` and `compact`, and the compaction `SubagentStop`. Doctor reported `host allowed` and version 2.1.348 before the run and a successful `SessionEnd` receipt after it. An unbound repository with the same hooks returned `{}` on every callback and wrote no state. `StopFailure` and `clear` were not triggered live; their fixtures follow the 2.1.348 Agent SDK types. The interactive terminal UI, the `/hooks` review screen, T3 Code's Claude provider and other versions were not exercised.
+
+The automated fixtures are `apps/cli/test/claude-code.test.ts`, which replays sanitized Claude Code 2.1.348 payloads from `apps/cli/test/fixtures/claude-code/events.json` with their expected outputs, and `apps/web/test/e2e/harness-flow.spec.ts`.
 
 ### Automatic recording for harness adapters
 
-An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. For the built-in adapter see [Codex CLI and T3 Code](#codex-cli-and-t3-code).
+An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. For the built-in adapters see [Codex CLI and T3 Code](#codex-cli-and-t3-code) and [Claude Code](#claude-code).
 
 A minimal fixture in a bound shell uses the shell as the lifetime of the run. Use a fresh run ID each time.
 
