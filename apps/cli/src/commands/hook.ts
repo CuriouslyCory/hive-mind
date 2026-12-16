@@ -255,30 +255,49 @@ function result(run: Run, overview?: Awaited<ReturnType<typeof briefing>>) {
   return { sessionId, status, degraded: run.degraded, briefing: overview ?? null };
 }
 
+function isTransientFinalizationFailure(failure: string | null) {
+  return failure === "offline" || failure === "timeout" || failure === "recording-failed";
+}
+
 async function finalizeOnExit(context: CommandContext, store: RunStore, key: string) {
-  await store.locked(async () => {
-    const latest = await store.read();
-    if (
-      !latest ||
-      latest.worker !== process.pid ||
-      terminal(latest) ||
-      latest.phase === "ending" ||
-      latest.adapter !== "antigravity" ||
-      latest.status !== "idle"
-    )
-      return;
-    const data = await record(bounded(context), store, key, undefined, true);
+  const retryDelays = [1000, 2000, 4000];
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    if (context.signal.aborted) return;
     const project = await antigravityProject(context);
-    if (project) {
-      await project
-        .report("ProcessExit", data.degraded, !!data.sessionId && !data.degraded)
-        .catch(() => {});
-    }
-  });
+    if (!project || (await project.disabled())) return;
+    let shouldRetry = false;
+    await store.locked(async () => {
+      const latest = await store.read();
+      if (
+        !latest ||
+        latest.worker !== process.pid ||
+        terminal(latest) ||
+        latest.adapter !== "antigravity" ||
+        (latest.status !== "idle" && latest.phase !== "ending")
+      )
+        return;
+      try {
+        const data = await record(bounded(context), store, key, undefined, true);
+        await project
+          .report("ProcessExit", data.degraded, !!data.sessionId && !data.degraded)
+          .catch(() => {});
+        const done =
+          data.status === "ended" || data.status === "abandoned" || data.status === "ignored";
+        shouldRetry = !done && isTransientFinalizationFailure(data.degraded);
+      } catch (error) {
+        const degraded = recordingFailure(error);
+        await project.report("ProcessExit", degraded, false).catch(() => {});
+        shouldRetry = isTransientFinalizationFailure(degraded);
+      }
+    });
+    if (!shouldRetry || attempt === retryDelays.length) return;
+    await context.clock.sleep(retryDelays[attempt] as number, context.signal);
+  }
 }
 
 async function watch(context: CommandContext, key: string) {
   const store = await runStore(context.env, key);
+  let retriedIdleSequence = -1;
   while (!context.signal.aborted) {
     await context.clock.sleep(1000, context.signal);
     const run = await store.read();
@@ -296,14 +315,23 @@ async function watch(context: CommandContext, key: string) {
     }
     if (run.adapter === "antigravity" && run.status === "idle") {
       if (run.idleSince && Date.now() - run.idleSince >= abandonedMs) return;
-      continue;
+      const pendingIdleSync =
+        run.phase !== "live" ||
+        (run.degraded !== null &&
+          (run.degraded !== "scopes-incomplete" || retriedIdleSequence !== run.sequence));
+      if (!pendingIdleSync) continue;
     }
     if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
     try {
       await store.locked(async () => {
         const latest = await store.read();
         if (!latest || latest.phase === "ending" || latest.nextAt !== run.nextAt) return;
+        const wasIdleScopeRetry =
+          latest.adapter === "antigravity" &&
+          latest.status === "idle" &&
+          latest.degraded === "scopes-incomplete";
         const data = await record(bounded(context), store, key);
+        if (wasIdleScopeRetry) retriedIdleSequence = latest.sequence;
         if (data.degraded === "access-denied") throw new RecordingFailure(data.degraded);
       });
     } catch (error) {

@@ -4,7 +4,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -578,4 +580,77 @@ it("starts a replacement Session when work resumes after idle abandonment in a p
   expect(third.agent).toBe(first.agent);
   expect(third.status).toBe("active");
   expect(resumedAfterStop.injectSteps?.[0]?.systemMessage?.systemMessage).toContain(third.id);
+});
+
+it("retries transient Stop sync and exit-finalization failures automatically", async () => {
+  await manage("install");
+
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdio: "ignore",
+  });
+  try {
+    await fire(
+      cliFixture("SessionStart", {
+        conversationId: "retry-sync-conv",
+        rootConversationId: "retry-sync-conv",
+      }),
+      { pid: holder.pid },
+    );
+    const [session] = api.coordination.sessions.values();
+    if (!session) throw new Error("Session not recorded");
+    expect(session.status).toBe("active");
+
+    const originalHandle = api.coordination.handle;
+    let dropNextHeartbeat = true;
+    let dropNextEnd = true;
+    api.coordination.handle = async (request, response) => {
+      if (dropNextHeartbeat && request.method === "POST" && request.parts.at(-1) === "heartbeat") {
+        dropNextHeartbeat = false;
+        response.destroy();
+        return;
+      }
+      if (dropNextEnd && request.method === "POST" && request.parts.at(-1) === "end") {
+        dropNextEnd = false;
+        response.destroy();
+        return;
+      }
+      await originalHandle(request, response);
+    };
+
+    await fire(
+      cliFixture("Stop", {
+        conversationId: "retry-sync-conv",
+        rootConversationId: "retry-sync-conv",
+        executionNum: 0,
+        terminationReason: "NO_TOOL_CALL",
+        fullyIdle: true,
+      }),
+      { pid: holder.pid },
+    );
+    expect(session.status).toBe("active");
+
+    const runsDir = join(home, "hivemind", "runs");
+    const runFile = join(
+      runsDir,
+      readdirSync(runsDir).find(
+        (name) =>
+          name.endsWith(".json") &&
+          JSON.parse(readFileSync(join(runsDir, name), "utf8")).sessionId === session.id,
+      ) as string,
+    );
+    const persisted = JSON.parse(readFileSync(runFile, "utf8")) as { nextAt: number };
+    writeFileSync(`${runFile}.tmp`, JSON.stringify({ ...persisted, nextAt: Date.now() - 1000 }), {
+      mode: 0o600,
+    });
+    renameSync(`${runFile}.tmp`, runFile);
+
+    await waitFor(() => session.status === "idle", 6000);
+
+    holder.kill("SIGTERM");
+    await once(holder, "exit");
+    await waitFor(() => session.status === "ended", 8000);
+    expect(session.summary).toContain("Observed 0 activity callbacks");
+  } finally {
+    holder.kill("SIGKILL");
+  }
 });
