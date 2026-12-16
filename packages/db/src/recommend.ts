@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { type BacklogView, readBacklog } from "./backlog-read.ts";
 import { type CoordinationContext, withCoordinationRead } from "./coordination.ts";
+import { githubWaiting } from "./github.ts";
 import type { Db } from "./index.ts";
 import { agentSession } from "./schema/coordination.ts";
 import { ScopeMatchContext, type ScopeValue } from "./scope.ts";
@@ -13,7 +14,7 @@ type Obstacle = { reason: string; nextCheck: string };
 type Comparison = ScopeValue & { against: string };
 const FRESH_MS = 24 * 60 * 60 * 1000;
 
-function obstacle({ step, ref }: Candidate, items: Candidate[]): Obstacle {
+function obstacle({ step, ref, entry }: Candidate, items: Candidate[]): Obstacle {
   if (step.status === "done")
     return { reason: "Task done", nextCheck: "Add follow-up work if needed." };
   if (step.planStatus !== "active")
@@ -23,6 +24,14 @@ function obstacle({ step, ref }: Candidate, items: Candidate[]): Obstacle {
         step.planStatus === "abandoned"
           ? "Check for a replacement Plan."
           : "Check when the Plan becomes active.",
+    };
+  const waiting = githubWaiting(entry);
+  if (waiting)
+    return {
+      reason: waiting,
+      nextCheck: entry.github?.review
+        ? "Compare the issue and Plan before a User acknowledges the GitHub review."
+        : "Check the GitHub blockers and refresh the backlog.",
     };
   const pending = step.requires?.find(
     (required) => items.find((item) => item.ref === required)?.step.status !== "done",

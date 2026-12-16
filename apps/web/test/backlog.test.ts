@@ -465,4 +465,143 @@ describeDb("Project backlog", () => {
       attachedTaskId: null,
     });
   });
+
+  const binding = {
+    repository: "example/app",
+    repositoryId: "R_app",
+    fields: ["dependencies", "labels", "pulls"],
+    key: "github",
+  };
+  const cursor = "2026-12-15T00:00:00Z";
+  const observed = (number: number) => ({
+    number,
+    issueId: `I_${number}`,
+    updatedAt: cursor,
+    state: "open",
+    title: `Issue ${number}`,
+    labels: [],
+    pulls: [],
+    blockedBy: [],
+    externalBlocker: false,
+    contentHash: "a".repeat(64),
+  });
+  const configure = {
+    ...binding,
+    op: "githubConfigure",
+    enabled: true,
+    policy: { phase: "now", order: [2], labels: ["critical"] },
+  };
+  const start = () => ({ op: "githubStart", key: "github", scanId: randomUUID(), force: true });
+  it("fences competing GitHub scans, concurrent edits, incomplete observations and changed identities", async () => {
+    const { apply, show, call, id } = await project();
+    const key = (await api.createKey(owner, id)).secret;
+    expect((await apply(1, configure, key)).status).toBe(403);
+    expect((await apply(1, configure)).status).toBe(200);
+    const attempts = [start(), start()];
+    const race = await Promise.all(attempts.map((change) => apply(2, change)));
+    expect(race.map((response) => response.status).sort()).toEqual([200, 409]);
+    const scanId = (await show()).github?.lease?.id;
+    expect(await (await apply(3, start())).json()).toEqual({ changed: false, revision: 3 });
+    const sync = { ...binding, op: "githubSync", scanId, cursor, issues: [observed(1)] };
+    expect((await apply(3, sync, key)).status).toBe(409);
+    expect((await apply(3, { ...sync, repositoryId: "R_other" })).status).toBe(409);
+    expect(
+      (await apply(3, { ...sync, issues: [{ ...observed(1), body: "private" }] })).status,
+    ).toBe(400);
+    expect((await apply(3, sync)).status).toBe(200);
+    expect(await (await apply(3, sync)).json()).toEqual({ revision: 4, changed: false });
+    expect(await (await apply(4, { ...start(), force: false })).json()).toEqual({
+      revision: 4,
+      changed: false,
+    });
+    const repair = start();
+    expect((await apply(4, repair)).status).toBe(200);
+    const finish = { ...sync, scanId: repair.scanId };
+    expect((await apply(5, { op: "edit", key: "gh-1", rationale: "Local edit" })).status).toBe(200);
+    expect((await apply(5, finish)).status).toBe(409);
+    for (const issues of [
+      [],
+      [observed(2)],
+      [{ ...observed(1), issueId: "I_other" }],
+      [observed(1), observed(1)],
+    ]) {
+      expect((await apply(6, { ...finish, issues })).status).toBe(409);
+    }
+    expect((await apply(6, finish)).status).toBe(200);
+    expect((await show()).github?.changes).toEqual([]);
+    expect((await show()).phases[0]?.entries[0]?.rationale).toBe("Local edit");
+    expect((await (await call("/plans")).json()).items).toHaveLength(1);
+  });
+  it("ranks actionable issues and preserves a pinned custom verification, approval, evidence and live claim across refresh", async () => {
+    const { apply, show, call } = await project();
+    const sessionId = randomUUID();
+    await call("/sessions", { sessionId, agent: "codex", intent: "Smoke test" });
+    let revision = 1;
+    async function change(input: unknown) {
+      const result = await apply(revision, input);
+      expect(result.status, await result.text()).toBe(200);
+      revision++;
+    }
+    await change({
+      ...issue,
+      source: { repository: binding.repository, number: 1, checkedAt: cursor, state: "open" },
+      steps: [{ ...step, gate: { kind: "verification", reason: "Smoke" } }],
+    });
+    await change(configure);
+    const scan = async (issues: unknown[]) => {
+      const lease = start();
+      await change(lease);
+      await change({ ...binding, op: "githubSync", scanId: lease.scanId, issues, cursor });
+    };
+    const urgent = { ...observed(4), labels: ["critical"] };
+    const blocked = { ...observed(2), blockedBy: [3] };
+    await scan([observed(1), blocked, observed(3), urgent]);
+    const entries = async () => (await show()).phases[0]?.entries ?? [];
+    expect((await entries()).map((entry) => entry.key)).toEqual([
+      "release",
+      "gh-4",
+      "gh-3",
+      "gh-2",
+    ]);
+    expect((await entries())[0]?.github?.review).toBe("match");
+    const picks = recommendationsSchema.parse(await (await call("/backlog/recommend")).json());
+    expect(picks.recommendations[0]?.entry.github?.issueId).toBe("I_4");
+    expect(picks.skipped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ref: "release/verify", reason: "Review GitHub match" }),
+        expect.objectContaining({ ref: "gh-2/plan", reason: "Blocked by GitHub #3" }),
+      ]),
+    );
+    const pickup = await call("/backlog/pickup", {
+      sessionId,
+      requestId: randomUUID(),
+      target: "gh-2/plan",
+    });
+    expect(pickup.status).toBe(409);
+    const blockedId = (await entries())[3]?.steps[0]?.taskId;
+    expect((await call(`/tasks/${blockedId}/claim`, { sessionId })).status).toBe(409);
+    await change({ op: "githubReviewed", key: "release" });
+    const target = { key: "release", stepKey: "verify", url };
+    await change({ op: "resolve", ...target });
+    await change({ op: "evidence", ...target });
+    await change({ op: "move", key: "gh-3", phase: "now", position: 2 });
+    const taskId = (await entries())[0]?.steps[0]?.taskId;
+    expect((await call(`/tasks/${taskId}/claim`, { sessionId })).status).toBe(200);
+    const previous = (await entries())[0]?.steps[0];
+    await scan([
+      { ...observed(1), state: "closed", pulls: [{ number: 5, state: "merged" }] },
+      observed(2),
+      observed(3),
+      { ...urgent, contentHash: "b".repeat(64) },
+    ]);
+    expect((await entries()).map((entry) => entry.key)).toEqual([
+      "release",
+      "gh-3",
+      "gh-2",
+      "gh-4",
+    ]);
+    expect((await entries())[0]?.steps).toEqual([previous]);
+    expect((await entries())[3]?.github?.review).toBe("scope");
+    expect((await show()).refresh?.actionable).toContain("gh-2");
+  });
 });

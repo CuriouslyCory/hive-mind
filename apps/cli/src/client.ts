@@ -10,6 +10,7 @@ import {
   type ArchiveScratchpadInput,
   type AttachSessionInput,
   apiContract,
+  availableBacklogSchema,
   type BlockTaskInput,
   type ChangeBacklogInput,
   type ClaimTaskInput,
@@ -423,9 +424,18 @@ const backlogEntry = z.looseObject({
   planKey: z.string(),
   rationale: z.string(),
   source: z.looseObject({ url: z.string(), state: z.string(), checkedAt: z.string() }).nullable(),
+  github: z
+    .looseObject({
+      priority: z.string(),
+      review: z.string().nullable(),
+      pulls: z.array(z.looseObject({ number: z.number(), state: z.string() })),
+    })
+    .optional(),
   steps: z.array(backlogStep),
 });
 export const backlogQueue = z.looseObject({
+  github: availableBacklogSchema.shape.github,
+  refresh: availableBacklogSchema.shape.refresh,
   revision: z.number(),
   phases: z.array(
     z.looseObject({ key: z.string(), title: z.string(), entries: z.array(backlogEntry) }),

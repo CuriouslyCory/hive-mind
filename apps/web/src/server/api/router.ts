@@ -3,6 +3,7 @@ import {
   type ApiErrorCode,
   apiContract,
   MAX_ADR_UPLOAD_BODY_BYTES,
+  MAX_BACKLOG_BODY_BYTES,
   MAX_MANAGEMENT_BODY_BYTES,
 } from "@hivemind/contract";
 import { describeFailure, ProjectAccessLostError } from "@hivemind/db";
@@ -195,7 +196,10 @@ const EVENT_STREAM_PATH = new RegExp(`^${API_BASE_PATH}/projects/[^/]+/events/st
 
 const ADR_UPLOAD_PATH = new RegExp(`^${API_BASE_PATH}/projects/[^/]+/adrs/(?:contents|sync)$`);
 
+const BACKLOG_PATH = new RegExp(`^${API_BASE_PATH}/projects/[^/]+/backlog$`);
+
 function bodyLimitOf(method: string, pathname: string): number {
+  if (method === "POST" && BACKLOG_PATH.test(pathname)) return MAX_BACKLOG_BODY_BYTES;
   return method === "POST" && ADR_UPLOAD_PATH.test(pathname)
     ? MAX_ADR_UPLOAD_BODY_BYTES
     : MAX_MANAGEMENT_BODY_BYTES;

@@ -14,6 +14,7 @@ import {
   signalSchema,
 } from "../hooks/state.ts";
 import { bindingDirFor, findProjectConfig } from "../project-resolution.ts";
+import { backgroundRefresh, githubBriefing } from "./github.ts";
 
 class RecordingFailure extends Error {}
 
@@ -154,7 +155,14 @@ async function record(
   await store.save(run);
   if (run.phase === "live" && (input?.event === "start" || input?.event === "resume")) {
     try {
-      return result(run, await briefing(api, projectId, run.sessionId));
+      const [overview, github] = await Promise.all([
+        briefing(api, projectId, run.sessionId),
+        context
+          .api({ signal: context.signal, timeoutMs: 800 })
+          .then((client) => githubBriefing(client, projectId))
+          .catch(() => undefined),
+      ]);
+      return result(run, { ...overview, github });
     } catch {
       run.degraded ??= "briefing-unavailable";
     }
@@ -162,7 +170,12 @@ async function record(
   return result(run);
 }
 
-function result(run: Run, overview?: Awaited<ReturnType<typeof briefing>>) {
+function result(
+  run: Run,
+  overview?: Awaited<ReturnType<typeof briefing>> & {
+    github?: Awaited<ReturnType<typeof githubBriefing>>;
+  },
+) {
   const sessionId = run.confirmed ? run.sessionId : null;
   const status = run.phase === "live" ? run.status : run.phase;
   return { sessionId, status, degraded: run.degraded, briefing: overview ?? null };
@@ -170,32 +183,58 @@ function result(run: Run, overview?: Awaited<ReturnType<typeof briefing>>) {
 
 async function watch(context: CommandContext, key: string) {
   const store = await runStore(context.env, key);
-  while (!context.signal.aborted) {
-    await context.clock.sleep(1000, context.signal);
-    const run = await store.read();
-    if (
-      !run ||
-      run.worker !== process.pid ||
-      terminal(run) ||
-      run.phase === "ending" ||
-      (await processBirth(run.pid)) !== run.birth
-    )
-      return;
-    if (run.adapter) {
-      const project = await harnessProject(context, harnesses[run.adapter]);
-      if (!project || (await project.disabled())) return;
+  const stopped = new AbortController();
+  let checked = false;
+  try {
+    while (!context.signal.aborted) {
+      await context.clock.sleep(1000, context.signal);
+      const run = await store.read();
+      if (
+        !run ||
+        run.worker !== process.pid ||
+        terminal(run) ||
+        run.phase === "ending" ||
+        (await processBirth(run.pid)) !== run.birth
+      )
+        return;
+      if (run.adapter) {
+        const project = await harnessProject(context, harnesses[run.adapter]);
+        if (!project || (await project.disabled())) return;
+      }
+      if (!checked && run.phase === "live" && run.principal) {
+        checked = true;
+        const binding = await findProjectConfig({ cwd: context.cwd });
+        if (
+          binding &&
+          digest(context.origin().origin, binding.config.projectId, binding.dir) === run.target
+        ) {
+          const signal = AbortSignal.any([
+            context.signal,
+            stopped.signal,
+            AbortSignal.timeout(70_000),
+          ]);
+          void backgroundRefresh(
+            { ...context, signal },
+            binding.config.projectId,
+            run.principal,
+          ).catch(() => {});
+        }
+      }
+      if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
+      try {
+        await store.locked(async () => {
+          const latest = await store.read();
+          if (!latest || latest.phase === "ending" || latest.nextAt !== run.nextAt) return;
+          const data = await record(bounded(context), store, key);
+          if (data.degraded === "access-denied") throw new RecordingFailure(data.degraded);
+        });
+      } catch (error) {
+        if (error instanceof RecordingFailure || recordingFailure(error) === "access-denied")
+          return;
+      }
     }
-    if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
-    try {
-      await store.locked(async () => {
-        const latest = await store.read();
-        if (!latest || latest.phase === "ending" || latest.nextAt !== run.nextAt) return;
-        const data = await record(bounded(context), store, key);
-        if (data.degraded === "access-denied") throw new RecordingFailure(data.degraded);
-      });
-    } catch (error) {
-      if (error instanceof RecordingFailure || recordingFailure(error) === "access-denied") return;
-    }
+  } finally {
+    stopped.abort();
   }
 }
 
