@@ -10,6 +10,7 @@ import { event } from "../src/schema/event.ts";
 import {
   appendScratchpadNote,
   archiveScratchpad,
+  BUILT_IN_ID_RESERVED_MESSAGE,
   builtInScratchpadId,
   createScratchpad,
   getProjectBriefing,
@@ -401,6 +402,14 @@ describeDb("scratchpads", () => {
 
   it("keeps built-ins read-only except the Project plan body, links and notes", async () => {
     const { project, writer } = await setup();
+    for (const id of [
+      builtInScratchpadId(project.id, "project-plan"),
+      builtInScratchpadId(randomUUID(), "project-plan"),
+    ]) {
+      expect(
+        await createScratchpad(testDb.db, { ...writer, id, key: "squatter", title: "Squatter" }),
+      ).toEqual({ status: "invalid", message: BUILT_IN_ID_RESERVED_MESSAGE });
+    }
     for (const ref of ["active-threads", "issues-backlog"]) {
       expect(
         await updateScratchpad(testDb.db, { ...writer, ref, expectedRevision: 0, body: "x" }),

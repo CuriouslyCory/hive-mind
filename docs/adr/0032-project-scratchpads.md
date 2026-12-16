@@ -21,7 +21,7 @@ The constraints:
 
 ### Built-in and custom scratchpads
 
-- Every Project has three built-in scratchpads, `active-threads`, `project-plan` and `issues-backlog`, without setup or a migration that touches existing Projects. Their ids are UUIDv5 values of the Project id and the key, so they are stable and need no row.
+- Every Project has three built-in scratchpads, `active-threads`, `project-plan` and `issues-backlog`, without setup or a migration that touches existing Projects. Their ids are UUIDv5 values of the Project id and the key, so they are stable and need no row. Because anyone can compute them, a custom scratchpad's creation id must not be a version 5 UUID; otherwise a member of one Project could take another Project's built-in id before its row exists.
 - `active-threads` and `issues-backlog` never have a row. `active-threads` is derived when read: live Sessions (at most 20) with their claims (at most 10 each), declared Scopes and touched-path count, and the 10 most recent handoffs (ended or abandoned Sessions). Liveness comes from ADR-0014's database-time rules, so an expired Session leaves the view without a write. Threads are grouped by Session, with `groupBy: "session"`, until #53 gives Sessions a thread. `issues-backlog` answers `available: false` until #58.
 - `project-plan` gets a row, with its built-in id, on its first edit or note. Its title and purpose are fixed. Its body is the narrative overview; the rollup (active, paused and draft Plans, blocked Tasks in open Plans, and the 10 most recent `plan.decision_recorded` Events) is read beside it and never written into it.
 - Built-ins cannot be pinned or archived, are always in the briefing, and their keys cannot be used for custom scratchpads.

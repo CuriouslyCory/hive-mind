@@ -204,6 +204,11 @@ describe("scratchpad inputs", () => {
     }
   });
 
+  it("refuse a version 5 creation id, the kind built-in scratchpads use", () => {
+    const scratchpadId = "8f6a2b4e-0d3c-5e71-9a5b-2c1d7e9f3a60";
+    expect(accepts(createScratchpadInputSchema, { ...create, scratchpadId })).toBe(false);
+  });
+
   it("address a pad by its id or its key", () => {
     expect(scratchpadRefSchema.parse(UUID.toUpperCase())).toBe(UUID);
     expect(accepts(scratchpadRefSchema, "project-plan")).toBe(true);

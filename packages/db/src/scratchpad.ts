@@ -115,6 +115,10 @@ export function isBuiltInScratchpadKey(key: string): key is BuiltInScratchpadKey
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VERSION_5_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-5/i;
+
+export const BUILT_IN_ID_RESERVED_MESSAGE =
+  "A custom scratchpad id must not be a version 5 UUID: built-in scratchpads use those.";
 
 export interface ScratchpadRecord {
   id: string;
@@ -390,6 +394,7 @@ export type CreateScratchpadOutcome =
   | CreationFailure
   | ScratchpadKeyTaken
   | ScratchpadLimit
+  | ScratchpadInvalid
   | LinkNotFound
   | SessionFailure;
 
@@ -406,6 +411,9 @@ export async function createScratchpad(
   },
 ): Promise<CreateScratchpadOutcome> {
   if (isBuiltInScratchpadKey(input.key)) return { status: "key_taken", key: input.key };
+  if (VERSION_5_UUID.test(input.id)) {
+    return { status: "invalid", message: BUILT_IN_ID_RESERVED_MESSAGE };
+  }
   const purpose = input.purpose ?? null;
   const body = input.body ?? "";
   const linkInputs = input.links ?? [];

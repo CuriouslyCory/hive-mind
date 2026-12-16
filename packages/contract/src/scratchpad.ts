@@ -287,7 +287,10 @@ export type ScratchpadPage = z.infer<typeof scratchpadPageSchema>;
 
 export const createScratchpadInputSchema = z.strictObject({
   id: idSchema,
-  scratchpadId: idSchema,
+  scratchpadId: idSchema.refine(
+    (id) => id[14] !== "5",
+    "Must not be a version 5 UUID: built-in scratchpads use those.",
+  ),
   key: customScratchpadKeySchema,
   title: scratchpadTitleSchema,
   purpose: scratchpadPurposeSchema.optional(),
