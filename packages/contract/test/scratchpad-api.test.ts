@@ -20,6 +20,7 @@ import {
   MAX_DECLARED_SCOPES_PER_SESSION,
   MAX_HANDOFFS,
   MAX_MANAGEMENT_BODY_BYTES,
+  MAX_MARKDOWN_BYTES,
   MAX_PAGE_LIMIT,
   MAX_PINNED_SCRATCHPADS,
   MAX_PLAN_TITLE_LENGTH,
@@ -377,6 +378,8 @@ describe("scratchpad response sizes", () => {
   const maximalTask = {
     ...claim,
     title: QUOTE.repeat(MAX_TASK_TITLE_LENGTH),
+    status: "blocked" as const,
+    blockedReason: QUOTE.repeat(MAX_MARKDOWN_BYTES),
   };
   const scope = activeSession.declaredScopes[0] as ActiveSession["declaredScopes"][number];
   const maximalActive: ActiveSession = {

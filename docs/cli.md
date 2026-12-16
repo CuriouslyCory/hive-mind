@@ -801,7 +801,7 @@ All take `--project <id>`. "Session" is optional attribution, as in [Which Sessi
 | `pad archive <pad>` | `--expected-revision` (required), Session optional | `{ scratchpad, changed }` |
 
 - A scratchpad has `id`, `key`, `kind` (`active_threads`, `project_plan`, `issues_backlog` or `custom`), `title`, `purpose`, `writable`, `revision`, `pinned` (always true for built-ins), `pinnedPosition`, `archivedAt`, `createdBy`, `updatedBy`, `updatedSessionId`, `createdAt`, `updatedAt`, `body` and `links`. A built-in with no content yet has null authors and times and revision 0.
-- The views are bounded lists with `complete` flags: at most 20 Plans, 20 blocked Tasks and 10 decisions in the Project plan view; at most 20 live Sessions (with up to 10 claims each) and 10 handoffs in the active-threads view, which groups them by Session (`groupBy: "session"`) until Sessions carry a thread. Later versions may add view kinds, which this CLI prints as unknown and passes through in `--json`.
+- The views are bounded lists with `complete` flags: at most 20 Plans, 20 blocked Tasks and 10 decisions in the Project plan view; at most 20 live Sessions (with up to 5 claims each) and 10 handoffs in the active-threads view, which groups them by Session (`groupBy: "session"`) until Sessions carry a thread. Later versions may add view kinds, which this CLI prints as unknown and passes through in `--json`.
 - The schemas are the `/api/v1` output schemas in `packages/contract/src/scratchpad.ts`, with golden examples in `packages/contract/test/fixtures/v1/cli.pad-*.json` and `cli.briefing.json`.
 
 ### Scratchpad limits

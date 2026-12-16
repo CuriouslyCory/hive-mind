@@ -194,7 +194,7 @@ export const scratchpadSchema = z.strictObject({
 export type Scratchpad = z.infer<typeof scratchpadSchema>;
 
 export const MAX_ACTIVE_THREADS = 20;
-export const MAX_THREAD_CLAIMS = 10;
+export const MAX_THREAD_CLAIMS = 5;
 export const MAX_HANDOFFS = 10;
 export const MAX_PROJECT_PLAN_ITEMS = 20;
 export const MAX_PROJECT_PLAN_DECISIONS = 10;
