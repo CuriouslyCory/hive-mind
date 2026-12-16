@@ -511,3 +511,71 @@ it("reports host availability, disabled hooks, duplicates and limitations in doc
     modified: [],
   });
 });
+
+it("starts a replacement Session when work resumes after idle abandonment in a persistent host", async () => {
+  await manage("install");
+
+  await fire(editorFixture("SessionStart"));
+  await fire(
+    editorFixture("Stop", {
+      executionNum: 0,
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+    }),
+  );
+  const [first] = api.coordination.sessions.values();
+  if (!first) throw new Error("Initial Session not recorded");
+  expect(first.status).toBe("idle");
+
+  first.status = "abandoned";
+
+  const resumedDirectly = await fire(
+    editorFixture("PreInvocation", { invocationNum: 0, initialNumSteps: 9 }),
+  );
+  expect(api.coordination.sessions.size).toBe(2);
+  const second = [...api.coordination.sessions.values()][1];
+  if (!second) throw new Error("Replacement Session not recorded");
+  expect(second.id).not.toBe(first.id);
+  expect(second.agent).toBe(first.agent);
+  expect(second.status).toBe("active");
+  expect(resumedDirectly.injectSteps?.[0]?.systemMessage?.systemMessage).toContain(second.id);
+
+  await fire(
+    editorFixture("PostToolUse", {
+      stepIdx: 11,
+      toolCall: { id: "toolu_after_abandon" },
+    }),
+  );
+  await fire(
+    editorFixture("Stop", {
+      executionNum: 0,
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+    }),
+  );
+  expect(second.status).toBe("idle");
+
+  second.status = "abandoned";
+
+  expect(
+    await fire(
+      editorFixture("Stop", {
+        executionNum: 1,
+        terminationReason: "NO_TOOL_CALL",
+        fullyIdle: true,
+      }),
+    ),
+  ).toEqual({});
+  expect(api.coordination.sessions.size).toBe(2);
+
+  const resumedAfterStop = await fire(
+    editorFixture("PreInvocation", { invocationNum: 0, initialNumSteps: 14 }),
+  );
+  expect(api.coordination.sessions.size).toBe(3);
+  const third = [...api.coordination.sessions.values()][2];
+  if (!third) throw new Error("Third Session not recorded");
+  expect(third.id).not.toBe(second.id);
+  expect(third.agent).toBe(first.agent);
+  expect(third.status).toBe("active");
+  expect(resumedAfterStop.injectSteps?.[0]?.systemMessage?.systemMessage).toContain(third.id);
+});

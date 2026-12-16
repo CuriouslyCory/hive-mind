@@ -98,6 +98,27 @@ type AdapterSignal = Omit<HookSignal, "sequence"> & {
 
 const abandonedMs = SESSION_ABANDONED_AFTER_SECONDS * 1000;
 
+function startsWork(event: HookSignal["event"]) {
+  return event === "start" || event === "resume" || event === "activity";
+}
+
+function resetAbandonedRun(run: Run, input: HookSignal, dedupeKey?: string) {
+  run.sessionId = randomUUID();
+  run.confirmed = false;
+  run.briefed = false;
+  run.lastEventKey = undefined;
+  run.idleSince = undefined;
+  run.worker = null;
+  run.sequence = -1;
+  run.activities = 0;
+  run.status = "active";
+  run.nextAt = 0;
+  run.phase = "starting";
+  run.summary = null;
+  run.degraded = null;
+  applySignal(run, { ...input, sequence: 0 }, dedupeKey);
+}
+
 async function record(
   context: CommandContext,
   store: RunStore,
@@ -114,7 +135,17 @@ async function record(
   if (run && run.target !== target) throw new RecordingFailure("binding-changed");
   if (!input && (!run || run.worker !== process.pid)) throw new RecordingFailure("helper-replaced");
   if (run && input && run.pid !== input.pid) throw new RecordingFailure("different-process");
-  const fresh = !run;
+  let fresh = !run;
+  if (
+    run &&
+    input &&
+    run.adapter === "antigravity" &&
+    run.phase === "abandoned" &&
+    startsWork(input.event)
+  ) {
+    resetAbandonedRun(run, input, signal?.dedupeKey);
+    fresh = true;
+  }
   if (
     signal?.dedupeKey &&
     run &&
@@ -169,6 +200,16 @@ async function record(
   }
   try {
     await synchronize({ ...context, cwd: binding.dir }, store, run, api, projectId, fresh);
+    if (
+      run.adapter === "antigravity" &&
+      input &&
+      startsWork(input.event) &&
+      run.phase === "abandoned"
+    ) {
+      resetAbandonedRun(run, input, signal?.dedupeKey);
+      await store.save(run);
+      await synchronize({ ...context, cwd: binding.dir }, store, run, api, projectId, true);
+    }
   } catch (error) {
     run.degraded = recordingFailure(error);
     run.nextAt = Date.now() + interval;
