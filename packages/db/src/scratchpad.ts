@@ -965,54 +965,78 @@ export async function readScratchpads(
   };
 }
 
+export interface ScratchpadNotesInput {
+  projectId: string;
+  ref: string;
+  limit: number;
+  beforeSeq?: string;
+}
+
 export async function listScratchpadNotes(
   db: Db,
-  input: { projectId: string; ref: string; limit: number; beforeSeq?: string },
+  input: ScratchpadNotesInput,
 ): Promise<{ items: ScratchpadNote[]; hasMore: boolean } | undefined> {
-  return withCoordinationRead(db, async ({ tx }) => {
-    const resolved = await resolveScratchpad(tx, input.projectId, input.ref);
-    if (!resolved) return undefined;
-    if (resolved.row === undefined) return { items: [], hasMore: false };
-    const conditions: SQL[] = [
-      eq(scratchpadNote.projectId, input.projectId),
-      eq(scratchpadNote.scratchpadId, resolved.row.id),
-    ];
-    if (input.beforeSeq !== undefined) {
-      conditions.push(sql`${scratchpadNote.seq} < ${input.beforeSeq}::bigint`);
-    }
-    const rows = await tx
-      .select()
-      .from(scratchpadNote)
-      .where(and(...conditions))
-      .orderBy(desc(scratchpadNote.seq))
-      .limit(input.limit + 1);
-    return { items: rows.slice(0, input.limit), hasMore: rows.length > input.limit };
-  });
+  return withCoordinationRead(db, ({ tx }) => readScratchpadNotes(tx, input));
+}
+
+export async function readScratchpadNotes(
+  tx: Transaction,
+  input: ScratchpadNotesInput,
+): Promise<{ items: ScratchpadNote[]; hasMore: boolean } | undefined> {
+  const resolved = await resolveScratchpad(tx, input.projectId, input.ref);
+  if (!resolved) return undefined;
+  if (resolved.row === undefined) return { items: [], hasMore: false };
+  const conditions: SQL[] = [
+    eq(scratchpadNote.projectId, input.projectId),
+    eq(scratchpadNote.scratchpadId, resolved.row.id),
+  ];
+  if (input.beforeSeq !== undefined) {
+    conditions.push(sql`${scratchpadNote.seq} < ${input.beforeSeq}::bigint`);
+  }
+  const rows = await tx
+    .select()
+    .from(scratchpadNote)
+    .where(and(...conditions))
+    .orderBy(desc(scratchpadNote.seq))
+    .limit(input.limit + 1);
+  return { items: rows.slice(0, input.limit), hasMore: rows.length > input.limit };
+}
+
+export interface ScratchpadRevisionsInput {
+  projectId: string;
+  ref: string;
+  limit: number;
+  beforeRevision?: number;
 }
 
 export async function listScratchpadRevisions(
   db: Db,
-  input: { projectId: string; ref: string; limit: number; beforeRevision?: number },
+  input: ScratchpadRevisionsInput,
 ): Promise<{ items: ScratchpadRevision[]; hasMore: boolean } | undefined> {
-  return withCoordinationRead(db, async ({ tx }) => {
-    const resolved = await resolveScratchpad(tx, input.projectId, input.ref);
-    if (!resolved) return undefined;
-    if (resolved.row === undefined) return { items: [], hasMore: false };
-    const conditions: SQL[] = [
-      eq(scratchpadRevision.projectId, input.projectId),
-      eq(scratchpadRevision.scratchpadId, resolved.row.id),
-    ];
-    if (input.beforeRevision !== undefined) {
-      conditions.push(sql`${scratchpadRevision.revision} < ${input.beforeRevision}`);
-    }
-    const rows = await tx
-      .select()
-      .from(scratchpadRevision)
-      .where(and(...conditions))
-      .orderBy(desc(scratchpadRevision.revision))
-      .limit(input.limit + 1);
-    return { items: rows.slice(0, input.limit), hasMore: rows.length > input.limit };
-  });
+  return withCoordinationRead(db, ({ tx }) => readScratchpadRevisions(tx, input));
+}
+
+export async function readScratchpadRevisions(
+  tx: Transaction,
+  input: ScratchpadRevisionsInput,
+): Promise<{ items: ScratchpadRevision[]; hasMore: boolean } | undefined> {
+  const resolved = await resolveScratchpad(tx, input.projectId, input.ref);
+  if (!resolved) return undefined;
+  if (resolved.row === undefined) return { items: [], hasMore: false };
+  const conditions: SQL[] = [
+    eq(scratchpadRevision.projectId, input.projectId),
+    eq(scratchpadRevision.scratchpadId, resolved.row.id),
+  ];
+  if (input.beforeRevision !== undefined) {
+    conditions.push(sql`${scratchpadRevision.revision} < ${input.beforeRevision}`);
+  }
+  const rows = await tx
+    .select()
+    .from(scratchpadRevision)
+    .where(and(...conditions))
+    .orderBy(desc(scratchpadRevision.revision))
+    .limit(input.limit + 1);
+  return { items: rows.slice(0, input.limit), hasMore: rows.length > input.limit };
 }
 
 export interface BoundedList<T> {

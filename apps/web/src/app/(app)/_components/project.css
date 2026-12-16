@@ -224,6 +224,160 @@
   margin-top: var(--space-4);
 }
 
+.hm-project .project-nav {
+  margin-top: var(--space-4);
+  border-bottom: var(--border-hair) solid var(--line);
+  overflow-x: auto;
+}
+.hm-project .project-nav ul {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: nowrap;
+}
+.hm-project .project-nav a {
+  display: inline-block;
+  padding: var(--space-2) 0;
+  border-bottom: 2px solid transparent;
+  font: 600 14px / 20px var(--font-sans);
+  color: var(--ink-muted);
+  text-decoration: none;
+}
+.hm-project .project-nav a:hover {
+  color: var(--ink);
+}
+.hm-project .project-nav a[aria-current="page"] {
+  border-bottom-color: var(--honey-ink);
+  color: var(--ink);
+}
+
+.hm-project :is(.threads, .entries, .steps) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hm-project :is(.thread, .entry) {
+  padding: var(--space-4) 0;
+  border-top: var(--border-hair) solid var(--line);
+}
+.hm-project :is(.thread, .entry):first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.hm-project :is(.thread-head, .entry-head, .step-head) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.hm-project :is(.thread-head, .entry-head) h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hm-project .entry-head h3 {
+  flex: 1 1 auto;
+}
+.hm-project .thread-intent {
+  margin: var(--space-1) 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+.hm-project :is(.thread-facts, .step-facts) {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0;
+}
+.hm-project :is(.thread-facts, .step-facts) dt {
+  font: 700 12px / 20px var(--font-sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.hm-project :is(.thread-facts, .step-facts) dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hm-project .entry-why {
+  margin: var(--space-2) 0;
+}
+.hm-project .step {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--line);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+.hm-project .step[data-ready="true"] {
+  border-left-color: var(--honey);
+}
+.hm-project .step details > summary {
+  cursor: pointer;
+  font: 600 13px / 20px var(--font-sans);
+}
+.hm-project .stale-note {
+  font: 400 13px / 18px var(--font-sans);
+  color: var(--honey-ink);
+}
+.hm-project .copy-brief {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.hm-project .board-form {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+  max-width: 75ch;
+}
+.hm-project .board-inline {
+  max-width: 60ch;
+}
+.hm-project .board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.hm-project .board-textarea {
+  width: 100%;
+  min-height: 6rem;
+  font: 400 14px / 20px var(--font-mono);
+  resize: vertical;
+}
+.hm-project .board-pre {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  max-height: 24rem;
+  overflow: auto;
+  border: var(--border-hair) solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font: 400 13px / 18px var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hm-project .board-compare {
+  margin: var(--space-3) 0;
+}
+.hm-project .board-review {
+  margin: var(--space-3) 0;
+}
+.hm-project .decision-text {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .hm-project :is(.thread-facts, .step-facts) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .hm-project :is(.thread-facts, .step-facts) dd {
+    margin-bottom: var(--space-2);
+  }
+}
+
 @media (max-width: 720px) {
   .hm-project :is(.project-card, .project-facts) {
     padding: var(--space-4);

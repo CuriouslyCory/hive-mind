@@ -241,7 +241,7 @@ function SessionName({
   );
 }
 
-function OverlapText({ projectId, overlap }: { projectId: string; overlap: OverlapView }) {
+export function OverlapText({ projectId, overlap }: { projectId: string; overlap: OverlapView }) {
   return (
     <>
       <SessionName projectId={projectId} label={overlap.session} id={overlap.sessionId} />{" "}

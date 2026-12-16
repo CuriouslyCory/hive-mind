@@ -3,6 +3,7 @@ import { Breadcrumb, type Crumb } from "../_shell/breadcrumb";
 import { CopyInitCommand } from "./copy-init-command";
 import { formatUtc } from "./format";
 import { projectPath } from "./paths";
+import { ProjectNav } from "./project-nav";
 
 export function ProjectHeading({
   project,
@@ -30,6 +31,7 @@ export function ProjectHeading({
         <time dateTime={asOf.toISOString()}>{formatUtc(asOf)}</time>
         {!trail && <CopyInitCommand projectId={project.id} />}
       </p>
+      <ProjectNav projectId={project.id} />
     </header>
   );
 }

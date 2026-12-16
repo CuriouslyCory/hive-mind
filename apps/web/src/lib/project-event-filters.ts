@@ -11,7 +11,9 @@ export type LiveUpdateScope =
     }
   | { kind: "session"; sessionId: string; taskId?: string | null }
   | { kind: "adrs" }
-  | { kind: "adr"; number: number };
+  | { kind: "adr"; number: number }
+  | { kind: "scratchpads" }
+  | { kind: "scratchpad"; scratchpadId: string };
 
 const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set(EVENT_TYPES);
 
@@ -78,6 +80,23 @@ export function affectsAdr(event: StreamEvent, scope: { number: number }): boole
   return event.type === "adr.reserved" && payloadNumber(event) === scope.number;
 }
 
+function payloadScratchpadId(event: StreamEvent): unknown {
+  const payload = event.payload;
+  return typeof payload === "object" && payload !== null && "scratchpadId" in payload
+    ? payload.scratchpadId
+    : undefined;
+}
+
+export function affectsScratchpadList(event: StreamEvent): boolean {
+  if (!isKnownEventType(event.type)) return true;
+  return event.type.startsWith("scratchpad.");
+}
+
+export function affectsScratchpad(event: StreamEvent, scope: { scratchpadId: string }): boolean {
+  if (!isKnownEventType(event.type)) return true;
+  return event.type.startsWith("scratchpad.") && payloadScratchpadId(event) === scope.scratchpadId;
+}
+
 export function shouldRefreshFor(scope: LiveUpdateScope, event: StreamEvent): boolean {
   switch (scope.kind) {
     case "project":
@@ -90,6 +109,10 @@ export function shouldRefreshFor(scope: LiveUpdateScope, event: StreamEvent): bo
       return affectsAdrList(event);
     case "adr":
       return affectsAdr(event, scope);
+    case "scratchpads":
+      return affectsScratchpadList(event);
+    case "scratchpad":
+      return affectsScratchpad(event, scope);
   }
 }
 
@@ -114,5 +137,9 @@ export function liveUpdateScopeKey(scope: LiveUpdateScope): string {
       return JSON.stringify(["adrs"]);
     case "adr":
       return JSON.stringify(["adr", scope.number]);
+    case "scratchpads":
+      return JSON.stringify(["scratchpads"]);
+    case "scratchpad":
+      return JSON.stringify(["scratchpad", scope.scratchpadId]);
   }
 }
