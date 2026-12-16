@@ -20,6 +20,26 @@ export function adrPath(projectId: string, number: number): Route {
   return `${adrListPath(projectId)}/${encodeURIComponent(String(number))}` as Route;
 }
 
+export function threadsPath(projectId: string): Route {
+  return `${projectPath(projectId)}/threads` as Route;
+}
+
+export function backlogPath(projectId: string): Route {
+  return `${projectPath(projectId)}/backlog` as Route;
+}
+
+export function projectPlanPath(projectId: string): Route {
+  return `${projectPath(projectId)}/plan` as Route;
+}
+
+export function scratchpadsPath(projectId: string): Route {
+  return `${projectPath(projectId)}/pads` as Route;
+}
+
+export function scratchpadPath(projectId: string, key: string): Route {
+  return `${scratchpadsPath(projectId)}/${encodeURIComponent(key)}` as Route;
+}
+
 export type CursorParams = Record<string, string | undefined>;
 
 export function withParams(path: Route, params: CursorParams): Route {

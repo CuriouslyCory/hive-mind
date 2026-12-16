@@ -284,7 +284,7 @@ export function cursorParam(value: string | string[] | undefined): string | unde
     : undefined;
 }
 
-function decodePosition(
+export function decodePosition(
   scope: CursorScope,
   cursor: string | undefined,
   fields: readonly PositionField[],
@@ -297,7 +297,7 @@ function decodePosition(
   }
 }
 
-async function readableProject(
+export async function readableProject(
   context: CoordinationContext,
   userId: string,
   projectId: string,
@@ -324,7 +324,7 @@ async function readableProject(
   return row ?? null;
 }
 
-function pageBase(header: ProjectHeader, context: FeedSnapshotContext): ProjectPageBase {
+export function pageBase(header: ProjectHeader, context: FeedSnapshotContext): ProjectPageBase {
   return {
     project: header,
     asOf: context.now,
@@ -332,17 +332,17 @@ function pageBase(header: ProjectHeader, context: FeedSnapshotContext): ProjectP
   };
 }
 
-interface AttributionIds {
+export interface AttributionIds {
   userIds: Iterable<string | null>;
   keyIds: Iterable<string | null>;
 }
 
-interface Attributions {
+export interface Attributions {
   user(userId: string): Attribution;
   key(keyId: string): Attribution;
 }
 
-async function loadAttributions(
+export async function loadAttributions(
   tx: Transaction,
   projectId: string,
   ids: AttributionIds,
@@ -384,7 +384,7 @@ function unique(values: Iterable<string | null>): string[] {
   return [...new Set([...values].filter((value): value is string => value !== null))];
 }
 
-function sessionOwner(session: SessionState, names: Attributions): Attribution {
+export function sessionOwner(session: SessionState, names: Attributions): Attribution {
   if (session.ownerKind === "key" && session.keyId) return names.key(session.keyId);
   if (session.userId) return names.user(session.userId);
   throw new Error(`Session ${session.id} has no owner.`);
@@ -396,7 +396,7 @@ function eventActor(row: EventRow, names: Attributions): Attribution {
   return { kind: "system" };
 }
 
-async function loadTaskRefs(
+export async function loadTaskRefs(
   tx: Transaction,
   projectId: string,
   taskIds: Iterable<string | null>,
@@ -425,7 +425,7 @@ async function loadTaskRefs(
   );
 }
 
-async function loadSessionLabels(
+export async function loadSessionLabels(
   context: CoordinationContext,
   projectId: string,
   sessionIds: Iterable<string | null>,
@@ -454,7 +454,7 @@ async function loadSessionLabels(
   );
 }
 
-async function summarizeSessions(
+export async function summarizeSessions(
   context: CoordinationContext,
   projectId: string,
   sessions: readonly SessionState[],
@@ -535,11 +535,13 @@ async function viewEvents(
   });
 }
 
-function principalAttribution(principal: Principal, names: Attributions): Attribution {
+export function principalAttribution(principal: Principal, names: Attributions): Attribution {
   return principal.kind === "user" ? names.user(principal.userId) : names.key(principal.keyId);
 }
 
-function principalIds(principals: readonly (Principal | null | undefined)[]): AttributionIds {
+export function principalIds(
+  principals: readonly (Principal | null | undefined)[],
+): AttributionIds {
   return {
     userIds: principals.map((p) => (p?.kind === "user" ? p.userId : null)),
     keyIds: principals.map((p) => (p?.kind === "project_key" ? p.keyId : null)),
@@ -607,11 +609,11 @@ async function adrPage(
   };
 }
 
-function toScopeView(row: ScopeRow): ScopeView {
+export function toScopeView(row: ScopeRow): ScopeView {
   return { id: row.id, source: row.source, value: row.value, createdAt: row.createdAt };
 }
 
-function toPlanSummary(view: {
+export function toPlanSummary(view: {
   plan: { id: string; number: number; title: string; status: PlanStatus };
   progress: PlanProgress;
 }): PlanSummary {
@@ -788,7 +790,10 @@ export async function loadProjectOverview(
   });
 }
 
-function toOverlapView(item: ScopeOverlapItem, labels: Map<string, SessionLabel>): OverlapView {
+export function toOverlapView(
+  item: ScopeOverlapItem,
+  labels: Map<string, SessionLabel>,
+): OverlapView {
   return {
     session: labels.get(item.sessionId) ?? null,
     otherSession: labels.get(item.otherSessionId) ?? null,

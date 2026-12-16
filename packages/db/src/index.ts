@@ -50,7 +50,7 @@ export {
   readRecentAdrs,
 } from "./adr-read.ts";
 export * from "./backlog.ts";
-export { readBacklog } from "./backlog-read.ts";
+export { type BacklogView, readBacklog } from "./backlog-read.ts";
 export {
   createClient,
   createPool,
@@ -199,7 +199,7 @@ export {
   type DbOrTransaction,
   type ProjectInput,
 } from "./project.ts";
-export { recommendWork } from "./recommend.ts";
+export { type Recommendations, readRecommendations, recommendWork } from "./recommend.ts";
 export {
   ADR_STATES,
   ADR_STATUSES,
@@ -346,6 +346,8 @@ export {
   pinScratchpad,
   readActiveThreads,
   readProjectPlanRollup,
+  readScratchpadNotes,
+  readScratchpadRevisions,
   readScratchpads,
   resolveScratchpad,
   type ScratchpadArchived,
@@ -354,9 +356,11 @@ export {
   type ScratchpadKind,
   type ScratchpadLimit,
   type ScratchpadLinkInput,
+  type ScratchpadNotesInput,
   type ScratchpadNotFound,
   type ScratchpadReadOnly,
   type ScratchpadRecord,
+  type ScratchpadRevisionsInput,
   type ScratchpadSortKey,
   type ScratchpadViewData,
   type ScratchpadWriter,

@@ -266,13 +266,21 @@ async function briefs(
   });
 }
 
+export async function readRecommendations(
+  context: CoordinationContext,
+  projectId: string,
+  limit = 3,
+) {
+  const view = await readBacklog(context, projectId);
+  return {
+    asOf: view.asOf,
+    revision: view.revision,
+    ...(await rankWork(context, projectId, candidates(view), limit)),
+  };
+}
+
+export type Recommendations = Awaited<ReturnType<typeof readRecommendations>>;
+
 export function recommendWork(db: Db, projectId: string, limit = 3) {
-  return withCoordinationRead(db, async (context) => {
-    const view = await readBacklog(context, projectId);
-    return {
-      asOf: view.asOf,
-      revision: view.revision,
-      ...(await rankWork(context, projectId, candidates(view), limit)),
-    };
-  });
+  return withCoordinationRead(db, (context) => readRecommendations(context, projectId, limit));
 }
