@@ -16,6 +16,7 @@ import {
   type HeartbeatSessionInput,
   isApiErrorCode,
   type ListAdrsInput,
+  type ListSessionScopesInput,
   type PlanStatus,
   type RecordPlanDecisionInput,
   type RegisterCollectionManifestInput,
@@ -517,7 +518,7 @@ export interface HivemindApi {
   listSessionScopes(
     projectId: string,
     sessionId: string,
-    input?: PageInput,
+    input?: Pick<ListSessionScopesInput, "source"> & PageInput,
   ): Promise<ApiPage<ApiScope>>;
   addSessionScope(
     projectId: string,

@@ -1,0 +1,236 @@
+import { randomUUID } from "node:crypto";
+import type { HivemindApi } from "../client.ts";
+import type { CommandContext, CommandDefinition } from "../command.ts";
+import { isCliError } from "../errors.ts";
+import { launchWorker, processBirth } from "../hooks/process.ts";
+import { briefing, interval, synchronize } from "../hooks/session.ts";
+import {
+  digest,
+  type HookSignal,
+  type Run,
+  type RunStore,
+  runStore,
+  signalSchema,
+} from "../hooks/state.ts";
+import { bindingDirFor, findProjectConfig } from "../project-resolution.ts";
+
+class RecordingFailure extends Error {}
+
+function reason(error: unknown) {
+  if (error instanceof RecordingFailure) return error.message;
+  if (isCliError(error)) {
+    if (error.exitCode === 3 || error.exitCode === 4) return "access-denied";
+    if (error.code === "NETWORK_ERROR" || error.code === "TIMEOUT") return "offline";
+    if (error.code === "CANCELLED") return "timeout";
+  }
+  return "recording-failed";
+}
+
+function bounded(context: CommandContext) {
+  return { ...context, signal: AbortSignal.any([context.signal, AbortSignal.timeout(5000)]) };
+}
+
+async function principalOf(api: HivemindApi, projectId: string) {
+  const principal = await api.me();
+  if (principal.kind === "projectKey" && principal.projectId !== projectId)
+    throw new RecordingFailure("wrong-project");
+  return digest(principal.kind, principal.kind === "user" ? principal.user.id : principal.keyId);
+}
+
+async function newRun(input: HookSignal, target: string): Promise<Run> {
+  const birth = await processBirth(input.pid);
+  if (!birth) throw new RecordingFailure("harness-exited");
+  const thread = input.threadId ? digest(input.harness, input.threadId).slice(0, 16) : null;
+  return {
+    target,
+    principal: null,
+    sessionId: randomUUID(),
+    confirmed: false,
+    agent: [input.harness, input.childId ? "child" : null, thread ? `thread ${thread}` : null]
+      .filter(Boolean)
+      .join(" "),
+    intent: input.focus ? `Project work (${input.focus})` : "Working in this Project",
+    pid: input.pid,
+    birth,
+    worker: null,
+    sequence: -1,
+    activities: 0,
+    status: "active",
+    nextAt: 0,
+    phase: input.event === "end" ? "ignored" : "starting",
+    summary: null,
+    degraded: null,
+  };
+}
+
+function terminal(run: Run) {
+  return run.phase === "ignored" || run.phase === "ended" || run.phase === "abandoned";
+}
+
+function applySignal(run: Run, input: HookSignal) {
+  if (input.sequence <= run.sequence || terminal(run) || run.phase === "ending") return;
+  run.sequence = input.sequence;
+  if (input.event === "end") {
+    run.phase = run.principal ? "ending" : "ignored";
+    return;
+  }
+  if (input.event === "activity") run.activities++;
+  run.status = input.event === "idle" || input.event === "stop" ? "idle" : "active";
+  if (input.event !== "activity" || run.activities === 1) run.nextAt = 0;
+}
+
+async function record(context: CommandContext, store: RunStore, key: string, input?: HookSignal) {
+  const binding = await findProjectConfig({ cwd: context.cwd });
+  if (!binding) throw new RecordingFailure("missing-binding");
+  const projectId = binding.config.projectId;
+  const target = digest(context.origin().origin, projectId, binding.dir);
+  let run = await store.read();
+  if (run && run.target !== target) throw new RecordingFailure("binding-changed");
+  if (!input && (!run || run.worker !== process.pid)) throw new RecordingFailure("helper-replaced");
+  if (run && input && run.pid !== input.pid) throw new RecordingFailure("different-process");
+  const fresh = !run;
+  if (!run) {
+    if (!input) throw new RecordingFailure("missing-run");
+    run = await newRun(input, target);
+    await store.insert(run);
+  }
+  let api: HivemindApi;
+  try {
+    api = await context.api({ signal: context.signal, timeoutMs: 3000 });
+    const principal = await principalOf(api, projectId);
+    if (run.principal && run.principal !== principal)
+      throw new RecordingFailure("principal-changed");
+    if (input && input.event === "end" && !run.principal) run.phase = "ignored";
+    run.principal = principal;
+  } catch (error) {
+    const failure = reason(error);
+    if (!terminal(run) && (failure === "offline" || failure === "timeout" || !input)) {
+      if (input) applySignal(run, input);
+      run.degraded = failure;
+      run.nextAt = Date.now() + interval;
+      await store.save(run);
+    }
+    throw error;
+  }
+  if (terminal(run)) {
+    await store.save(run);
+    return result(run);
+  }
+  if (input) {
+    applySignal(run, input);
+    await store.save(run);
+  }
+  try {
+    await synchronize({ ...context, cwd: binding.dir }, store, run, api, projectId, fresh);
+  } catch (error) {
+    run.degraded = reason(error);
+    run.nextAt = Date.now() + interval;
+  }
+  if (
+    input &&
+    !terminal(run) &&
+    run.phase !== "ending" &&
+    run.degraded !== "access-denied" &&
+    (!run.worker || !(await processBirth(run.worker))) &&
+    (await processBirth(run.pid)) === run.birth
+  ) {
+    try {
+      run.worker = await launchWorker(context, key, binding.dir);
+    } catch {
+      run.degraded = "helper-unavailable";
+    }
+  }
+  await store.save(run);
+  if (run.phase === "live" && (input?.event === "start" || input?.event === "resume")) {
+    try {
+      return result(run, await briefing(api, projectId, run.sessionId));
+    } catch {
+      run.degraded ??= "briefing-unavailable";
+    }
+  }
+  return result(run);
+}
+
+function result(run: Run, overview?: Awaited<ReturnType<typeof briefing>>) {
+  const sessionId = run.confirmed ? run.sessionId : null;
+  const status = run.phase === "live" ? run.status : run.phase;
+  return { sessionId, status, degraded: run.degraded, briefing: overview ?? null };
+}
+
+async function watch(context: CommandContext, key: string) {
+  const store = await runStore(context.env, key);
+  while (!context.signal.aborted) {
+    await context.clock.sleep(1000, context.signal);
+    const run = await store.read();
+    if (
+      !run ||
+      run.worker !== process.pid ||
+      terminal(run) ||
+      run.phase === "ending" ||
+      (await processBirth(run.pid)) !== run.birth
+    )
+      return;
+    if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
+    try {
+      await store.locked(async () => {
+        const latest = await store.read();
+        if (!latest || latest.phase === "ending" || latest.nextAt !== run.nextAt) return;
+        const data = await record(bounded(context), store, key);
+        if (data.degraded === "access-denied") throw new RecordingFailure(data.degraded);
+      });
+    } catch (error) {
+      if (error instanceof RecordingFailure || reason(error) === "access-denied") return;
+    }
+  }
+}
+
+async function callback(context: CommandContext) {
+  const bytes = await context.readStdin(16384, context.signal);
+  let input: HookSignal;
+  try {
+    input = signalSchema.parse(
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes ?? undefined)),
+    );
+  } catch {
+    throw new RecordingFailure("invalid-input");
+  }
+  const binding = await findProjectConfig({ cwd: context.cwd });
+  if (!binding) throw new RecordingFailure("missing-binding");
+  const worktree = await bindingDirFor({ cwd: binding.dir });
+  const key = digest(worktree, input.harness, input.runId, input.childId);
+  const store = await runStore(context.env, key);
+  return store.locked(() => record(context, store, key, input));
+}
+
+export const hook: CommandDefinition = {
+  name: "hook",
+  summary: "Record one adapter callback from JSON on stdin",
+  description:
+    "Use --json for Session identity, briefing and recording health. See docs/cli.md for the adapter contract.",
+  examples: ["hivemind hook --json < callback.json"],
+  options: {
+    watch: {
+      type: "string",
+      valueName: "digest",
+      description: "Internal heartbeat helper for an existing run",
+    },
+  },
+  async run(context) {
+    try {
+      if (typeof context.options.watch === "string") {
+        await watch(context, context.options.watch);
+        return { data: {}, human: [] };
+      }
+      const data = await callback(bounded(context));
+      if (data.degraded) context.report.warn(`Hook recording degraded (${data.degraded}).`);
+      return { data, human: [JSON.stringify(data)] };
+    } catch (error) {
+      const degraded = reason(error);
+      context.report.warn(`Hook recording degraded (${degraded}).`);
+      return {
+        data: { sessionId: null, status: "unavailable", degraded, briefing: null },
+        human: [],
+      };
+    }
+  },
+};
