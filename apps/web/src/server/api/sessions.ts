@@ -101,6 +101,8 @@ export const updateSession = api.projects.sessions.update.handler(
         gitBranch: input.gitBranch,
         gitCommit: input.gitCommit,
         status: input.status,
+        checkpoint: input.checkpoint,
+        activityCount: input.activityCount,
       },
     });
     if (outcome.status !== "ok") throw lifecycleError(outcome, sessionNotFound);

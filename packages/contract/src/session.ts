@@ -50,6 +50,8 @@ export const gitCommitSchema = z
   .string()
   .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, "Must be a full lowercase commit hash.");
 
+export const checkpointSchema = markdownSchema(1536);
+const activityCount = z.int().min(0).max(2147483647);
 export const sessionSummarySchema = markdownSchema();
 
 export const sessionSchema = z.strictObject({
@@ -66,6 +68,9 @@ export const sessionSchema = z.strictObject({
   attachedPlanKey: planKeySchema.nullable(),
   attachedTaskId: idSchema.nullable(),
   summary: sessionSummarySchema.nullable(),
+  checkpoint: checkpointSchema.optional(),
+  checkpointAt: timestampSchema.optional(),
+  activityCount: activityCount.optional(),
   scopeComplete: z.boolean(),
   startedAt: timestampSchema,
   lastHeartbeatAt: timestampSchema,
@@ -122,6 +127,8 @@ export const updateSessionInputSchema = z
     hostname: hostnameSchema.nullable().optional(),
     gitBranch: gitBranchSchema.nullable().optional(),
     gitCommit: gitCommitSchema.nullable().optional(),
+    checkpoint: checkpointSchema.optional(),
+    activityCount: activityCount.optional(),
     status: liveSessionStatusSchema.optional(),
   })
   .refine(
@@ -133,6 +140,8 @@ export const updateSessionInputSchema = z
         input.gitBranch,
         input.gitCommit,
         input.status,
+        input.checkpoint,
+        input.activityCount,
       ].some((value) => value !== undefined),
     "Provide at least one field to change.",
   );

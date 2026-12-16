@@ -3,9 +3,12 @@ import { SESSION_ABANDONED_AFTER_SECONDS } from "@hivemind/contract";
 import type { HivemindApi } from "../client.ts";
 import type { CommandContext, CommandDefinition } from "../command.ts";
 import { isCliError } from "../errors.ts";
+import { pickup } from "../hooks/assignment.ts";
+import { briefing } from "../hooks/briefing.ts";
 import { harnesses, harnessNames, harnessProject } from "../hooks/harness.ts";
 import { inspectProcessBirth, launchWorker, processBirth } from "../hooks/process.ts";
-import { briefing, interval, synchronize } from "../hooks/session.ts";
+import { publish } from "../hooks/routing.ts";
+import { interval, synchronize } from "../hooks/session.ts";
 import {
   digest,
   type HookSignal,
@@ -15,7 +18,7 @@ import {
   signalSchema,
 } from "../hooks/state.ts";
 import { bindingDirFor, findProjectConfig } from "../project-resolution.ts";
-import { backgroundRefresh, githubBriefing } from "./github.ts";
+import { backgroundRefresh } from "./github.ts";
 
 class RecordingFailure extends Error {}
 
@@ -78,6 +81,11 @@ function applySignal(run: Run, input: HookSignal, dedupeKey?: string) {
     run.phase = run.principal ? "ending" : "ignored";
     return;
   }
+  if (input.focus) {
+    run.intent = `Project work (${input.focus})`;
+    run.pendingFocus = true;
+    run.nextAt = 0;
+  }
   if (input.event === "activity") run.activities++;
   const wasIdle = run.status === "idle";
   run.status = input.event === "idle" || input.event === "stop" ? "idle" : "active";
@@ -104,6 +112,8 @@ function startsWork(event: HookSignal["event"]) {
 
 function resetAbandonedRun(run: Run, input: HookSignal, dedupeKey?: string) {
   run.sessionId = randomUUID();
+  run.pendingFocus = undefined;
+  run.intent = "Working in this Project";
   run.confirmed = false;
   run.briefed = false;
   run.lastEventKey = undefined;
@@ -116,7 +126,7 @@ function resetAbandonedRun(run: Run, input: HookSignal, dedupeKey?: string) {
   run.phase = "starting";
   run.summary = null;
   run.degraded = null;
-  applySignal(run, { ...input, sequence: 0 }, dedupeKey);
+  applySignal(run, input, dedupeKey);
 }
 
 async function record(
@@ -150,6 +160,8 @@ async function record(
     signal?.dedupeKey &&
     run &&
     !fresh &&
+    !input?.assignment &&
+    !input?.update &&
     run.lastEventKey === signal.dedupeKey &&
     run.confirmed &&
     run.phase === "live" &&
@@ -226,27 +238,36 @@ async function record(
     }
   }
   await store.save(run);
+  if (input?.update && input.sequence === run.sequence && run.phase === "live") {
+    try {
+      await publish(api, binding.dir, projectId, run.sessionId, input.update);
+    } catch {
+      run.degraded = "delivery-failed";
+      await store.save(run);
+    }
+  }
+  const assignment = input?.assignment;
   const wantsBriefing =
     run.phase === "live" &&
     (input?.event === "start" || input?.event === "resume") &&
-    (!signal?.singleBriefingPerTurn || !run.briefed);
+    (!signal?.singleBriefingPerTurn || !run.briefed || !!assignment);
   if (wantsBriefing) {
+    const work =
+      assignment && input.sequence === run.sequence && run.status === "active"
+        ? await pickup(api, projectId, run.sessionId, assignment)
+        : undefined;
+    if (work?.status === "unconfirmed") run.degraded ??= "pickup-unconfirmed";
     try {
-      const [overview, github] = await Promise.all([
-        briefing(api, projectId, run.sessionId),
-        context
-          .api({ signal: context.signal, timeoutMs: 800 })
-          .then((client) => githubBriefing(client, projectId))
-          .catch(() => undefined),
-      ]);
+      const overview = await briefing(api, projectId, run.sessionId);
       if (signal?.singleBriefingPerTurn) {
         run.briefed = true;
         await store.save(run);
       }
-      return result(run, { ...overview, github });
+      return result(run, overview, work);
     } catch {
       run.degraded ??= "briefing-unavailable";
       await store.save(run);
+      return result(run, undefined, work);
     }
   }
   return result(run);
@@ -254,13 +275,18 @@ async function record(
 
 function result(
   run: Run,
-  overview?: Awaited<ReturnType<typeof briefing>> & {
-    github?: Awaited<ReturnType<typeof githubBriefing>>;
-  },
+  overview?: Awaited<ReturnType<typeof briefing>>,
+  work?: Awaited<ReturnType<typeof pickup>>,
 ) {
   const sessionId = run.confirmed ? run.sessionId : null;
   const status = run.phase === "live" ? run.status : run.phase;
-  return { sessionId, status, degraded: run.degraded, briefing: overview ?? null };
+  return {
+    sessionId,
+    status,
+    degraded: run.degraded,
+    briefing: overview ?? null,
+    pickup: work ?? null,
+  };
 }
 
 function isTransientFinalizationFailure(failure: string | null) {

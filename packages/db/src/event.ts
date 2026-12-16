@@ -15,6 +15,8 @@ export type SessionUpdateField =
   | "hostname"
   | "gitBranch"
   | "gitCommit"
+  | "checkpoint"
+  | "activityCount"
   | "status";
 
 type AdrFileStatus = "proposed" | "accepted" | "deprecated" | "superseded";

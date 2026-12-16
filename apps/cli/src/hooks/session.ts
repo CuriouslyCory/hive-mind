@@ -4,49 +4,13 @@ import type { ApiSession, HivemindApi } from "../client.ts";
 import { buildManifest, uploadCollection } from "../collection.ts";
 import type { CommandContext } from "../command.ts";
 import { isCliError } from "../errors.ts";
-import { collectTouchedPaths } from "../git.ts";
+import { collectTouchedPaths, gitMetadata } from "../git.ts";
 import { redact } from "../redact.ts";
 import { processBirth } from "./process.ts";
+import { publish } from "./routing.ts";
 import type { Run, RunStore } from "./state.ts";
 
 export const interval = HEARTBEAT_INTERVAL_SECONDS * 1000;
-
-export async function briefing(api: HivemindApi, projectId: string, sessionId: string) {
-  const status = await api.getProjectStatus(projectId, sessionId);
-  return {
-    activePlans: status.activePlans.map(({ key, title }) => ({
-      key,
-      title: redact(title).slice(0, 100),
-    })),
-    liveSessions: status.liveSessions.map(
-      ({ session, claimCount, touchedScopeCount, declaredScopes }) => ({
-        id: session.id,
-        agent: redact(session.agent),
-        status: session.status,
-        intent: redact(session.intent).slice(0, 100),
-        claimCount,
-        touchedScopeCount,
-        declaredScopes: declaredScopes.map((scope) => redact(scope.value)),
-      }),
-    ),
-    myClaims: status.myClaims.map(({ id, status }) => ({ id, status })),
-    recentTerminalSessions: status.recentTerminalSessions.map(({ id, status }) => ({ id, status })),
-    overlaps: status.overlaps.map(({ sessionId, otherSessionId, kind, scope, otherScope }) => ({
-      sessionId,
-      otherSessionId,
-      kind,
-      scope: redact(scope.value),
-      otherScope: redact(otherScope.value),
-    })),
-    complete: {
-      activePlans: status.complete.activePlans,
-      liveSessions: status.complete.liveSessions,
-      myClaims: status.complete.myClaims,
-      recentTerminalSessions: status.complete.recentTerminalSessions,
-      overlaps: status.complete.overlaps,
-    },
-  };
-}
 
 async function collect(
   context: CommandContext,
@@ -78,6 +42,8 @@ async function finalSummary(api: HivemindApi, projectId: string, session: ApiSes
   const focus = new Set(claims.items.map((t) => t.id));
   if (session.attachedTaskId) focus.add(session.attachedTaskId);
   const lines = [
+    session.checkpoint ??
+      "Outcome: unknown. Evidence: unknown. Remaining work: unknown. Next action: inspect the Session and verify changes before continuing.",
     `Observed ${run.activities} activity callback${run.activities === 1 ? "" : "s"} and ${scopes.items.length} recorded touched path${scopes.items.length === 1 ? "" : "s"}${session.scopeComplete ? "" : " (coverage incomplete)"}.`,
     `Open claims or attached focus: ${[session.attachedPlanKey, ...focus].filter(Boolean).join(", ") || "none"}${claims.nextCursor ? " (more claims omitted)" : ""}.`,
   ];
@@ -148,7 +114,34 @@ export async function synchronize(
   await store.save(run);
   const beat = await api.heartbeatSession(projectId, { sessionId, status: run.status });
   const complete = await collect(context, api, projectId, sessionId, beat.collectionId);
-  if (!complete) run.degraded = "scopes-incomplete";
+  const git = await gitMetadata(context.cwd, context.env);
+  const gitBranch = git.branch && redact(git.branch) === git.branch ? git.branch : null;
+  let gitCommit = git.commit;
+  if (git.commit && session.gitCommit && git.commit !== session.gitCommit) {
+    try {
+      await publish(api, context.cwd, projectId, sessionId, { kind: "commit", hash: git.commit });
+    } catch {
+      run.degraded = "delivery-failed";
+      gitCommit = session.gitCommit;
+    }
+  }
+  const intent = run.pendingFocus && session.intent !== run.intent ? run.intent : undefined;
+  if (
+    intent ||
+    gitBranch !== session.gitBranch ||
+    gitCommit !== session.gitCommit ||
+    run.activities !== (session.activityCount ?? 0)
+  ) {
+    await api.updateSession(projectId, {
+      sessionId,
+      intent,
+      gitBranch,
+      gitCommit,
+      activityCount: run.activities,
+    });
+  }
+  run.pendingFocus = undefined;
+  if (!complete) run.degraded ??= "scopes-incomplete";
   if (beat.previousStatus === "stale" || beat.releasedClaims.items.length)
     run.degraded = "check-expired-claims";
 }

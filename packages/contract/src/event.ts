@@ -74,6 +74,8 @@ export const SESSION_UPDATE_FIELDS = [
   "hostname",
   "gitBranch",
   "gitCommit",
+  "checkpoint",
+  "activityCount",
   "status",
 ] as const;
 
