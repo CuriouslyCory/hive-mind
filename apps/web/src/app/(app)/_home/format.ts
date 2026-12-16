@@ -5,10 +5,12 @@ import { homeHref } from "../../../server/dashboard/home-params";
 import {
   ATTENTION_LABELS,
   type AttentionItem,
+  type HomeDashboard,
   type HomeParams,
   type HomeRange,
   type HomeStat,
   type HomeThroughputBucket,
+  type HomeView,
   type PlanTab,
   type SessionTab,
 } from "../../../server/dashboard/home-types";
@@ -43,6 +45,26 @@ export function listCount(
   const word = list.kind === "sessions" ? SESSION_TAB_WORDS[list.tab] : PLAN_TAB_WORDS[list.tab];
   const noun = list.kind === "sessions" ? "Session" : "Plan";
   return `${count} ${word}${count === 1 ? noun : `${noun}s`}`;
+}
+
+export const HOME_VIEW_TITLES: Record<HomeView, string> = {
+  home: "Dashboard",
+  plans: "Plans",
+  sessions: "Sessions",
+};
+
+export function filterStatusText(dashboard: HomeDashboard): string {
+  const { params, plans, sessions, selected } = dashboard;
+  const sessionCount = listCount({ kind: "sessions", tab: sessions.tab }, sessions.matching);
+  const planCount = listCount({ kind: "plans", tab: plans.tab }, plans.matching);
+  const shown =
+    params.view === "plans"
+      ? planCount
+      : params.view === "sessions"
+        ? sessionCount
+        : `${sessionCount} and ${planCount}`;
+  const matching = params.q === "" ? "" : ` matching “${params.q}”`;
+  return `Showing ${shown} in ${selected?.name ?? "all Projects"}${matching}.`;
 }
 
 export function attributionLabel(value: Attribution): string {

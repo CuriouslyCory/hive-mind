@@ -342,6 +342,7 @@ export interface ProjectEventStreamOptions {
   initialCursor: string;
   lastSyncAt?: number | null;
   refresh: () => void | Promise<void>;
+  canRefresh?: () => boolean;
   shouldRefresh?: (event: StreamEvent) => boolean;
   onAccessLost?: (code: AccessLostCode) => void;
   url?: string;
@@ -434,7 +435,7 @@ export function createProjectEventStream(options: ProjectEventStreamOptions): Pr
 
   const scheduler = createRefreshScheduler({
     refresh: () => options.refresh(),
-    canRun: isVisible,
+    canRun: () => isVisible() && (options.canRefresh?.() ?? true),
     onStart: () => {
       if (rejectedCursor !== null) resnapshotRefreshStarted = true;
       update({ refreshing: true });

@@ -15,7 +15,6 @@ export function NavTabs({
   className,
   wrapperClassName,
   panelId,
-  controls,
   children,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
@@ -24,9 +23,8 @@ export function NavTabs({
   value: string;
   className?: string;
   wrapperClassName?: string;
-  panelId?: string;
-  controls?: string;
-  children?: ReactNode;
+  panelId: string;
+  children: ReactNode;
   "aria-label"?: string;
   "aria-labelledby"?: string;
 }) {
@@ -46,7 +44,7 @@ export function NavTabs({
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
       activation="manual"
-      controls={children === undefined ? controls : panelId}
+      controls={panelId}
       items={items.map(({ href: _href, ...item }) => item)}
       value={selected}
       onChange={(next) => {
@@ -60,7 +58,6 @@ export function NavTabs({
     />
   );
   const tabs = wrapperClassName ? <div className={wrapperClassName}>{tablist}</div> : tablist;
-  if (children === undefined) return tabs;
   return (
     <>
       {tabs}

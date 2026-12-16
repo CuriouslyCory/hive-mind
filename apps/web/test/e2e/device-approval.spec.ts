@@ -147,6 +147,7 @@ test.describe("signed in", () => {
 
     await page.getByRole("button", { name: "Approve" }).click();
     await expect(page.getByRole("main").getByRole("status")).toHaveText(/Approved/);
+    await expect(page.locator(":focus")).toContainText("Approved");
 
     const granted = await pollUntilDecided(flow);
     expect(granted).toMatchObject({ status: 200, body: { token_type: "Bearer" } });
@@ -171,6 +172,7 @@ test.describe("signed in", () => {
     await expect(page.getByText(shown(flow.user_code), { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Deny" }).click();
     await expect(page.getByRole("main").getByRole("status")).toHaveText(/Denied/);
+    await expect(page.locator(":focus")).toContainText("Denied");
 
     expect(await pollUntilDecided(flow)).toMatchObject({
       status: 400,
@@ -198,6 +200,10 @@ test.describe("signed in", () => {
     const { page } = await signedInPage(browser);
     await page.goto("/device?user_code=BCDF-GHJK");
     await expect(page.getByRole("main").getByRole("alert")).toHaveText(/That code was not found/);
+    const field = page.getByLabel("Code from your terminal");
+    await expect(field).toHaveValue("BCDF-GHJK");
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(/That code was not found/);
   });
 
   test("the Approve action refuses a cross-origin or Origin-less POST", async ({ browser }) => {

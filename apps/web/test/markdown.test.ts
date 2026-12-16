@@ -68,6 +68,25 @@ describe("SafeMarkdown", () => {
     expect(render("# A", 0)).toContain("<h1>A</h1>");
   });
 
+  it("puts code blocks and tables in named scroll regions", () => {
+    const html = render(["```", "code", "```", "", "| a |", "|---|", "| 1 |"].join("\n"));
+    expect(html).toContain(
+      '<section aria-label="Code block" class="markdown-scroll"><pre><code>code\n</code></pre></section>',
+    );
+    expect(html).toContain('<section aria-label="Table" class="markdown-scroll"><table>');
+  });
+
+  it("states task list items as text instead of unnamed checkboxes", () => {
+    const html = render("- [x] ship\n- [ ] test");
+    expectInert(html);
+    expect(html).toContain(
+      '<span class="task-check" aria-hidden="true">☑</span><span class="hm-sr-only">Done:</span> ship',
+    );
+    expect(html).toContain(
+      '<span class="task-check" aria-hidden="true">☐</span><span class="hm-sr-only">Not done:</span> test',
+    );
+  });
+
   it("drops raw HTML, script and event handlers", () => {
     const html = render(
       [

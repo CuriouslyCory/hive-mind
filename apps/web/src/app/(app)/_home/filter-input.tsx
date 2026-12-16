@@ -3,10 +3,17 @@
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../../../design-system/button";
 import { Input } from "../../../design-system/input";
 import { homeHref } from "../../../server/dashboard/home-params";
-import { type HomeParams, MAX_HOME_QUERY_LENGTH } from "../../../server/dashboard/home-types";
+import {
+  type HomeParams,
+  type HomeView,
+  MAX_HOME_QUERY_LENGTH,
+} from "../../../server/dashboard/home-types";
 import { createFilterController, normalizeFilter } from "./filter-controller";
+
+const FILTER_INPUT_ID = "home-filter-input";
 
 export function FilterInput({ params }: { params: HomeParams }) {
   const router = useRouter();
@@ -42,6 +49,7 @@ export function FilterInput({ params }: { params: HomeParams }) {
   return (
     <Input
       className="home-filter"
+      id={FILTER_INPUT_ID}
       type="search"
       label="Filter Plans and Sessions"
       placeholder="parser, codex, PLAN-3, chore/deps…"
@@ -63,5 +71,45 @@ export function FilterInput({ params }: { params: HomeParams }) {
         filter.submit(event.currentTarget.value);
       }}
     />
+  );
+}
+
+export function ViewTitle({ view, title }: { view: HomeView; title: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previous = useRef(view);
+  useEffect(() => {
+    if (previous.current !== view && document.activeElement === document.body) {
+      heading.current?.focus();
+    }
+    previous.current = view;
+  }, [view]);
+
+  return (
+    <h1 ref={heading} tabIndex={-1} className="home-title">
+      {title}
+    </h1>
+  );
+}
+
+export function ClearFilters({ href }: { href: Route }) {
+  return (
+    <Button
+      variant="quiet"
+      icon="close"
+      href={href}
+      onClick={() => document.getElementById(FILTER_INPUT_ID)?.focus()}
+    >
+      Clear filters
+    </Button>
+  );
+}
+
+export function FilterStatus({ filterKey, text }: { filterKey: string; text: string }) {
+  const [announced, setAnnounced] = useState({ filterKey, text: "" });
+  if (announced.filterKey !== filterKey) setAnnounced({ filterKey, text });
+  return (
+    <p role="status" className="home-sr-only" data-testid="home-filter-status">
+      {announced.text}
+    </p>
   );
 }

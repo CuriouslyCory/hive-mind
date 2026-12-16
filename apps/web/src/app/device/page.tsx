@@ -78,21 +78,27 @@ async function DeviceRequest({
     case "invalid":
       return (
         <>
-          <Alert tone="danger">
+          <Alert tone="danger" id={INVALID_CODE_ID}>
             That code was not found. Check the code shown in your terminal.
           </Alert>
-          <UserCodeForm />
+          <UserCodeForm rejectedCode={rawUserCode} />
         </>
       );
   }
 }
 
-function UserCodeForm() {
+const INVALID_CODE_ID = "device-code-invalid";
+
+function UserCodeForm({ rejectedCode }: { rejectedCode?: string }) {
+  const rejected = rejectedCode !== undefined;
   return (
     <form className="dv-form" method="get" action="/device">
       <Input
         label="Code from your terminal"
         name="user_code"
+        defaultValue={rejectedCode}
+        invalid={rejected}
+        aria-describedby={rejected ? INVALID_CODE_ID : undefined}
         required
         maxLength={64}
         autoComplete="off"

@@ -17,6 +17,7 @@ import { EventList, SessionTable } from "./lists";
 import { Pager } from "./pager";
 import { type CursorParams, sessionPath } from "./paths";
 import { ProjectHeading } from "./project-heading";
+import { TableScroll } from "./table-scroll";
 
 export function planScope(detail: PlanDetail): LiveUpdateScope {
   const sessionIds = new Set(detail.sessions.items.map((session) => session.id));
@@ -91,11 +92,13 @@ export function PlanDetailView({
         {detail.tasks.items.length === 0 && cursors.tasks === undefined ? (
           <p>No Tasks yet.</p>
         ) : (
-          <table>
-            <caption className="hm-sr-only">Tasks in order</caption>
+          <TableScroll caption="Tasks in order">
             <thead>
               <tr>
-                <th scope="col">#</th>
+                <th scope="col">
+                  <span aria-hidden="true">#</span>
+                  <span className="hm-sr-only">Position</span>
+                </th>
                 <th scope="col">Task</th>
                 <th scope="col">Status</th>
                 <th scope="col">Claimed by</th>
@@ -138,7 +141,7 @@ export function PlanDetailView({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TableScroll>
         )}
         <Pager
           path={path}

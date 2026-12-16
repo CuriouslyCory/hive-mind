@@ -8,6 +8,7 @@ import { AttributionText, Optional, Timestamp } from "./format";
 import { Pager } from "./pager";
 import { adrPath, type CursorParams, withParams } from "./paths";
 import { ProjectHeading } from "./project-heading";
+import { TableScroll } from "./table-scroll";
 
 export function AdrListView({
   list,
@@ -63,8 +64,7 @@ export function AdrListView({
         {list.reservations.items.length === 0 ? (
           <p>No reserved numbers are waiting.</p>
         ) : (
-          <table>
-            <caption className="hm-sr-only">Reserved ADR numbers, newest first</caption>
+          <TableScroll caption="Reserved ADR numbers, newest first">
             <thead>
               <tr>
                 <th scope="col">ADR</th>
@@ -99,7 +99,7 @@ export function AdrListView({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TableScroll>
         )}
         <Pager
           path={path}
@@ -147,13 +147,12 @@ function StatusFilter({ path, status }: { path: Route; status: AdrStatus | null 
         {choices.map((choice, index) => (
           <span key={choice.label}>
             {index > 0 && " · "}
-            {choice.value === status ? (
-              <strong aria-current="page">{choice.label}</strong>
-            ) : (
-              <Link href={withParams(path, { status: choice.value ?? undefined })}>
-                {choice.label}
-              </Link>
-            )}
+            <Link
+              href={withParams(path, { status: choice.value ?? undefined })}
+              aria-current={choice.value === status ? "page" : undefined}
+            >
+              {choice.label}
+            </Link>
           </span>
         ))}
       </p>
@@ -171,8 +170,7 @@ function AdrTable({
   caption: string;
 }) {
   return (
-    <table>
-      <caption className="hm-sr-only">{caption}</caption>
+    <TableScroll caption={caption}>
       <thead>
         <tr>
           <th scope="col">ADR</th>
@@ -203,6 +201,6 @@ function AdrTable({
           </tr>
         ))}
       </tbody>
-    </table>
+    </TableScroll>
   );
 }

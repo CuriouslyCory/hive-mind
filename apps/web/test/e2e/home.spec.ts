@@ -89,9 +89,9 @@ test("the home page shows every readable Project, scopes to one, filters and ope
   }
 
   const cells = page.getByRole("list", { name: "Summary" });
-  await expect(cells.getByRole("link", { name: /^Active Plans: 7\./ })).toBeVisible();
-  await expect(cells.getByRole("link", { name: /^Buzzing: 2\./ })).toBeVisible();
-  await expect(cells.getByRole("link", { name: /^Open Tasks: 1\./ })).toBeVisible();
+  await expect(cells.getByRole("link", { name: /^Active Plans 7 Show/ })).toBeVisible();
+  await expect(cells.getByRole("link", { name: /^Buzzing 2 Show/ })).toBeVisible();
+  await expect(cells.getByRole("link", { name: /^Open Tasks 1 Show/ })).toBeVisible();
 
   await expect(sessionsTable(page)).toContainText("Tune the parser");
   await expect(sessionsTable(page)).toContainText("Write the guide");
@@ -107,7 +107,7 @@ test("the home page shows every readable Project, scopes to one, filters and ope
   await expect(sessionsTable(page)).not.toContainText("Tune the parser");
   await expect(plansTable(page)).toContainText("Docs refresh");
   await expect(plansTable(page)).not.toContainText("Parser speedup");
-  await expect(cells.getByRole("link", { name: /^Active Plans: 1\./ })).toBeVisible();
+  await expect(cells.getByRole("link", { name: /^Active Plans 1 Show/ })).toBeVisible();
   await rail.getByRole("link").filter({ hasText: "All Projects" }).click();
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
@@ -120,14 +120,17 @@ test("the home page shows every readable Project, scopes to one, filters and ope
   await expect(plansTable(page)).not.toContainText("Docs refresh");
   await expect(plansTable(page)).toContainText("Parser speedup");
   await expect(filter).toHaveValue("parser");
+  await expect(page.getByTestId("home-filter-status")).toContainText("parser");
   await page.getByRole("link", { name: "Clear filters" }).click();
   await expect(page).toHaveURL("/");
   await expect(filter).toHaveValue("");
+  await expect(filter).toBeFocused();
   await expect(plansTable(page)).toContainText("Showing 5 of 7 Plans");
 
   await plansTable(page).getByRole("link", { name: "See all 7 Plans" }).click();
   await expect(page).toHaveURL("/?view=plans");
   await expect(page.getByRole("heading", { level: 1, name: "Plans" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
   await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Plans");
   await expect(plansTable(page)).toContainText("Showing 7 of 7 Plans");
@@ -140,9 +143,7 @@ test("the home page shows every readable Project, scopes to one, filters and ope
   await page.context().close();
 });
 
-test("a decision recorded through the API reaches an open home page on its next refresh", async ({
-  browser,
-}) => {
+test("pausing the dashboard defers new decisions until updates resume", async ({ browser }) => {
   const { user, page } = await signedInPage(browser, users);
   const api = await coordinationApi(users, user.id);
   const organizationId = await personalOrganizationId(pool, user.id);
@@ -155,9 +156,13 @@ test("a decision recorded through the API reaches an open home page on its next 
   await expect(page.getByTestId("home-freshness")).toHaveAttribute("data-state", "live");
   await expect(page.getByTestId("home-freshness").locator("time")).toBeVisible();
 
+  await page.getByRole("button", { name: "Pause updates" }).press("Space");
+  await expect(page.getByTestId("home-freshness")).toHaveAttribute("data-state", "paused");
   const text = `Keep the hand-written lexer ${randomUUID().slice(0, 6)}`;
   await api.recordDecision(alpha.id, parserPlan.key, text, parserSession);
   await page.clock.runFor(HOME_REFRESH_MS);
+  await expect(decisions).not.toContainText(text);
+  await page.getByRole("button", { name: "Resume updates" }).press("Enter");
 
   const item = decisions.getByRole("listitem").filter({ hasText: text });
   await expect(item).toBeVisible();
@@ -168,10 +173,14 @@ test("a decision recorded through the API reaches an open home page on its next 
   ).toHaveAttribute("href", `/projects/${alpha.id}/plans/${parserPlan.key}`);
   await expect(page.getByTestId("home-freshness")).toHaveAttribute("data-state", "live");
 
+  const later = "Use the new lexer";
+  await api.recordDecision(alpha.id, parserPlan.key, later, parserSession);
+  await page.clock.runFor(HOME_REFRESH_MS);
+  await expect(decisions).toContainText(later);
   await page.context().close();
 });
 
-test("a long Project name is cut off in the rail and leaves room for both columns", async ({
+test("a long Project name wraps in the rail and leaves room for both columns", async ({
   browser,
 }) => {
   const { user, page } = await signedInPage(browser, users);
@@ -187,9 +196,9 @@ test("a long Project name is cut off in the rail and leaves room for both column
     .getByRole("link")
     .filter({ hasText: name })
     .locator(".home-rail-name");
-  await expect(projectName).toHaveAttribute("title", name);
+  await expect(projectName).toHaveText(name);
   const cut = await projectName.evaluate((element) => element.scrollWidth > element.clientWidth);
-  expect(cut).toBe(true);
+  expect(cut).toBe(false);
 
   const sessions = await sessionsTable(page).boundingBox();
   const decisions = await page.getByTestId("home-decisions").boundingBox();
@@ -262,6 +271,13 @@ test("the Sessions tabs move focus with the arrow keys and load a tab only when 
   await seedTwoProjects(api, organizationId);
 
   await page.goto("/");
+  const history = page.getByRole("navigation", { name: "History" });
+  const month = history.getByRole("link", { name: "30 days" });
+  await month.press("Enter");
+  await expect(month).toHaveAttribute("aria-current", "true");
+  await expect(month).toBeFocused();
+  await history.getByRole("link", { name: "7 days" }).press("Enter");
+  await expect(page).toHaveURL("/");
   const tabs = page.getByRole("tablist", { name: "Session status" });
   const active = tabs.getByRole("tab", { name: /^Active/ });
   const ended = tabs.getByRole("tab", { name: /^Ended/ });

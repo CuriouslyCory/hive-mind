@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { type ReactNode, useActionState, useEffect, useRef } from "react";
 import { Alert } from "../../design-system/alert";
 import { Button } from "../../design-system/button";
-import type { DecisionFailure } from "../../server/device-approval";
+import type { DecisionFailure, DecisionResult } from "../../server/device-approval";
 import { decideDeviceAuthorization } from "./actions";
 
 const FAILURE_MESSAGES: Record<DecisionFailure, string> = {
@@ -16,9 +16,7 @@ const FAILURE_MESSAGES: Record<DecisionFailure, string> = {
   "other-user": "This code cannot be approved from this account.",
 };
 
-export function DecisionForm({ userCode }: { userCode: string }) {
-  const [result, decide, pending] = useActionState(decideDeviceAuthorization, null);
-
+function finalOutcome(result: DecisionResult | null): ReactNode {
   if (result?.kind === "approved") {
     return (
       <Alert tone="success">
@@ -29,30 +27,58 @@ export function DecisionForm({ userCode }: { userCode: string }) {
   if (result?.kind === "denied") {
     return <Alert>Denied. The CLI was not signed in. You can close this page.</Alert>;
   }
-
-  const finished =
+  if (
     result?.kind === "error" &&
-    (result.reason === "expired" || result.reason === "already-decided");
+    (result.reason === "expired" || result.reason === "already-decided")
+  ) {
+    return <Alert tone="danger">{FAILURE_MESSAGES[result.reason]}</Alert>;
+  }
+  return null;
+}
+
+export function DecisionForm({ userCode }: { userCode: string }) {
+  const [result, decide, pending] = useActionState(decideDeviceAuthorization, null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  const outcome = finalOutcome(result);
+  const hasOutcome = outcome !== null;
+
+  useEffect(() => {
+    if (hasOutcome) outcomeRef.current?.focus();
+  }, [hasOutcome]);
+
+  if (hasOutcome) {
+    return (
+      <div ref={outcomeRef} tabIndex={-1} className="dv-outcome">
+        {outcome}
+      </div>
+    );
+  }
+
   return (
     <>
       {result?.kind === "error" && <Alert tone="danger">{FAILURE_MESSAGES[result.reason]}</Alert>}
-      {!finished && (
-        <form className="dv-decision" action={decide}>
-          <input type="hidden" name="user_code" value={userCode} />
-          <Button
-            type="submit"
-            variant="primary"
-            name="decision"
-            value="approve"
-            disabled={pending}
-          >
-            Approve
-          </Button>
-          <Button type="submit" name="decision" value="deny" disabled={pending}>
-            Deny
-          </Button>
-        </form>
-      )}
+      <form
+        className="dv-decision"
+        action={decide}
+        aria-busy={pending || undefined}
+        onSubmit={(event) => {
+          if (pending) event.preventDefault();
+        }}
+      >
+        <input type="hidden" name="user_code" value={userCode} />
+        <Button
+          type="submit"
+          variant="primary"
+          name="decision"
+          value="approve"
+          aria-disabled={pending || undefined}
+        >
+          Approve
+        </Button>
+        <Button type="submit" name="decision" value="deny" aria-disabled={pending || undefined}>
+          Deny
+        </Button>
+      </form>
     </>
   );
 }

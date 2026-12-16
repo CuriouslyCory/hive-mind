@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { cursorParam, loadSessionDetail } from "../../../../../../server/dashboard/queries";
@@ -7,6 +8,8 @@ import { sessionPath, withParams } from "../../../../_components/paths";
 import { SessionDetailView } from "../../../../_components/session-detail";
 
 type Props = PageProps<"/projects/[projectId]/sessions/[sessionId]">;
+
+export const metadata: Metadata = { title: "Session · hive-mind" };
 
 export default function SessionPage({ params, searchParams }: Props) {
   return (

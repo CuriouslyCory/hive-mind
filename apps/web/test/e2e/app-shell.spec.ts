@@ -138,10 +138,29 @@ test("a Project page fits a 375px screen: wide tables scroll inside their cards"
   await page.goto(`/projects/${project.id}/plans/${plan.key}`);
   await expectLive(page);
   await expect(page.getByTestId("task-row")).toContainText("A task");
+  const tasks = page.locator(".table-scroll").filter({ has: page.getByTestId("task-row") });
+  await expect(tasks).toHaveAttribute("tabindex", "0");
+  await tasks.press("ArrowRight");
+  await expect.poll(() => tasks.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   const widths = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
     client: document.documentElement.clientWidth,
   }));
   expect(widths.scroll).toBeLessThanOrEqual(widths.client);
   await page.context().close();
+});
+
+test("a failed sign-out keeps keyboard focus for retry", async ({ browser }) => {
+  const { page, context } = await signedInPage(browser, users);
+  await page.route("**/api/auth/sign-out", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.getByTestId("home-freshness").locator("time")).toBeVisible();
+  const button = page.getByRole("button", { name: "Sign out" });
+  await button.press("Enter");
+  await expect(page.getByRole("banner").getByRole("alert")).toContainText("Sign-out failed");
+  await expect(button).toBeFocused();
+  await page.unroute("**/api/auth/sign-out");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/sign-in");
+  await context.close();
 });

@@ -399,7 +399,9 @@ test("two worktrees reserve, supersede, merge and sync ADRs while the dashboard 
     await expect(page).toHaveURL(/\?status=superseded$/);
     await expect(list.getByTestId("adr-row")).toHaveCount(1);
     await expect(rowOf(page, 3)).toBeVisible();
-    await expect(list.locator('strong[aria-current="page"]')).toHaveText("Superseded");
+    const selected = list.getByRole("link", { name: "Superseded", exact: true });
+    await expect(selected).toHaveAttribute("aria-current", "page");
+    await expect(selected).toBeFocused();
 
     await page.getByRole("link", { name: "Proposed", exact: true }).click();
     await expect(page).toHaveURL(/\?status=proposed$/);

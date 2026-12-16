@@ -29,7 +29,7 @@ import {
 const REFRESH_SETTLE_TIMEOUT_MS = 20_000;
 
 const LiveSnapshotContext = createContext<ProjectEventStreamSnapshot | null>(null);
-const LiveRegistryContext = createContext<ProjectLiveRegistry | null>(null);
+export const LiveRegistryContext = createContext<ProjectLiveRegistry | null>(null);
 
 export function useProjectLiveSnapshot(): ProjectEventStreamSnapshot | null {
   return useContext(LiveSnapshotContext);

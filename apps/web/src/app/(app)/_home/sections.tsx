@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ScrollRegion } from "../../../components/dashboard/scroll-region";
 import { Badge, Button, Icon } from "../../../design-system";
 import { homeHref } from "../../../server/dashboard/home-params";
 import type {
@@ -239,8 +240,8 @@ export function SessionsSection({ dashboard }: { dashboard: HomeDashboard }) {
         {sessions.rows.length === 0 ? (
           <p className="home-empty">{emptySessionsText(dashboard)}</p>
         ) : (
-          <div className="home-table-scroll">
-            <table className="home-table home-sessions-table">
+          <ScrollRegion label="Sessions" className="home-table-scroll">
+            <table aria-label="Sessions" className="home-table home-sessions-table">
               <thead>
                 <tr>
                   <th scope="col" className="home-col-status">
@@ -303,7 +304,7 @@ export function SessionsSection({ dashboard }: { dashboard: HomeDashboard }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         )}
         <TableFooter showing={showing} more={more} />
       </NavTabs>
@@ -358,8 +359,8 @@ export function PlansSection({ dashboard }: { dashboard: HomeDashboard }) {
         {plans.rows.length === 0 ? (
           <p className="home-empty">{empty}</p>
         ) : (
-          <div className="home-table-scroll">
-            <table className="home-table home-plans-table">
+          <ScrollRegion label="Plans" className="home-table-scroll">
+            <table aria-label="Plans" className="home-table home-plans-table">
               <thead>
                 <tr>
                   <th scope="col" className="home-col-plan">
@@ -421,7 +422,7 @@ export function PlansSection({ dashboard }: { dashboard: HomeDashboard }) {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         )}
         <TableFooter showing={showing} more={more} />
       </NavTabs>
