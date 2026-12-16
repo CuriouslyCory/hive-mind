@@ -4,8 +4,8 @@ import { type FormEvent, useEffect, useId, useState, useTransition } from "react
 import { Alert } from "../../../design-system/alert";
 import { Button } from "../../../design-system/button";
 import { Input } from "../../../design-system/input";
-import type { BacklogActionResult } from "../../../server/dashboard/board-actions";
 import { changeBacklogAction } from "../projects/[projectId]/actions";
+import { settleAction } from "./settle-action";
 
 type Change =
   | { op: "move"; key: string; phase: string; position: number }
@@ -20,11 +20,9 @@ function useBacklogChange(projectId: string, revision: number) {
     setMessage(null);
     setStatus(null);
     startTransition(async () => {
-      const result: BacklogActionResult = await changeBacklogAction({
-        projectId,
-        expectedRevision: revision,
-        change,
-      });
+      const result = await settleAction(() =>
+        changeBacklogAction({ projectId, expectedRevision: revision, change }),
+      );
       if (result.ok) {
         setStatus(result.changed ? done : "Nothing changed.");
         onOk?.();

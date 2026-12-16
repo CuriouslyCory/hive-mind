@@ -5,6 +5,7 @@ import { type FormEvent, useId, useState, useTransition } from "react";
 import { Alert } from "../../../design-system/alert";
 import { Button } from "../../../design-system/button";
 import { appendNoteAction } from "../projects/[projectId]/actions";
+import { settleAction } from "./settle-action";
 
 export function NoteForm({ projectId, padRef }: { projectId: string; padRef: string }) {
   const [text, setText] = useState("");
@@ -20,7 +21,9 @@ export function NoteForm({ projectId, padRef }: { projectId: string; padRef: str
     event.preventDefault();
     if (text.trim() === "" || tooLong) return;
     startTransition(async () => {
-      const result = await appendNoteAction({ projectId, padRef, noteId, text });
+      const result = await settleAction(() =>
+        appendNoteAction({ projectId, padRef, noteId, text }),
+      );
       if (result.ok) {
         setText("");
         setNoteId(crypto.randomUUID());

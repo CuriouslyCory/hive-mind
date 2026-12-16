@@ -85,7 +85,7 @@ Every Project page has a section bar: Overview, Active threads, Issues & backlog
 
 **Briefs.** Each step and recommendation has a Copy brief button. It copies plain text built on the server (`stepBrief`): the step reference, entry title, issue URL, rationale, brief, finish criteria, expected Scopes, prerequisites, gate and the `hivemind backlog pickup` command. Copying writes nothing and reserves nothing.
 
-**Edits** (ADR-0036). Server Functions in `apps/web/src/app/(app)/projects/[projectId]/actions.ts` call `saveScratchpad`, `appendNote` and `applyBacklogChange` in `apps/web/src/server/dashboard/board-actions.ts`, which validate the input with the contract's schemas and call the `@hivemind/db` writers with the signed-in User as principal and no Session. They return `{ ok: true, ... }` or a failure (`denied`, `invalid`, `conflict`, `error`) and never throw to the browser, so a draft survives a failure.
+**Edits** (ADR-0036). Server Functions in `apps/web/src/app/(app)/projects/[projectId]/actions.ts` call `saveScratchpad`, `appendNote` and `applyBacklogChange` in `apps/web/src/server/dashboard/board-actions.ts`, which validate the input with the contract's schemas and call the `@hivemind/db` writers with the signed-in User as principal and no Session. They return `{ ok: true, ... }` or a failure (`denied`, `invalid`, `conflict`, `error`) and never throw to the browser, so a draft survives a failure. A call that gets no answer (a dropped connection) is settled in the browser by `settleAction` as the same retryable `error`, so it does not reach the error boundary either; fields are read-only while a call is pending.
 
 | Where | Edit | Conflict |
 |---|---|---|

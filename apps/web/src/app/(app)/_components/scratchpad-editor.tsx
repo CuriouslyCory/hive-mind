@@ -7,6 +7,7 @@ import { Button } from "../../../design-system/button";
 import { Input } from "../../../design-system/input";
 import type { ScratchpadContent } from "../../../server/dashboard/board-actions";
 import { saveScratchpadAction } from "../projects/[projectId]/actions";
+import { settleAction } from "./settle-action";
 
 export interface EditableScratchpad {
   revision: number;
@@ -90,13 +91,15 @@ export function ScratchpadEditor({
   function save(base: number) {
     const draft = editing.draft;
     startTransition(async () => {
-      const result = await saveScratchpadAction({
-        projectId,
-        padRef,
-        expectedRevision: base,
-        ...(custom ? { title: draft.title, purpose: draft.purpose.trim() || null } : {}),
-        body: draft.body.length > 0 ? draft.body : null,
-      });
+      const result = await settleAction(() =>
+        saveScratchpadAction({
+          projectId,
+          padRef,
+          expectedRevision: base,
+          ...(custom ? { title: draft.title, purpose: draft.purpose.trim() || null } : {}),
+          body: draft.body.length > 0 ? draft.body : null,
+        }),
+      );
       if (result.ok) {
         setSaved(
           result.changed ? `Saved revision ${result.revision}.` : "Nothing changed; not saved.",

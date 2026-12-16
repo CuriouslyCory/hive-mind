@@ -270,3 +270,50 @@ test("scratchpads with the same key stay in their own Project and render untrust
   await owner.page.goto(`/projects/${first.id}/pads/project-plan`);
   await expect(owner.page.locator(".app-message:visible h1")).toHaveText("Not found");
 });
+
+test("a save or note that gets no answer keeps the draft and goes through on retry", async ({
+  browser,
+}) => {
+  const owner = await signedInPage(browser, users);
+  const api = await coordinationApi(users, owner.user.id);
+  const organizationId = await personalOrganizationId(pool, owner.user.id);
+  const project = await api.createProject(organizationId, `Offline ${randomUUID().slice(0, 6)}`);
+  await api.call("POST", `/projects/${project.id}/scratchpads`, {
+    scratchpadId: randomUUID(),
+    key: "drafts",
+    title: "Drafts",
+    body: "Saved body",
+  });
+  let dropNext = true;
+  await owner.page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.method() === "POST" && request.headers()["next-action"] && dropNext) {
+      dropNext = false;
+      await route.abort("connectionreset");
+      return;
+    }
+    await route.fallback();
+  });
+
+  await openLive(owner.page, `/projects/${project.id}/pads/drafts`);
+  await owner.page.getByRole("button", { name: "Edit scratchpad" }).click();
+  await owner.page.getByLabel("Body (markdown)").fill("Unsaved draft");
+  await owner.page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(owner.page.getByText("The server did not answer.")).toBeVisible();
+  await expect(owner.page.getByLabel("Body (markdown)")).toHaveValue("Unsaved draft");
+  await owner.page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(owner.page.locator('[data-testid="pad-body"]:visible')).toContainText(
+    "Unsaved draft",
+    LIVE,
+  );
+
+  dropNext = true;
+  const note = owner.page.getByLabel("Add a note (markdown)");
+  await note.fill("Kept note");
+  await owner.page.getByRole("button", { name: "Add note" }).click();
+  await expect(owner.page.getByText("The server did not answer.")).toBeVisible();
+  await expect(note).toHaveValue("Kept note");
+  await owner.page.getByRole("button", { name: "Add note" }).click();
+  await expect(owner.page.locator('[data-testid="pad-note"]:visible')).toHaveCount(1, LIVE);
+  await expect(owner.page.locator('[data-testid="pad-notes"]:visible')).toContainText("Kept note");
+});
