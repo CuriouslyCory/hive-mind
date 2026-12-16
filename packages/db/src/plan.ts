@@ -240,33 +240,7 @@ export async function createPlan(
         async (sp) => {
           const ended = await checkActorSession(sp, input, now, { open: true });
           if (ended) throw new Outcome(ended);
-          const number = await allocatePlanNumber(sp, input.projectId);
-          const [row] = await sp
-            .insert(plan)
-            .values({
-              id: input.id,
-              projectId: input.projectId,
-              number,
-              title: input.title,
-              body,
-              status,
-              ownerUserId: input.principal.kind === "user" ? input.principal.userId : null,
-              ...creatorColumns(input.principal),
-              creationFingerprint: fingerprint,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .returning();
-          if (!row) throw new Error("plan insert returned no row");
-          await insertEvent(sp, {
-            projectId: input.projectId,
-            type: "plan.created",
-            payload: { key: planKey(number), title: row.title, status: row.status },
-            actor: actorOf(input),
-            planId: row.id,
-            now,
-          });
-          return row;
+          return insertPlan(sp, now, input, body, status, fingerprint);
         },
       );
       if (outcome.status === "conflict") return { status: "conflict" } as const;
@@ -554,6 +528,7 @@ export function selectTaskViews(tx: Db | Transaction) {
     .select({
       task,
       planNumber: plan.number,
+      planStatus: plan.status,
       holderStatus: agentSession.status,
       holderLastHeartbeatAt: agentSession.lastHeartbeatAt,
     })
@@ -637,36 +612,7 @@ export async function addTask(
           }
           const ended = await checkActorSession(sp, input, now, { open: true });
           if (ended) throw new Outcome(ended);
-          const [last] = await sp
-            .select({ position: sql<number>`coalesce(max(${task.position}), 0)::int` })
-            .from(task)
-            .where(eq(task.planId, row.id));
-          const position = (last?.position ?? 0) + 1;
-          const [created] = await sp
-            .insert(task)
-            .values({
-              id: input.taskId,
-              projectId: input.projectId,
-              planId: row.id,
-              title: input.title,
-              position,
-              ...creatorColumns(input.principal),
-              creationFingerprint: fingerprint,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .returning();
-          if (!created) throw new Error("task insert returned no row");
-          await insertEvent(sp, {
-            projectId: input.projectId,
-            type: "task.added",
-            payload: { title: created.title, position },
-            actor: actorOf(input),
-            planId: row.id,
-            taskId: created.id,
-            now,
-          });
-          return created;
+          return insertTask(sp, now, input, row, fingerprint);
         },
       );
       if (outcome.status === "conflict") return { status: "conflict" } as const;
@@ -714,4 +660,80 @@ export async function readPlanTasks(
     items: rows.slice(0, input.limit).map((view) => toTaskView(view, now)),
     hasMore: rows.length > input.limit,
   };
+}
+
+export async function insertPlan(
+  sp: Transaction,
+  now: Date,
+  input: PlanWriter & { id: string; title: string },
+  body: string,
+  status: InitialPlanStatus,
+  fingerprint: string,
+) {
+  const number = await allocatePlanNumber(sp, input.projectId);
+  const [row] = await sp
+    .insert(plan)
+    .values({
+      id: input.id,
+      projectId: input.projectId,
+      number,
+      title: input.title,
+      body,
+      status,
+      ownerUserId: input.principal.kind === "user" ? input.principal.userId : null,
+      ...creatorColumns(input.principal),
+      creationFingerprint: fingerprint,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  if (!row) throw new Error("plan insert returned no row");
+  await insertEvent(sp, {
+    projectId: input.projectId,
+    type: "plan.created",
+    payload: { key: planKey(number), title: row.title, status: row.status },
+    actor: actorOf(input),
+    planId: row.id,
+    now,
+  });
+  return row;
+}
+
+export async function insertTask(
+  sp: Transaction,
+  now: Date,
+  input: PlanWriter & { taskId: string; title: string },
+  row: Plan,
+  fingerprint: string,
+) {
+  const [last] = await sp
+    .select({ position: sql<number>`coalesce(max(${task.position}), 0)::int` })
+    .from(task)
+    .where(eq(task.planId, row.id));
+  const position = (last?.position ?? 0) + 1;
+  const [created] = await sp
+    .insert(task)
+    .values({
+      id: input.taskId,
+      projectId: input.projectId,
+      planId: row.id,
+      title: input.title,
+      position,
+      ...creatorColumns(input.principal),
+      creationFingerprint: fingerprint,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  if (!created) throw new Error("task insert returned no row");
+  await insertEvent(sp, {
+    projectId: input.projectId,
+    type: "task.added",
+    payload: { title: created.title, position },
+    actor: actorOf(input),
+    planId: row.id,
+    taskId: created.id,
+    now,
+  });
+  return created;
 }

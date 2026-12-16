@@ -8,6 +8,7 @@ import {
   MIN_ADR_NUMBER,
 } from "./adr.ts";
 import { actorSchema } from "./auth.ts";
+import { backlogKeySchema } from "./backlog.ts";
 import {
   countSchema,
   decimalStringSchema,
@@ -220,6 +221,12 @@ const eventPayloads = {
     changes: z.array(adrSyncChangeSchema).max(MAX_ADR_SYNC_EVENT_CHANGES),
     truncated: z.boolean(),
   }),
+  "backlog.changed": z.strictObject({
+    revision: scratchpadRevisionSchema,
+    op: textSchema(32),
+    key: backlogKeySchema,
+    stepKey: backlogKeySchema.nullable(),
+  }),
   "scratchpad.created": z.strictObject({
     scratchpadId: idSchema,
     key: scratchpadKeySchema,
@@ -302,6 +309,7 @@ export const knownEventSchema = z.discriminatedUnion("type", [
   eventVariant("scope.coverage_lost"),
   eventVariant("adr.reserved"),
   eventVariant("adr.synced"),
+  eventVariant("backlog.changed"),
   eventVariant("scratchpad.created"),
   eventVariant("scratchpad.updated"),
   eventVariant("scratchpad.pin_changed"),

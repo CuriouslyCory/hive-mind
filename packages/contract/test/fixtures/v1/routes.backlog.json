@@ -1,0 +1,16 @@
+[
+  {
+    "procedure": "projects.backlog.change",
+    "operationId": "changeBacklog",
+    "method": "POST",
+    "path": "/projects/{id}/backlog",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.backlog.history",
+    "operationId": "backlogHistory",
+    "method": "GET",
+    "path": "/projects/{id}/backlog/history",
+    "successStatus": 200
+  }
+]

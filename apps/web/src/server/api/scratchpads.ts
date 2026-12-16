@@ -3,7 +3,6 @@ import {
   type Actor,
   BUILT_IN_SCRATCHPADS,
   type BuiltInScratchpadKey,
-  type IssuesBacklogView,
   isBuiltInScratchpadKey,
   type PlanDecision,
   type ProjectKeyPermission,
@@ -40,6 +39,7 @@ import {
   updateScratchpad as updateScratchpadRecord,
 } from "@hivemind/db";
 import { apiError } from "./authorize";
+import { BACKLOG_READ } from "./backlog";
 import { authorizeProject, type CoordinationFailure, coordinationError } from "./coordination-auth";
 import {
   toEventDto,
@@ -171,8 +171,6 @@ export function toProjectPlanDto(view: ProjectPlanRollup): ProjectPlanView {
   };
 }
 
-const ISSUES_BACKLOG_VIEW: IssuesBacklogView = { kind: "issues_backlog", available: false };
-
 function toViewDto(view: ScratchpadViewData | null): ScratchpadView | null {
   if (view === null) return null;
   switch (view.kind) {
@@ -181,7 +179,7 @@ function toViewDto(view: ScratchpadViewData | null): ScratchpadView | null {
     case "project_plan":
       return toProjectPlanDto(view);
     case "issues_backlog":
-      return ISSUES_BACKLOG_VIEW;
+      return view;
   }
 }
 
@@ -283,6 +281,8 @@ function viewPermissions(projectId: string, padRef: string): readonly ProjectKey
   switch (scratchpadKindOf(padRef, projectId)) {
     case "active_threads":
       return ACTIVE_THREADS_READ;
+    case "issues_backlog":
+      return BACKLOG_READ;
     case "project_plan":
       return PROJECT_PLAN_READ;
     default:
@@ -500,7 +500,7 @@ export const getProjectBriefing = api.projects.briefing.handler(
       },
       issuesBacklog: {
         scratchpad: toScratchpadDto(briefing.issuesBacklog.scratchpad),
-        view: ISSUES_BACKLOG_VIEW,
+        view: briefing.issuesBacklog.view,
       },
       pinned: boundedDto(briefing.pinned, toScratchpadDto),
     };

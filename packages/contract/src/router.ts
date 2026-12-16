@@ -12,6 +12,12 @@ import {
   uploadAdrContentsOutputSchema,
 } from "./adr-api.ts";
 import { listOrganizationsInputSchema, meOutputSchema, organizationPageSchema } from "./auth.ts";
+import {
+  backlogHistoryInputSchema,
+  backlogHistorySchema,
+  changeBacklogInputSchema,
+  changeBacklogOutputSchema,
+} from "./backlog.ts";
 import { apiErrorMap } from "./errors.ts";
 import {
   appendPlanLogInputSchema,
@@ -710,6 +716,30 @@ export const apiContract = {
         .output(syncAdrsOutputSchema),
     },
 
+    backlog: {
+      change: base
+        .route({
+          method: "POST",
+          path: "/projects/{id}/backlog",
+          successStatus: 200,
+          operationId: "changeBacklog",
+          tags: ["Backlog"],
+          summary: "Apply one change at the expected backlog revision",
+        })
+        .input(changeBacklogInputSchema)
+        .output(changeBacklogOutputSchema),
+      history: base
+        .route({
+          method: "GET",
+          path: "/projects/{id}/backlog/history",
+          successStatus: 200,
+          operationId: "backlogHistory",
+          tags: ["Backlog"],
+          summary: "Read a backlog revision and its Event, defaulting to the latest",
+        })
+        .input(backlogHistoryInputSchema)
+        .output(backlogHistorySchema),
+    },
     scratchpads: {
       list: base
         .route({

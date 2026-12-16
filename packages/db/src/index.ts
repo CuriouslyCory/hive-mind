@@ -49,6 +49,8 @@ export {
   readAdrs,
   readRecentAdrs,
 } from "./adr-read.ts";
+export * from "./backlog.ts";
+export { readBacklog } from "./backlog-read.ts";
 export {
   createClient,
   createPool,

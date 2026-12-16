@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { actorSchema } from "./auth.ts";
+import { issuesBacklogViewSchema } from "./backlog.ts";
 import {
   boundedListSchema,
   countSchema,
@@ -11,6 +12,7 @@ import {
   textSchema,
   timestampSchema,
 } from "./common.ts";
+import { evidenceUrlSchema } from "./evidence.ts";
 import {
   actorSessionInputShape,
   decisionTextSchema,
@@ -67,7 +69,7 @@ export const BUILT_IN_SCRATCHPADS: {
   [ISSUES_BACKLOG_KEY]: {
     kind: "issues_backlog",
     title: "Issues & backlog",
-    purpose: "The ordered issue backlog. Reserved; not available yet.",
+    purpose: "Prioritized issues, step briefs, dependencies, gates and live Task progress.",
   },
 };
 
@@ -81,7 +83,7 @@ export const MAX_SCRATCHPAD_PURPOSE_LENGTH = 280;
 export const MAX_SCRATCHPAD_BODY_BYTES = 8 * 1024;
 export const MAX_SCRATCHPAD_NOTE_BYTES = 4 * 1024;
 export const MAX_SCRATCHPAD_LINKS = 8;
-export const MAX_SCRATCHPAD_LINK_URL_LENGTH = 512;
+export * from "./evidence.ts";
 export const MAX_OPEN_SCRATCHPADS = 100;
 export const MAX_PINNED_SCRATCHPADS = 10;
 export const MAX_SCRATCHPAD_REVISION = 2_147_483_647;
@@ -117,29 +119,6 @@ export const scratchpadBodySchema = markdownSchema(MAX_SCRATCHPAD_BODY_BYTES);
 export const scratchpadNoteTextSchema = markdownSchema(MAX_SCRATCHPAD_NOTE_BYTES);
 
 export const scratchpadRevisionSchema = z.int().min(0).max(MAX_SCRATCHPAD_REVISION);
-
-const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
-
-export function isEvidenceUrl(value: string): boolean {
-  if (!PRINTABLE_ASCII.test(value)) return false;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
-  return url.hostname !== "" && url.username === "" && url.password === "";
-}
-
-export const evidenceUrlSchema = z
-  .string()
-  .min(1)
-  .max(MAX_SCRATCHPAD_LINK_URL_LENGTH)
-  .refine(
-    isEvidenceUrl,
-    "Use an http or https URL of printable ASCII (percent-encode the rest), without credentials.",
-  );
 
 export const scratchpadLinkInputSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("plan"), planRef: planRefSchema }),
@@ -253,13 +232,6 @@ export const projectPlanViewSchema = z.strictObject({
 });
 
 export type ProjectPlanView = z.infer<typeof projectPlanViewSchema>;
-
-export const issuesBacklogViewSchema = z.strictObject({
-  kind: z.literal("issues_backlog"),
-  available: z.boolean(),
-});
-
-export type IssuesBacklogView = z.infer<typeof issuesBacklogViewSchema>;
 
 export const scratchpadViewSchema = z.discriminatedUnion("kind", [
   activeThreadsViewSchema,

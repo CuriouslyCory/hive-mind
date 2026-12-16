@@ -24,10 +24,12 @@ import {
 } from "@hivemind/db";
 import { agentSession, event } from "@hivemind/db/schema";
 import { describeDb } from "@hivemind/db/testing";
+import { call as callProcedure } from "@orpc/server";
 import { and, eq, like } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { authorizeProject } from "../src/server/api/coordination-auth";
 import type { ProjectKeyPrincipal } from "../src/server/api/principal";
+import { getProjectBriefing, getScratchpad } from "../src/server/api/scratchpads";
 import {
   type ApiHarness,
   createApiHarness,
@@ -145,6 +147,37 @@ describeDb("/api/v1 scratchpads", () => {
         }
       });
     }
+
+    it("reads the backlog without Scope access while the composite briefing still requires it", async () => {
+      const principal: ProjectKeyPrincipal = {
+        kind: "projectKey",
+        keyId: keyA.id,
+        organizationId: owner.organizationId,
+        projectId: projectA,
+        permissions: [
+          "project:read",
+          "scratchpad:read",
+          "plan:read",
+          "task:read",
+          "session:read",
+          "event:read",
+        ],
+      };
+      const context = {
+        principal,
+        db: api.testDb.db,
+        auth: api.auth,
+        serverHeaders: new Headers(),
+      };
+      const id = projectA;
+      await expect(
+        callProcedure(getScratchpad, { id, padRef: "issues-backlog" }, { context }),
+      ).resolves.toMatchObject({ view: { kind: "issues_backlog", revision: 0 } });
+      await expect(callProcedure(getProjectBriefing, { id }, { context })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: expect.stringContaining("scope:read"),
+      });
+    });
 
     it("refuses a Project key without the scratchpad permissions with 403, after Project access", async () => {
       const limited: ProjectKeyPrincipal = {
@@ -519,7 +552,12 @@ describeDb("/api/v1 scratchpads", () => {
       expect(briefing.pinned.items.map((item) => [item.key, item.updatedSessionId])).toEqual([
         ["release", live?.id],
       ]);
-      expect(briefing.issuesBacklog.view).toEqual({ kind: "issues_backlog", available: false });
+      expect(briefing.issuesBacklog.view).toMatchObject({
+        kind: "issues_backlog",
+        available: true,
+        revision: 0,
+        phases: [],
+      });
     });
   });
 });

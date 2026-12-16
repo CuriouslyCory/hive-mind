@@ -655,6 +655,12 @@ const MAXIMAL_PAYLOADS: Record<EventType, unknown> = {
   },
   "scratchpad.pin_changed": { scratchpadId: UUID, key: "a".repeat(48), from: 10, to: 10 },
   "scratchpad.archived": { scratchpadId: UUID, key: "a".repeat(48), revision: 2_147_483_647 },
+  "backlog.changed": {
+    revision: 2147483647,
+    op: "a".repeat(32),
+    stepKey: "b".repeat(48),
+    key: "a".repeat(48),
+  },
   "scratchpad.note_appended": { scratchpadId: UUID, key: "a".repeat(48), noteId: UUID },
 };
 

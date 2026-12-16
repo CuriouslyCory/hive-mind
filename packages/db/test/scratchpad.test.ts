@@ -598,6 +598,11 @@ describeDb("scratchpads", () => {
       ),
     ).toEqual([live.id]);
     expect(briefing.pinned.items.map((item) => item.key)).toEqual(["release"]);
-    expect(briefing.issuesBacklog.view).toEqual({ kind: "issues_backlog", available: false });
+    expect(briefing.issuesBacklog.view).toMatchObject({
+      kind: "issues_backlog",
+      available: true,
+      revision: 0,
+      phases: [],
+    });
   });
 });

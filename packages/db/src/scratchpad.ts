@@ -12,6 +12,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { type BacklogView, readBacklog } from "./backlog-read.ts";
 import {
   type CoordinationContext,
   type Transaction,
@@ -45,6 +46,7 @@ import {
   toTaskView,
 } from "./plan.ts";
 import { creatorColumns, type Principal } from "./principal.ts";
+import { backlogRevision } from "./schema/backlog.ts";
 import { agentSession, plan, task } from "./schema/coordination.ts";
 import { type Event, event } from "./schema/event.ts";
 import { type Scope, scope } from "./schema/scope.ts";
@@ -58,7 +60,6 @@ import {
   scratchpadRevision,
 } from "./schema/scratchpad.ts";
 import type { SessionView } from "./status.ts";
-
 export const ACTIVE_THREADS_KEY = "active-threads";
 export const PROJECT_PLAN_KEY = "project-plan";
 export const ISSUES_BACKLOG_KEY = "issues-backlog";
@@ -941,10 +942,16 @@ export async function readScratchpads(
     .from(scratchpad)
     .where(and(eq(scratchpad.projectId, input.projectId), isNull(scratchpad.archivedAt)));
   const projectPlan = rows.find((row) => row.kind === "project_plan");
+  const [latest] = await tx
+    .select({ revision: backlogRevision.revision })
+    .from(backlogRevision)
+    .where(eq(backlogRevision.projectId, input.projectId))
+    .orderBy(desc(backlogRevision.revision))
+    .limit(1);
   const records = [
     virtualRecord(input.projectId, ACTIVE_THREADS_KEY),
     projectPlan ? recordOfRow(projectPlan) : virtualRecord(input.projectId, PROJECT_PLAN_KEY),
-    virtualRecord(input.projectId, ISSUES_BACKLOG_KEY),
+    { ...virtualRecord(input.projectId, ISSUES_BACKLOG_KEY), revision: latest?.revision ?? 0 },
     ...rows.filter((row) => row.kind === "custom").map(recordOfRow),
   ].sort((a, b) => compareSortKeys(scratchpadSortKey(a), scratchpadSortKey(b)));
   const after = input.afterOpen;
@@ -1195,10 +1202,7 @@ export async function readProjectPlanRollup(
   };
 }
 
-export type ScratchpadViewData =
-  | ActiveThreadsView
-  | ProjectPlanRollup
-  | { kind: "issues_backlog"; available: false };
+export type ScratchpadViewData = ActiveThreadsView | ProjectPlanRollup | BacklogView;
 
 async function viewOf(
   context: CoordinationContext,
@@ -1210,7 +1214,7 @@ async function viewOf(
     case "project_plan":
       return readProjectPlanRollup(context, record.projectId);
     case "issues_backlog":
-      return { kind: "issues_backlog", available: false };
+      return readBacklog(context, record.projectId);
     case "custom":
       return null;
   }
@@ -1224,7 +1228,9 @@ export async function getScratchpad(
   return withCoordinationRead(db, async (context) => {
     const resolved = await resolveScratchpad(context.tx, projectId, ref);
     if (!resolved) return undefined;
-    return { scratchpad: resolved.record, view: await viewOf(context, resolved.record) };
+    const view = await viewOf(context, resolved.record);
+    if (view?.kind === "issues_backlog") resolved.record.revision = view.revision;
+    return { scratchpad: resolved.record, view };
   });
 }
 
@@ -1243,7 +1249,7 @@ export interface ProjectBriefingData {
   activeThreads: { scratchpad: ScratchpadRecord; view: ActiveThreadsView };
   issuesBacklog: {
     scratchpad: ScratchpadRecord;
-    view: { kind: "issues_backlog"; available: false };
+    view: BacklogView;
   };
   pinned: BoundedList<ScratchpadRecord>;
 }
@@ -1252,6 +1258,7 @@ export async function getProjectBriefing(db: Db, projectId: string): Promise<Pro
   return withCoordinationRead(db, async (context) => {
     const { tx, now } = context;
     const projectPlan = await resolveBuiltIn(tx, projectId, PROJECT_PLAN_KEY);
+    const backlog = await readBacklog(context, projectId);
     const pinnedRows = await tx
       .select()
       .from(scratchpad)
@@ -1275,8 +1282,8 @@ export async function getProjectBriefing(db: Db, projectId: string): Promise<Pro
         view: await readActiveThreads(context, projectId),
       },
       issuesBacklog: {
-        scratchpad: virtualRecord(projectId, ISSUES_BACKLOG_KEY),
-        view: { kind: "issues_backlog", available: false },
+        scratchpad: { ...virtualRecord(projectId, ISSUES_BACKLOG_KEY), revision: backlog.revision },
+        view: backlog,
       },
       pinned: bounded(pinnedRows.map(recordOfRow), MAX_PINNED_SCRATCHPADS),
     };

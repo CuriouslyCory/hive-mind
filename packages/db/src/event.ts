@@ -81,6 +81,7 @@ export interface EventPayloads {
     changes: AdrSyncChange[];
     truncated: boolean;
   };
+  "backlog.changed": { revision: number; op: string; key: string; stepKey: string | null };
   "scratchpad.created": {
     scratchpadId: string;
     key: string;
@@ -130,6 +131,7 @@ export const EVENT_PAYLOAD_VERSIONS: { readonly [T in EventType]: number } = {
   "scope.coverage_lost": 1,
   "adr.reserved": 1,
   "adr.synced": 1,
+  "backlog.changed": 1,
   "scratchpad.created": 1,
   "scratchpad.updated": 1,
   "scratchpad.pin_changed": 1,

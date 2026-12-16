@@ -62,8 +62,17 @@ _Avoid_: roadmap, Plan (a Plan is one unit of work)
 The built-in scratchpad `active-threads`: the live Sessions with their focus, claims, last heartbeat and Scopes, and recent handoffs (Sessions that ended or were abandoned), derived when read. It has no content of its own.
 _Avoid_: dashboard, status (that is `hivemind status`)
 
+**Issues & backlog**:
+The built-in scratchpad `issues-backlog` shows a Project's shared queue in phase, entry and step order. Each entry records why it has priority, links one Plan and can track a GitHub issue. A local entry needs no GitHub link. External state and freshness are observations, separate from Task progress. See ADR-0033.
+
+**Backlog step**:
+A brief and finish criteria for one Task, identified by a stable `entry/step` key within the Project. It can declare expected Scopes, prerequisite steps, a gate and evidence links. Templates supply initial steps. By default, planning comes first and implementation waits for approval.
+
+**Gate**:
+A required decision or external verification. A User resolves it with an explicit backlog change and evidence link. The revision and Event identify who resolved it and when. Only a Task's claim holder can finish the Task.
+
 **Briefing**:
-One read of a Project's plan, its active threads and its pinned scratchpads, as of one moment (`hivemind briefing`).
+One read of a Project's plan, its active threads, its backlog and its pinned scratchpads, as of one moment (`hivemind briefing`).
 _Avoid_: brief (`hivemind status --brief` is something else), summary
 
 ### Identity and access

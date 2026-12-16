@@ -1,6 +1,7 @@
 export * from "./adr.ts";
 export * from "./adr-api.ts";
 export * from "./auth.ts";
+export * from "./backlog.ts";
 export * from "./common.ts";
 export * from "./config.ts";
 export * from "./errors.ts";
