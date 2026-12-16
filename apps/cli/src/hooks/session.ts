@@ -94,8 +94,16 @@ export async function synchronize(
   if (!fresh) {
     try {
       session = await api.getSession(projectId, sessionId);
+      run.confirmed = true;
     } catch (error) {
-      if (!isCliError(error) || error.code !== "NOT_FOUND" || run.phase !== "starting") throw error;
+      if (!isCliError(error) || error.code !== "NOT_FOUND") throw error;
+      if (run.phase === "ending" && !run.confirmed) {
+        await api.getProject(projectId);
+        run.phase = "ignored";
+        run.degraded = null;
+        return;
+      }
+      if (run.phase !== "starting") throw error;
     }
   }
   if (
@@ -122,6 +130,7 @@ export async function synchronize(
     session = (
       await api.startSession(projectId, { sessionId, agent: run.agent, intent: run.intent })
     ).session;
+    run.confirmed = true;
   }
   if (run.phase === "starting") run.nextAt = 0;
   run.phase = "live";

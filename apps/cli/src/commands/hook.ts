@@ -45,6 +45,7 @@ async function newRun(input: HookSignal, target: string): Promise<Run> {
     target,
     principal: null,
     sessionId: randomUUID(),
+    confirmed: false,
     agent: [input.harness, input.childId ? "child" : null, thread ? `thread ${thread}` : null]
       .filter(Boolean)
       .join(" "),
@@ -151,7 +152,7 @@ async function record(context: CommandContext, store: RunStore, key: string, inp
 }
 
 function result(run: Run, overview?: Awaited<ReturnType<typeof briefing>>) {
-  const sessionId = run.phase === "starting" || run.phase === "ignored" ? null : run.sessionId;
+  const sessionId = run.confirmed ? run.sessionId : null;
   const status = run.phase === "live" ? run.status : run.phase;
   return { sessionId, status, degraded: run.degraded, briefing: overview ?? null };
 }

@@ -174,7 +174,7 @@ it("marks incomplete coverage instead of uploading a credential in a filename", 
   expect(api.requests.map((r) => r.body).join("")).not.toContain(USER_TOKEN);
 });
 
-it("keeps the replay ID if the server never received the first creation", async () => {
+function dropFirstCreation() {
   const handle = api.coordination.handle;
   let dropped = false;
   api.coordination.handle = async (request, response) => {
@@ -185,6 +185,30 @@ it("keeps the replay ID if the server never received the first creation", async 
     }
     await handle(request, response);
   };
+}
+
+it("ends locally when creation never reached the server, even on later callbacks", async () => {
+  dropFirstCreation();
+  expect((await send(signal)).status).toBe("starting");
+  const end = { ...signal, event: "end", sequence: 2 };
+  const [project] = api.projects.values();
+  if (!project) throw new Error("Missing Project");
+  api.projects.delete(project.id);
+  expect(await send(end)).toMatchObject({
+    status: "ending",
+    sessionId: null,
+    degraded: "access-denied",
+  });
+  api.projects.set(project.id, project);
+  for (const input of [end, end, signal]) {
+    expect(await send(input)).toMatchObject({ status: "ignored", sessionId: null, degraded: null });
+  }
+  expect(api.coordination.sessions.size).toBe(0);
+  expect(api.requests.filter((r) => r.method === "POST")).toHaveLength(1);
+});
+
+it("keeps the replay ID if the server never received the first creation", async () => {
+  dropFirstCreation();
   expect((await send(signal)).degraded).toBeTruthy();
   const recovered = await send({ ...signal, focus: "testing" });
   const attempts = api.requests.filter((r) => r.method === "POST" && r.url.endsWith("/sessions"));

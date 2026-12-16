@@ -32,6 +32,7 @@ const runSchema = z.strictObject({
   target: digestSchema,
   principal: digestSchema.nullable(),
   sessionId: idSchema,
+  confirmed: z.boolean().default(false),
   agent: z.string().max(120),
   intent: z.string().max(120),
   pid,
