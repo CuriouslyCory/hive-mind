@@ -56,6 +56,7 @@ function sessionLines(session: ApiSession): string[] {
   return [
     sessionLine(session),
     `started ${session.startedAt}${session.endedAt ? `  ended ${session.endedAt}` : ""}  host ${session.hostname ?? "(unknown)"}${git}${attached}`,
+    ...(session.checkpoint ? [`Checkpoint ${session.checkpointAt}`, session.checkpoint] : []),
     ...(session.summary === null
       ? []
       : ["Summary:", ...session.summary.replace(/\n$/, "").split("\n")]),

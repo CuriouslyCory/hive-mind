@@ -136,6 +136,8 @@ export interface UpdateSessionInput extends OwnedSessionRef {
     Omit<SessionMetadata, "worktreePath"> & {
       agent: string;
       intent: string;
+      checkpoint: string;
+      activityCount: number;
       status: "active" | "idle";
     }
   >;
@@ -176,7 +178,11 @@ export async function updateSession(
 
     const [row] = await tx
       .update(agentSession)
-      .set({ ...changes, updatedAt: now })
+      .set({
+        ...changes,
+        checkpointAt: changes.checkpoint !== undefined ? now : undefined,
+        updatedAt: now,
+      })
       .where(eq(agentSession.id, session.id))
       .returning();
     if (!row) throw new Error("agent_session update returned no row");
@@ -198,6 +204,8 @@ const SESSION_UPDATE_KEYS = [
   "machine",
   "gitBranch",
   "gitCommit",
+  "checkpoint",
+  "activityCount",
   "status",
 ] as const satisfies readonly (keyof UpdateSessionInput["changes"])[];
 

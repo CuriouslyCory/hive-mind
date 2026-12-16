@@ -207,6 +207,8 @@ function activeThreadsLines(view: ApiActiveThreadsView): string[] {
     lines.push(
       `    focus ${focus || "none"}; ${entry.claims.items.length}${entry.claims.complete ? "" : "+"} claims; ${entry.touchedScopeCount} touched paths; declared: ${entry.declaredScopes.map((scope) => scope.value).join(", ") || "none"}`,
     );
+    if (session.checkpoint)
+      lines.push(`    Checkpoint ${session.checkpointAt}: ${session.checkpoint}`);
     for (const task of entry.claims.items) lines.push(`    claim: ${taskLine(task)}`);
   }
   lines.push(...more(view.threads.complete, "hivemind session list --status live"));
@@ -214,6 +216,8 @@ function activeThreadsLines(view: ApiActiveThreadsView): string[] {
   if (view.handoffs.items.length === 0) lines.push("  None.");
   for (const session of view.handoffs.items) {
     lines.push(`  ${sessionLine(session)}`);
+    if (session.checkpoint)
+      lines.push(`    Checkpoint ${session.checkpointAt}: ${session.checkpoint}`);
     if (session.summary) lines.push(`    ${firstLine(session.summary)}`);
   }
   lines.push(...more(view.handoffs.complete, "hivemind session list --status terminal"));

@@ -164,6 +164,23 @@ test("adapter callbacks, independent helper heartbeats and claim expiry use the 
       await runner.run(["scope", "list", "--session", aId, "--json"], a),
     );
     expect(scopes.items.map((s) => s.value)).toContain("during-tool.ts");
+    okData(
+      await runner.run(
+        [
+          "checkpoint",
+          "--session",
+          aId,
+          "--outcome",
+          "Partial parser",
+          "--remaining",
+          "Fixtures",
+          "--next",
+          "Run tests",
+          "--json",
+        ],
+        a,
+      ),
+    );
     const worker = local().worker;
     harness.kill();
     await once(harness, "exit");
@@ -181,6 +198,17 @@ test("adapter callbacks, independent helper heartbeats and claim expiry use the 
     const session = async () =>
       api.call<{ status: string }>("GET", `/projects/${id}/sessions/${aId}`);
     expect((await session()).status).toBe("stale");
+    expect((await hook(b, "resume", 2)).briefing).toMatchObject({
+      stale: [
+        {
+          id: aId,
+          status: "stale",
+          checkpoint: expect.stringContaining("Partial parser"),
+          expiresAt: expect.any(String),
+          summary: "unknown",
+        },
+      ],
+    });
     okData(await runner.run(["task", "claim", task, "--session", bId, "--json"], b));
     await api.heartbeat(id, aId);
     expect(await lease()).toMatchObject({ claimed_by_session_id: bId, status: "in_progress" });
@@ -190,12 +218,22 @@ test("adapter callbacks, independent helper heartbeats and claim expiry use the 
     );
     expect((await session()).status).toBe("abandoned");
     expect((await hook(a, "resume", 5)).status).toBe("abandoned");
-    await hook(b, "activity", 2);
-    expect((await hook(b, "idle", 3)).status).toBe("idle");
+    expect((await hook(b, "resume", 3)).briefing).toMatchObject({
+      handoffs: [
+        {
+          id: aId,
+          status: "abandoned",
+          checkpoint: expect.stringContaining("Evidence: unknown"),
+          summary: "unknown",
+        },
+      ],
+    });
+    await hook(b, "activity", 4);
+    expect((await hook(b, "idle", 5)).status).toBe("idle");
     expect(await lease()).toMatchObject({ claimed_by_session_id: bId, status: "in_progress" });
     for (const reply of await Promise.all([
-      hook(b, "end", 4),
-      hook(b, "end", 4),
+      hook(b, "end", 6),
+      hook(b, "end", 6),
       hook(b, "resume", 2),
     ]))
       expect(reply.sessionId).toBe(bId);
@@ -205,6 +243,7 @@ test("adapter callbacks, independent helper heartbeats and claim expiry use the 
       events: { items: { type: string }[] };
     }>(await runner.run(["session", "show", bId, "--json"], a));
     expect(shown.session.status).toBe("ended");
+    expect(shown.session.summary).toContain("Evidence: unknown");
     expect(shown.session.summary).toContain(task);
     expect(shown.session.summary).toContain("1 activity");
     expect(shown.events.items.filter((e) => e.type === "session.ended")).toHaveLength(1);

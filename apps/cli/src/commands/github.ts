@@ -37,7 +37,10 @@ function tracked(queue: Queue, repository: string) {
 }
 
 export async function githubBriefing(api: HivemindApi, id: string) {
-  const { github, refresh, phases } = await queueOf(api, id);
+  return githubOverview(await queueOf(api, id));
+}
+
+export function githubOverview({ github, refresh, phases }: Queue) {
   if (!github || !refresh) return undefined;
   return {
     repository: github.repository,

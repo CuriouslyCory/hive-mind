@@ -7,6 +7,7 @@ import {
   backlogRecommend,
   backlogShow,
 } from "./backlog.ts";
+import { checkpoint } from "./checkpoint.ts";
 import { backlogGithub } from "./github.ts";
 import { harnessCommands } from "./harness.ts";
 import { hook } from "./hook.ts";
@@ -61,6 +62,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   keyRevoke,
   status,
   hook,
+  checkpoint,
   ...harnessCommands,
   backlogShow,
   backlogRecommend,

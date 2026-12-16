@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { idSchema } from "@hivemind/contract";
+import { evidenceUrlSchema, idSchema, stepRefSchema } from "@hivemind/contract";
 import { z } from "zod";
 import type { Env } from "../command.ts";
 import { configDir } from "../credentials/file.ts";
@@ -10,7 +10,33 @@ import { ensurePrivateDir, readFileNoFollow, withLock, writeFileAtomic } from ".
 const opaque = z.string().min(1).max(512);
 const pid = z.int().min(2).max(2147483647);
 const harness = z.enum(["codex", "claude-code", "antigravity", "fixture"]);
-export const signalSchema = z.object({
+export const metadataSchema = z.object({
+  focus: z.enum(["coding", "review", "testing", "planning", "research"]).optional(),
+  update: z
+    .discriminatedUnion("kind", [
+      z.strictObject({
+        kind: z.literal("verification"),
+        result: z.enum(["passed", "failed", "inconclusive"]),
+        url: evidenceUrlSchema,
+      }),
+      z.strictObject({ kind: z.literal("artifact"), url: evidenceUrlSchema }),
+    ])
+    .optional(),
+  assignment: z
+    .strictObject({
+      id: idSchema.optional(),
+      target: z.union([
+        stepRefSchema,
+        z.literal("next"),
+        z.strictObject({
+          issue: z.int().positive(),
+          step: z.enum(["plan", "implement"]).optional(),
+        }),
+      ]),
+    })
+    .optional(),
+});
+export const signalSchema = metadataSchema.extend({
   event: z.enum(["start", "resume", "activity", "idle", "stop", "end"]),
   harness,
   runId: opaque,
@@ -18,7 +44,6 @@ export const signalSchema = z.object({
   threadId: opaque.optional(),
   pid,
   sequence: z.int().nonnegative(),
-  focus: z.enum(["coding", "review", "testing", "planning", "research"]).optional(),
 });
 
 export type HookSignal = z.infer<typeof signalSchema>;
@@ -35,6 +60,7 @@ const runSchema = z.strictObject({
   sessionId: idSchema,
   confirmed: z.boolean().default(false),
   briefed: z.boolean().optional(),
+  pendingFocus: z.boolean().optional(),
   lastEventKey: digestSchema.optional(),
   idleSince: z.int().optional(),
   agent: z.string().max(120),
@@ -47,7 +73,7 @@ const runSchema = z.strictObject({
   activities: z.int().nonnegative(),
   nextAt: z.int(),
   phase: z.enum(["starting", "live", "ending", "ended", "abandoned", "ignored"]),
-  summary: z.string().max(2048).nullable(),
+  summary: z.string().max(3072).nullable(),
   degraded: z.string().max(64).nullable(),
 });
 
