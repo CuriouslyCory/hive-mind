@@ -37,9 +37,11 @@ async function inspectHost(
   dir: string,
   entryDisabled: boolean,
 ) {
-  if (harness.name === "codex") return { host: await inspectCodex(context, dir), version: null };
+  if (harness.name === "codex") {
+    return { host: await inspectCodex(context, dir), version: null, extraLimitations: [] };
+  }
   if (harness.name === "antigravity") return inspectAntigravity(context, dir, entryDisabled);
-  return inspectClaude(context, dir);
+  return { ...(await inspectClaude(context, dir)), extraLimitations: [] };
 }
 
 function hostHint(harness: Harness, host: string) {
@@ -52,7 +54,7 @@ function hostHint(harness: Harness, host: string) {
       return "Enable the hivemind hook in .agents/hooks.json or Antigravity Customizations > Hooks.";
     if (host === "duplicate")
       return "Remove duplicate hivemind hooks from ~/.gemini/config/hooks.json.";
-    return "Install Antigravity CLI (agy) on PATH or open this trusted workspace in Antigravity App/IDE, then check /hooks.";
+    return "Antigravity CLI (agy) was not found on PATH. Install agy for CLI/ACP use, or if you use Antigravity App/IDE, check Customizations > Hooks and confirm Last successful callback.";
   }
   if (host === "disabled")
     return "Claude Code settings set disableAllHooks. Remove it or override it in this Project.";
@@ -117,12 +119,13 @@ async function manage(context: CommandContext, action: Action) {
     }
     const receipt = await project.receipt();
     const configured = config.installed.length === eventNames(harness).length;
-    const { host, version } = await inspectHost(
+    const { host, version, extraLimitations } = await inspectHost(
       context,
       harness,
       project.dir,
       config.entryDisabled,
     );
+    const limitations = [...harness.limitations, ...extraLimitations];
     const ready = readyHostState(harness);
     const hint = disabled
       ? `Run hivemind harness enable ${harness.name}.`
@@ -148,7 +151,7 @@ async function manage(context: CommandContext, action: Action) {
         version,
         receipt,
         modified: config.modified,
-        limitations: harness.limitations,
+        limitations,
         hint,
       },
       human: [
@@ -157,7 +160,7 @@ async function manage(context: CommandContext, action: Action) {
         ...(receipt
           ? [`Latest: ${receipt.event} at ${receipt.at} (${receipt.degraded ?? "ok"})`]
           : []),
-        ...harness.limitations.map((item) => `Limitation: ${item}`),
+        ...limitations.map((item) => `Limitation: ${item}`),
         hint,
       ],
     };
@@ -291,10 +294,7 @@ function mapAntigravitySignal(input: z.infer<typeof antigravityPayload>) {
             : undefined,
       };
     case "Stop": {
-      const backgroundRunning =
-        input.fullyIdle === false &&
-        input.terminationReason !== "USER_CANCELED" &&
-        input.terminationReason !== "ERROR";
+      const backgroundRunning = input.fullyIdle === false;
       return {
         event: backgroundRunning ? ("activity" as const) : ("stop" as const),
         dedupeKey:
@@ -342,7 +342,11 @@ async function callbackAntigravity(context: CommandContext) {
         singleBriefingPerTurn: true,
       },
     );
-    await project.report(event, result.degraded, !!result.sessionId && !result.degraded);
+    await project
+      .report(event, result.degraded, !!result.sessionId && !result.degraded)
+      .catch(() => {
+        context.report.warn(degradedMessage(harnesses.antigravity, "receipt-unavailable"));
+      });
     if (result.degraded)
       context.report.warn(degradedMessage(harnesses.antigravity, result.degraded));
     return antigravityOutput(result, event);

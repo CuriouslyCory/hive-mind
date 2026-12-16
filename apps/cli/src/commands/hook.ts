@@ -4,7 +4,7 @@ import type { HivemindApi } from "../client.ts";
 import type { CommandContext, CommandDefinition } from "../command.ts";
 import { isCliError } from "../errors.ts";
 import { harnesses, harnessNames, harnessProject } from "../hooks/harness.ts";
-import { launchWorker, processBirth } from "../hooks/process.ts";
+import { inspectProcessBirth, launchWorker, processBirth } from "../hooks/process.ts";
 import { briefing, interval, synchronize } from "../hooks/session.ts";
 import {
   digest,
@@ -317,7 +317,9 @@ async function watch(context: CommandContext, key: string) {
         const project = await harnessProject(context, harnesses[run.adapter]);
         if (!project || (await project.disabled())) return;
       }
-      if ((await processBirth(run.pid)) !== run.birth) {
+      const host = await inspectProcessBirth(run.pid);
+      if (host.state === "unknown") continue;
+      if (host.state === "exited" || host.birth !== run.birth) {
         if (run.adapter === "antigravity" && run.status === "idle") {
           await finalizeOnExit(context, store, key).catch(() => {});
         }
@@ -343,7 +345,33 @@ async function watch(context: CommandContext, key: string) {
         }
       }
       if (run.adapter === "antigravity" && run.status === "idle") {
-        if (run.idleSince && Date.now() - run.idleSince >= abandonedMs) return;
+        if (run.idleSince && Date.now() - run.idleSince >= abandonedMs) {
+          let expired = false;
+          await store.locked(async () => {
+            const latest = await store.read();
+            if (
+              !latest ||
+              latest.worker !== process.pid ||
+              terminal(latest) ||
+              latest.phase === "ending"
+            ) {
+              expired = true;
+              return;
+            }
+            if (
+              latest.adapter === "antigravity" &&
+              latest.status === "idle" &&
+              latest.idleSince &&
+              Date.now() - latest.idleSince >= abandonedMs
+            ) {
+              latest.worker = null;
+              await store.save(latest);
+              expired = true;
+            }
+          });
+          if (expired) return;
+          continue;
+        }
         const pendingIdleSync =
           run.phase !== "live" ||
           (run.degraded !== null &&

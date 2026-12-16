@@ -58,6 +58,14 @@ async function loadHooks(dir: string) {
   );
 }
 
+function serializeHooks(value: Record<string, unknown>) {
+  const pretty = `${JSON.stringify(value, null, 2)}\n`;
+  if (Buffer.byteLength(pretty) <= fileLimit) return pretty;
+  const compact = `${JSON.stringify(value)}\n`;
+  if (Buffer.byteLength(compact) <= fileLimit) return compact;
+  throw usageError("Updated hooks would exceed 1 MiB.");
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -106,7 +114,7 @@ export async function configureAntigravity(
       }
     }
 
-    if ((modified.length || entryDisabled) && action !== "doctor") {
+    if ((modified.length || (entryDisabled && action !== "uninstall")) && action !== "doctor") {
       throw usageError(
         "Found edited hive-mind hooks. Review them in .agents/hooks.json before retrying.",
       );
@@ -120,9 +128,7 @@ export async function configureAntigravity(
       }
       if (changes.length && !dryRun) {
         const updated = { ...config, [entryName]: nextEntry };
-        const output = `${JSON.stringify(updated, null, 2)}\n`;
-        if (Buffer.byteLength(output) > fileLimit)
-          throw usageError("Updated hooks would exceed 1 MiB.");
+        const output = serializeHooks(updated);
         const current = await loadHooks(folder);
         if (!isDeepStrictEqual(current.bytes, bytes))
           throw usageError("Hooks changed. Retry the command.");
@@ -138,7 +144,7 @@ export async function configureAntigravity(
           throw usageError("Hooks changed. Retry the command.");
         if (!Object.keys(remaining).length) await unlink(path);
         else {
-          const output = `${JSON.stringify(remaining, null, 2)}\n`;
+          const output = serializeHooks(remaining);
           await writeFileAtomic(path, output, bytes ? (await lstat(path)).mode & 0o777 : 0o600);
         }
       }

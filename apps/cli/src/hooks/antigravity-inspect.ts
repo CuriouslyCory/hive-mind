@@ -7,21 +7,33 @@ import { containsAntigravityCallback } from "./antigravity.ts";
 
 const execFileAsync = promisify(execFile);
 const versionPattern = /^[0-9A-Za-z._+-]{1,32}$/;
+const fileLimit = 1024 * 1024;
 
-async function hasGlobalDuplicate(context: CommandContext): Promise<boolean> {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function inspectGlobalHooks(
+  context: CommandContext,
+): Promise<"none" | "duplicate" | "unchecked"> {
   const home = context.env.HOME;
-  if (!home) return false;
+  if (!home) return "none";
   try {
     const bytes = await readFileNoFollow(join(home, ".gemini", "config", "hooks.json"), {
-      maxBytes: 1024 * 1024,
+      maxBytes: fileLimit,
       requireOwner: true,
     });
-    if (!bytes) return false;
-    return containsAntigravityCallback(
-      JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)),
-    );
+    if (!bytes) return "none";
+    if (bytes.length > fileLimit) return "unchecked";
+    const parsed: unknown = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
+    if (!isRecord(parsed)) return "unchecked";
+    for (const entry of Object.values(parsed)) {
+      if (isRecord(entry) && entry.enabled === false) continue;
+      if (containsAntigravityCallback(entry)) return "duplicate";
+    }
+    return "none";
   } catch {
-    return false;
+    return "unchecked";
   }
 }
 
@@ -43,6 +55,7 @@ async function detectCliVersion(context: CommandContext, dir: string): Promise<s
 export interface AntigravityHostInspection {
   host: "disabled" | "duplicate" | "detected" | "missing";
   version: string | null;
+  extraLimitations: string[];
 }
 
 export async function inspectAntigravity(
@@ -50,8 +63,17 @@ export async function inspectAntigravity(
   dir: string,
   entryDisabled: boolean,
 ): Promise<AntigravityHostInspection> {
-  if (entryDisabled) return { host: "disabled", version: null };
-  if (await hasGlobalDuplicate(context)) return { host: "duplicate", version: null };
-  const version = await detectCliVersion(context, dir);
-  return { host: version ? "detected" : "missing", version };
+  if (entryDisabled) return { host: "disabled", version: null, extraLimitations: [] };
+  const [globalStatus, version] = await Promise.all([
+    inspectGlobalHooks(context),
+    detectCliVersion(context, dir),
+  ]);
+  if (globalStatus === "duplicate") return { host: "duplicate", version, extraLimitations: [] };
+  const extraLimitations =
+    globalStatus === "unchecked"
+      ? [
+          "Could not inspect ~/.gemini/config/hooks.json for duplicate hooks; verify its permissions, size and JSON.",
+        ]
+      : [];
+  return { host: version ? "detected" : "missing", version, extraLimitations };
 }

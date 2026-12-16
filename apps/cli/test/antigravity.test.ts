@@ -304,6 +304,16 @@ it("handles CLI and editor fixtures across repeated invocations, duplicates, mis
   );
   expect(editorParent.status).toBe("active");
 
+  await fire(
+    editorFixture("Stop", {
+      executionNum: 1,
+      terminationReason: "USER_CANCELED",
+      fullyIdle: false,
+      continuationActive: false,
+    }),
+  );
+  expect(editorParent.status).toBe("active");
+
   const childStart = await fire(
     editorFixture("SessionStart", {
       conversationId: "editor-child-fixture",
@@ -494,6 +504,31 @@ it("reports host availability, disabled hooks, duplicates and limitations in doc
     join(home, ".gemini", "config", "hooks.json"),
     JSON.stringify({
       hivemind: {
+        enabled: false,
+        SessionStart: [
+          { type: "command", command: 'exec hivemind harness callback antigravity --pid "$PPID"' },
+        ],
+      },
+    }),
+  );
+  expect(await manage("doctor", [], { PATH: `${binDir}:/usr/bin:/bin` })).toMatchObject({
+    configured: true,
+    host: "detected",
+    version: "1.5.31",
+  });
+
+  writeFileSync(join(home, ".gemini", "config", "hooks.json"), "{broken");
+  expect(await manage("doctor", [], { PATH: `${binDir}:/usr/bin:/bin` })).toMatchObject({
+    configured: true,
+    host: "detected",
+    version: "1.5.31",
+    limitations: expect.arrayContaining([expect.stringContaining("~/.gemini/config/hooks.json")]),
+  });
+
+  writeFileSync(
+    join(home, ".gemini", "config", "hooks.json"),
+    JSON.stringify({
+      hivemind: {
         SessionStart: [
           { type: "command", command: 'exec hivemind harness callback antigravity --pid "$PPID"' },
         ],
@@ -517,6 +552,11 @@ it("reports host availability, disabled hooks, duplicates and limitations in doc
     host: "disabled",
     modified: [],
   });
+  expect((await call(["install", "antigravity"])).status).toBe(1);
+  expect(await manage("uninstall")).toMatchObject({
+    changes: ["SessionStart", "PreInvocation", "PostToolUse", "PostInvocation", "Stop"],
+  });
+  expect(existsSync(hooksPath)).toBe(false);
 });
 
 it("starts a replacement Session when work resumes after idle abandonment in a persistent host", async () => {
