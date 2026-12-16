@@ -3,8 +3,7 @@ import { SESSION_ABANDONED_AFTER_SECONDS } from "@hivemind/contract";
 import type { HivemindApi } from "../client.ts";
 import type { CommandContext, CommandDefinition } from "../command.ts";
 import { isCliError } from "../errors.ts";
-import { antigravityProject } from "../hooks/antigravity.ts";
-import { codexProject } from "../hooks/codex.ts";
+import { harnesses, harnessNames, harnessProject } from "../hooks/harness.ts";
 import { launchWorker, processBirth } from "../hooks/process.ts";
 import { briefing, interval, synchronize } from "../hooks/session.ts";
 import {
@@ -160,11 +159,8 @@ async function record(
   if (!run) {
     if (!input) throw new RecordingFailure("missing-run");
     run = await newRun(input, target);
-    if (
-      signal?.sequence === undefined &&
-      (input.harness === "codex" || input.harness === "antigravity")
-    )
-      run.adapter = input.harness;
+    const adapter = harnessNames.find((name) => name === input.harness);
+    if (signal?.sequence === undefined && adapter) run.adapter = adapter;
     await store.insert(run);
   }
   let api: HivemindApi;
@@ -263,7 +259,7 @@ async function finalizeOnExit(context: CommandContext, store: RunStore, key: str
   const retryDelays = [1000, 2000, 4000];
   for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
     if (context.signal.aborted) return;
-    const project = await antigravityProject(context);
+    const project = await harnessProject(context, harnesses.antigravity);
     if (!project || (await project.disabled())) return;
     let shouldRetry = false;
     await store.locked(async () => {
@@ -302,9 +298,8 @@ async function watch(context: CommandContext, key: string) {
     await context.clock.sleep(1000, context.signal);
     const run = await store.read();
     if (!run || run.worker !== process.pid || terminal(run) || run.phase === "ending") return;
-    if (run.adapter === "codex" || run.adapter === "antigravity") {
-      const project =
-        run.adapter === "codex" ? await codexProject(context) : await antigravityProject(context);
+    if (run.adapter) {
+      const project = await harnessProject(context, harnesses[run.adapter]);
       if (!project || (await project.disabled())) return;
     }
     if ((await processBirth(run.pid)) !== run.birth) {
@@ -353,13 +348,22 @@ async function callback(context: CommandContext) {
   return recordSignal(context, input);
 }
 
-export async function recordSignal(context: CommandContext, input: AdapterSignal) {
+async function runKey(context: CommandContext, input: AdapterSignal) {
   const binding = await findProjectConfig({ cwd: context.cwd });
   if (!binding) throw new RecordingFailure("missing-binding");
   const worktree = await bindingDirFor({ cwd: binding.dir });
-  const key = digest(worktree, input.harness, input.runId, input.childId);
+  return digest(worktree, input.harness, input.runId, input.childId);
+}
+
+export async function recordSignal(context: CommandContext, input: AdapterSignal) {
+  const key = await runKey(context, input);
   const store = await runStore(context.env, key);
   return store.locked(() => record(context, store, key, input));
+}
+
+export async function plannedSessionId(context: CommandContext, input: AdapterSignal) {
+  const run = await (await runStore(context.env, await runKey(context, input))).read();
+  return run && (run.phase === "starting" || run.phase === "live") ? run.sessionId : null;
 }
 
 export const hook: CommandDefinition = {

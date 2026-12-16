@@ -42,7 +42,7 @@ async function detectCliVersion(context: CommandContext, dir: string): Promise<s
 
 export interface AntigravityHostInspection {
   host: "disabled" | "duplicate" | "detected" | "missing";
-  cliVersion: string | null;
+  version: string | null;
 }
 
 export async function inspectAntigravity(
@@ -50,8 +50,8 @@ export async function inspectAntigravity(
   dir: string,
   entryDisabled: boolean,
 ): Promise<AntigravityHostInspection> {
-  if (entryDisabled) return { host: "disabled", cliVersion: null };
-  if (await hasGlobalDuplicate(context)) return { host: "duplicate", cliVersion: null };
-  const cliVersion = await detectCliVersion(context, dir);
-  return { host: cliVersion ? "detected" : "missing", cliVersion };
+  if (entryDisabled) return { host: "disabled", version: null };
+  if (await hasGlobalDuplicate(context)) return { host: "duplicate", version: null };
+  const version = await detectCliVersion(context, dir);
+  return { host: version ? "detected" : "missing", version };
 }

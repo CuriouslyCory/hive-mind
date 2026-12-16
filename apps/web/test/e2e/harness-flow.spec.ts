@@ -15,19 +15,19 @@ import {
   testUsers,
 } from "./support";
 
-test("installed Codex hooks share Scopes between worktrees and update the live dashboard", async ({
+test("installed Codex and Claude Code hooks share Scopes between worktrees and update the live dashboard", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
   const pool = new pg.Pool({ connectionString: e2eDatabaseUrl() });
-  const home = mkdtempSync(join(tmpdir(), "codex-e2e-"));
+  const home = mkdtempSync(join(tmpdir(), "harness-e2e-"));
   const users = await testUsers(pool);
   const { user, context, page } = await signedInPage(browser, users);
   try {
     const api = await coordinationApi(users, user.id);
     const project = await api.createProject(
       await personalOrganizationId(pool, user.id),
-      "Codex hooks",
+      "Harness hooks",
     );
     const { token } = await users.login({ userId: user.id });
     const env = {
@@ -42,18 +42,21 @@ test("installed Codex hooks share Scopes between worktrees and update the live d
     const b = join(home, "b");
     git(home, "init", "-q", "-b", "main", a);
     writeFileSync(join(a, ".hivemind.json"), JSON.stringify({ version: 1, projectId: project.id }));
-    execFileSync("hivemind", ["harness", "install", "codex"], { env, cwd: a });
+    for (const harness of ["codex", "claude-code"])
+      execFileSync("hivemind", ["harness", "install", harness], { env, cwd: a });
     git(a, "add", ".");
     git(a, "commit", "-qm", "Bind and install");
     git(a, "worktree", "add", "-q", "--detach", b);
     for (const cwd of [a, b]) writeFileSync(join(cwd, "shared.ts"), "private diff");
+    const envFile = join(home, "claude-env.sh");
     function fire(cwd: string, event: string) {
-      const config = JSON.parse(readFileSync(join(cwd, ".codex", "hooks.json"), "utf8"));
+      const file = cwd === a ? [".codex", "hooks.json"] : [".claude", "settings.json"];
+      const config = JSON.parse(readFileSync(join(cwd, ...file), "utf8"));
       const command = config.hooks[event][0].hooks[0].command;
       const response = JSON.parse(
         execFileSync("/bin/sh", ["-c", command], {
           cwd,
-          env,
+          env: { ...env, CLAUDE_ENV_FILE: envFile },
           encoding: "utf8",
           timeout: 10000,
           input: JSON.stringify({ session_id: "same", hook_event_name: event, source: "startup" }),
@@ -66,7 +69,7 @@ test("installed Codex hooks share Scopes between worktrees and update the live d
     const rows = page
       .getByRole("table", { name: /Live Sessions/ })
       .getByRole("row")
-      .filter({ hasText: "codex thread" });
+      .filter({ hasText: / thread / });
     const first = fire(a, "SessionStart");
     await expect(rows).toHaveCount(1);
     const second = fire(b, "SessionStart");
@@ -74,8 +77,12 @@ test("installed Codex hooks share Scopes between worktrees and update the live d
     expect(firstId).toBeTruthy();
     expect(second).toContain(firstId);
     expect(second).toContain("shared.ts");
+    const secondId = second.match(/hive-mind Session ([a-f0-9-]{36})/)?.[1];
+    expect(readFileSync(envFile, "utf8")).toBe(`export HIVEMIND_SESSION=${secondId}\n`);
+    await expect(rows.filter({ hasText: "claude-code thread" })).toHaveCount(1);
     await expect(rows).toHaveCount(2);
     fire(a, "Stop");
+    fire(b, "Interrupt");
     await expect(rows).toHaveCount(2);
     fire(a, "SessionEnd");
     await expect(rows).toHaveCount(1);

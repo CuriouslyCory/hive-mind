@@ -23,6 +23,7 @@ export type CreationKind =
   | "plan"
   | "task"
   | "session"
+  | "pickup"
   | "plan_log"
   | "plan_decision"
   | "adr"
@@ -33,6 +34,7 @@ const EVENT_CREATION_TYPES: { readonly [K in CreationKind]: EventType | null } =
   plan: null,
   task: null,
   session: null,
+  pickup: "backlog.pickup",
   plan_log: "plan.log_appended",
   plan_decision: "plan.decision_recorded",
   adr: null,
@@ -44,6 +46,7 @@ export interface CreationRows {
   plan: Plan;
   task: Task;
   session: AgentSession;
+  pickup: Event;
   plan_log: Event;
   plan_decision: Event;
   adr: Adr;
@@ -199,6 +202,7 @@ const PRIMARY_KEYS: Record<CreationKind, string> = {
   plan: "plan_pkey",
   task: "task_pkey",
   session: "agent_session_pkey",
+  pickup: "event_pkey",
   plan_log: "event_pkey",
   plan_decision: "event_pkey",
   adr: "adr_pkey",

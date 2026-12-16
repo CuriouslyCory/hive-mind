@@ -12,5 +12,19 @@
     "method": "GET",
     "path": "/projects/{id}/backlog/history",
     "successStatus": 200
+  },
+  {
+    "procedure": "projects.backlog.recommend",
+    "operationId": "recommendWork",
+    "method": "GET",
+    "path": "/projects/{id}/backlog/recommend",
+    "successStatus": 200
+  },
+  {
+    "procedure": "projects.backlog.pickup",
+    "operationId": "pickupWork",
+    "method": "POST",
+    "path": "/projects/{id}/backlog/pickup",
+    "successStatus": 200
   }
 ]

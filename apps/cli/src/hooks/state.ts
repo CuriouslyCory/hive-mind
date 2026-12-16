@@ -30,7 +30,7 @@ export function digest(...parts: unknown[]) {
 export const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const runSchema = z.strictObject({
   target: digestSchema,
-  adapter: z.enum(["codex", "antigravity"]).optional(),
+  adapter: z.enum(["codex", "claude-code", "antigravity"]).optional(),
   principal: digestSchema.nullable(),
   sessionId: idSchema,
   confirmed: z.boolean().default(false),

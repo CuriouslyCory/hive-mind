@@ -480,7 +480,7 @@ it("reports host availability, disabled hooks, duplicates and limitations in doc
   expect(await manage("doctor", [], { PATH: `${binDir}:/usr/bin:/bin` })).toMatchObject({
     configured: true,
     host: "detected",
-    cliVersion: "1.5.31",
+    version: "1.5.31",
     receipt: null,
   });
 

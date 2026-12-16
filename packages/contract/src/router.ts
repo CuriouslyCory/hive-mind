@@ -17,6 +17,10 @@ import {
   backlogHistorySchema,
   changeBacklogInputSchema,
   changeBacklogOutputSchema,
+  pickupInputSchema,
+  pickupSchema,
+  recommendationsSchema,
+  recommendInputSchema,
 } from "./backlog.ts";
 import { apiErrorMap } from "./errors.ts";
 import {
@@ -717,6 +721,28 @@ export const apiContract = {
     },
 
     backlog: {
+      pickup: base
+        .route({
+          method: "POST",
+          path: "/projects/{id}/backlog/pickup",
+          operationId: "pickupWork",
+          successStatus: 200,
+          tags: ["Backlog"],
+          summary: "Claim and start an exact step or the best eligible step",
+        })
+        .input(pickupInputSchema)
+        .output(pickupSchema),
+      recommend: base
+        .route({
+          method: "GET",
+          path: "/projects/{id}/backlog/recommend",
+          operationId: "recommendWork",
+          successStatus: 200,
+          tags: ["Backlog"],
+          summary: "Rank ready steps alongside live work",
+        })
+        .input(recommendInputSchema)
+        .output(recommendationsSchema),
       change: base
         .route({
           method: "POST",

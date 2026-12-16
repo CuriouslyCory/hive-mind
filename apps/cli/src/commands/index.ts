@@ -1,6 +1,12 @@
 import type { CommandDefinition } from "../command.ts";
 import { adrList, adrNew, adrShow, adrStatus, adrSupersede, adrSync } from "./adr.ts";
-import { backlogApply, backlogHistory, backlogShow } from "./backlog.ts";
+import {
+  backlogApply,
+  backlogHistory,
+  backlogPickup,
+  backlogRecommend,
+  backlogShow,
+} from "./backlog.ts";
 import { harnessCommands } from "./harness.ts";
 import { hook } from "./hook.ts";
 import { init } from "./init.ts";
@@ -56,6 +62,8 @@ export const COMMANDS: readonly CommandDefinition[] = [
   hook,
   ...harnessCommands,
   backlogShow,
+  backlogRecommend,
+  backlogPickup,
   backlogApply,
   backlogHistory,
   briefing,

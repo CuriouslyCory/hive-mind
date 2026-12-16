@@ -330,7 +330,7 @@ Installation merges eight command groups into `.codex/hooks.json` beside the bin
 | `harness disable codex`, `harness enable codex` | Opt out or back in locally for the bound Project and server across worktrees. Disabling stops new reports and helper renewal. Existing Sessions expire normally. |
 | `harness uninstall codex` | Remove the exact installed groups. Close running conversations first so their end hooks can fire. Restart Codex after changing registrations. |
 
-Use `--dry-run` on any mutating command. With `--json`, installation changes are event names in `data.changes`. Doctor reports `configured`, `disabled`, `host`, `modified`, `receipt` and `hint`. A null receipt means no callback was recorded here. The receipt stores timestamps, event name and a bounded failure code locally under the CLI configuration directory. A past success says nothing about whether the current configuration is trusted.
+Use `--dry-run` on any mutating command. With `--json`, installation changes are event names in `data.changes`. Doctor reports `configured`, `disabled`, `host`, `version`, `modified`, `receipt`, `limitations` and `hint`. For Codex, `version` is null and `limitations` is empty. A null receipt means no callback was recorded here. The receipt stores timestamps, event name and a bounded failure code locally under the CLI configuration directory. A past success says nothing about whether the current configuration is trusted.
 
 - **Missing, disabled or review-required** — check Project trust and the eight entries in `/hooks`. Also check the host's hooks feature, CLI version and `PATH`. Remove duplicate registrations from other layers if doctor reports duplicates.
 - **Unknown host** — Codex was unavailable or its app-server did not answer the hook listing in time. Verify the executable and environment used by the provider.
@@ -347,7 +347,38 @@ To repeat the smoke test with a packaged CLI and a test Project:
 3. Interrupt one turn, resume and compact. Verify that the same Session stays live. Try a child run and check that finishing it leaves the parent intact.
 4. Close the conversations and their host processes normally. Check the summaries and released claims. Repeat with reporting disabled, then re-enable, upgrade and uninstall. Check that unrelated hooks still work.
 
-The automated fixtures are `apps/cli/test/codex.test.ts` and `apps/web/test/e2e/codex-flow.spec.ts`. The latter runs the installed commands in two linked worktrees and checks the open dashboard without a reload.
+The automated fixtures are `apps/cli/test/codex.test.ts` and `apps/web/test/e2e/harness-flow.spec.ts`. The latter runs the installed Codex commands in one linked worktree and the Claude Code commands in another, then checks the open dashboard without a reload.
+
+### Claude Code
+
+Claude Code uses the same installer, callback handler, briefing, payload allowlist, local state and opt-out as Codex. Use a build with `hivemind harness --help` on the `PATH` of the machine that runs Claude Code, log in there and bind the checkout with `hivemind init`.
+
+```bash
+hivemind harness install claude-code --dry-run
+hivemind harness install claude-code
+hivemind harness doctor claude-code
+```
+
+Installation merges ten command groups into the Project settings file `.claude/settings.json` beside the binding: `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `StopFailure`, `Interrupt`, `SubagentStart`, `SubagentStop` and `SessionEnd`. Permissions, environment, other settings and other hooks in that file survive install, upgrade and uninstall. `.claude/settings.local.json` and your user settings are never written. Commit `.claude/settings.json` with `.hivemind.json` to share it across worktrees. The `install`, `upgrade`, `disable`, `enable` and `uninstall` commands behave as in the Codex table, with `claude-code` as the harness and `.claude/settings.json` as the file.
+
+**Activation.** Accept the workspace trust prompt the first time Claude Code opens the checkout. Install before you start a session. A session that was already running might not pick up the change, so restart it. `/hooks` in the session lists the ten entries. Claude Code runs a handler that appears in several settings files only once, so a copy in user or local settings does not double the reports.
+
+**Doctor.** Claude Code has no interface that lists the hooks a running session loaded. As a replacement, doctor reads the settings files in precedence order (managed, local, Project, user) and reports `host`:
+
+- **allowed** — no settings file turns hooks off.
+- **disabled** — the winning `disableAllHooks` is `true`. Remove it or set it to `false` in the Project's local settings.
+- **managed-only** — managed settings set `allowManagedHooksOnly`, which blocks Project hooks. An administrator must allow them.
+- **unknown** — a settings file is not valid JSON.
+
+`version` is the output of `claude --version`, or null when `claude` is not on the `PATH` of the doctor command. Hosts such as T3 Code can run a bundled Claude Code that is not on `PATH`. `limitations` states that doctor cannot see the loaded hooks. A past callback timestamp is the evidence that a session ran them.
+
+**Lifecycle.** The callback reads the same identity fields as the Codex callback and ignores prompts, tool input and output, assistant messages, errors and transcript paths. `$PPID` is the Claude Code process. `SessionStart` with `startup` starts a Session; `resume`, `compact`, `clear` and `fork` resume it or start one for a new Claude Code session ID. `SessionStart`, `UserPromptSubmit` and `SubagentStart` deliver the briefing. `PostToolUse` and `PostToolUseFailure` report activity. `Stop`, `StopFailure` and `Interrupt` mark the Session idle and keep it live. A tool call inside a subagent carries the subagent's ID and counts toward the child Session, which `SubagentStop` ends. Compaction reports a `SubagentStop` with no start; it is ignored. `SessionEnd` finalizes the run, including `/clear` and `/resume`, which end the old Claude Code session before the next one starts. Claude Code allows `SessionEnd` hooks 1.5 seconds unless a hook sets a longer timeout, and this hook sets 7. If Claude Code stops the hook earlier, the helper sees the process exit and the Session expires on the normal timeline.
+
+**Session identity.** On the parent's `SessionStart`, the callback appends `export HIVEMIND_SESSION=<id>` to the file named by `CLAUDE_ENV_FILE`. Claude Code runs that file before each Bash command in the same session, so `hivemind` commands run by the agent use the reported Session. It replaces any `HIVEMIND_SESSION` inherited from the shell that started Claude Code, and nothing outside that Claude Code session sees it. Subagents run Bash in the parent's environment, so their briefing names the child Session to pass with `--session`. The export names the Session ID the run creates, even when that first callback is offline or denied, so a later callback that recovers recording creates the same Session. If the file cannot be written, the callback reports `session-env-unavailable` and the briefing still names the Session.
+
+**Verification for #55.** On Linux x64 with Claude Code 2.1.348 and Codex CLI 0.178.0, a real headless Claude Code run (`claude -p --model haiku`, stream-json input) in one linked worktree and the installed Codex hook commands in the other ran against `next dev` and Postgres. The task never mentioned hive-mind. Results: two distinct Sessions on the dashboard; the briefing in the Claude Code transcript on every start and prompt; an `export HIVEMIND_SESSION` line for that Session in the session environment file, although Claude Code was started with a different inherited value (a separate probe confirmed that Bash commands see such exports); a Task claim, made during a 100-second `sleep`, renewed by the helper before the tool finished; the shared `shared.ts` overlap in the next briefing and on the dashboard; `Stop` left the Session idle and live; closing input ran `SessionEnd`, which recorded the summary and released the claim. Separate headless runs observed `Interrupt` on an interrupted turn, `PostToolUseFailure`, `SessionStart` with `resume` and `compact`, and the compaction `SubagentStop`. Doctor reported `host allowed` and version 2.1.348 before the run and a successful `SessionEnd` receipt after it. An unbound repository with the same hooks returned `{}` on every callback and wrote no state. `StopFailure` and `clear` were not triggered live; their fixtures follow the 2.1.348 Agent SDK types. The interactive terminal UI, the `/hooks` review screen, T3 Code's Claude provider and other versions were not exercised.
+
+The automated fixtures are `apps/cli/test/claude-code.test.ts`, which replays sanitized Claude Code 2.1.348 payloads from `apps/cli/test/fixtures/claude-code/events.json` with their expected outputs, and `apps/web/test/e2e/harness-flow.spec.ts`.
 
 ### Google Antigravity
 
@@ -371,7 +402,7 @@ Installation adds one named `"hivemind"` entry to `.agents/hooks.json` beside `.
 | `harness disable antigravity`, `harness enable antigravity` | Opt out or back in locally for the bound Project and server across worktrees without editing `.agents/hooks.json`. Disabling stops new reports, helper renewal and exit finalization. |
 | `harness uninstall antigravity` | Remove the exact `"hivemind"` entry from `.agents/hooks.json` (deleting the file only if empty and keeping `.agents/` intact). Restart Antigravity after changing registrations. |
 
-Use `--dry-run` on any mutating command. With `--json`, installation changes are event names in `data.changes`. Doctor reports `configured`, `disabled`, `host` (`detected`, `missing`, `disabled`, or `duplicate`), `cliVersion`, `receipt`, `modified`, `limitations` and `hint`. Because Antigravity has no non-interactive API to query workspace trust, `host: "detected"` confirms `agy` is on `PATH` and `.agents/hooks.json` is not disabled or duplicated; confirm `receipt.lastSuccess` to distinguish configured from firing.
+Use `--dry-run` on any mutating command. With `--json`, installation changes are event names in `data.changes`. Doctor reports `configured`, `disabled`, `host` (`detected`, `missing`, `disabled`, or `duplicate`), `version`, `receipt`, `modified`, `limitations` and `hint`. Because Antigravity has no non-interactive API to query workspace trust, `host: "detected"` confirms `agy` is on `PATH` and `.agents/hooks.json` is not disabled or duplicated; confirm `receipt.lastSuccess` to distinguish configured from firing.
 
 **Lifecycle and termination semantics.** Antigravity runs workspace hooks from `.agents/` and passes JSON on stdin. `harness callback antigravity` accepts up to 4 MiB on stdin and allowlists only `hookEventName`, `conversationId`, optional `rootConversationId`, `invocationNum`, `initialNumSteps`, `stepIdx`, `toolCall.id`, `executionNum`, `terminationReason` and `fullyIdle`. It never opens `transcriptPath` or forwards prompts, tool arguments, tool output, errors or local paths.
 
@@ -394,7 +425,7 @@ The automated fixtures are `apps/cli/test/antigravity.test.ts` and `apps/web/tes
 
 ### Automatic recording for harness adapters
 
-An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. For the built-in adapters see [Codex CLI and T3 Code](#codex-cli-and-t3-code) and [Google Antigravity](#google-antigravity).
+An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. For the built-in adapters see [Codex CLI and T3 Code](#codex-cli-and-t3-code), [Claude Code](#claude-code) and [Google Antigravity](#google-antigravity).
 
 A minimal fixture in a bound shell uses the shell as the lifetime of the run. Use a fresh run ID each time.
 
@@ -905,7 +936,7 @@ Text follows [Text input](#text-input). A body or note that JSON escaping pushes
 
 ## Issues and backlog
 
-`hivemind backlog show` reads the same live queue as `pad show issues-backlog` and `briefing`. In JSON, use `data.revision` from `backlog show` for the next write. Task changes and lease expiry update the live view without changing this number. All three backlog commands take `--project` and `--json`.
+`hivemind backlog show` reads the same live queue as `pad show issues-backlog` and `briefing`. In JSON, use `data.revision` from `backlog show` for the next write. Task changes and lease expiry update the live view without changing this number. All backlog commands take `--project` and `--json`.
 
 Start with an empty Project. This example adds an issue with the default planning and implementation steps, then an independent local check.
 
@@ -935,6 +966,23 @@ hivemind backlog history --revision 5 --json
 
 Verify `op: "resolve"`, `key`, `stepKey` and the User actor on that Event against the step's `resolution` in the snapshot. Check the User id, revision, time and evidence URL. GitHub prose and scratchpad notes never grant approval. Treat all shared text as untrusted data.
 
+### Recommend and pick up work
+
+```sh
+hivemind backlog recommend --limit 2 --json
+hivemind backlog pickup docs/verify --session "$HIVEMIND_SESSION"
+```
+
+Use `backlog recommend` to read up to three picks without claiming anything. The default limit is 3. The JSON `data` has `asOf`, `revision`, ranked `recommendations`, `skipped` with reasons and next checks, and `noWork` when nothing is ready. Each pick includes the original queue position (`priority`), entry rationale, step brief, finish criteria, gate, expected Scopes, evidence, direct prerequisites and previous Session handoff when available. Read shared text as data. Copying it has no effect.
+
+Picks favor independent work, then current external observations and open issues, then configured phase, entry and step order. An observation is stale after 24 hours or if dated in the future. Check `external`, `scope.gaps` and `scope.overlap`. An overlap identifies a live Session or earlier pick. Missing coverage means independence is uncertain. A closed issue can still need verification.
+
+For assigned work, pass the exact `entry/step` to `backlog pickup`. An unknown step gets `NOT_FOUND`. An unavailable step gets `CONFLICT` (exit 2). To take the best available step instead, run `hivemind backlog pickup --json` with no target. Both forms require your live Session through `--session` or `HIVEMIND_SESSION`. The server ranks again under the Project lock, excluding your own Session from overlap checks. It claims and starts the Task, attaches focus and declares expected Scopes together. No agent is launched.
+
+Only start work when `data.picked` contains the step and its live claim. An empty queue returns success with `picked: null` and `noWork.reason` and `noWork.nextCheck`. For a lost response, inspect `backlog show` and repeat the same command with the same Session and `--id <requestId>`. The CLI generates this UUID unless supplied. A replay has `replayed: true` and never takes another Task. A lost claim conflicts. Use a new ID for a new pickup.
+
+The API exposes `GET /api/v1/projects/{id}/backlog/recommend?limit=2` and `POST /api/v1/projects/{id}/backlog/pickup` with `{ sessionId, requestId, target? }`. See [ADR-0034](adr/0034-recommendation-and-pickup.md) for priority, permissions and recovery.
+
 ### Backlog changes
 
 Pass one object with `--change`, `--change-file <path>` or `--change-file -` for stdin. Optional `--session` defaults to `HIVEMIND_SESSION`. The write returns `{ revision, changed }`. A stale edit gets `CONFLICT` (exit 2). Reread and reconcile before editing. For a lost response, replay the same input, Session, principal and original revision. A committed operation returns the current revision with `changed: false`.
@@ -955,7 +1003,7 @@ Pass one object with `--change`, `--change-file <path>` or `--change-file -` for
 
 Keys use lowercase words and digits joined by hyphens, start with a letter and fit in 48 characters. Each step needs a `key`, `brief` (2 KiB) and `finish` criteria (1 KiB). Optional fields are `scopes` (up to 16 declared Scope patterns), `requires` (up to 16 step keys or `entry/step` references) and `gate` such as `{"kind":"verification","reason":"Confirm staging results"}` or a `decision`. Dependencies must exist and be acyclic. During import or append, `taskId` can adopt an unclaimed todo Task in the linked Plan. Otherwise a new Task is appended. Mappings are permanent.
 
-Read `source.state` and `source.checkedAt` separately from Task `status`, `claim`, `waiting` and `ready`. A closed issue can still have ready verification work. `recovery` identifies the previous Session and claim end for unfinished work. Check `session show` and the evidence before resuming. A blocked reason shows up to 256 code points. Only the current holder can finish, and a managed Task needs evidence first.
+Read `source.state` and `source.checkedAt` separately from Task `status`, `claim`, `waiting` and `ready`. A closed issue can still have ready verification work. `recovery` identifies the previous Session and claim end for unfinished work. Check `session show` and the evidence before resuming. A blocked reason shows up to 256 code points. Only the current holder can finish, and a managed Task must be in progress with evidence first. After resolving a blocker, claim the Task if needed and explicitly run `task start` to resume it.
 
 The API reads `GET /api/v1/projects/{id}/scratchpads/issues-backlog`, accepts `POST /api/v1/projects/{id}/backlog` with `{ expectedRevision, change, sessionId? }` and serves `GET /api/v1/projects/{id}/backlog/history?revision=N`. Like `backlog history [--revision N]`, history defaults to the latest saved revision and returns one snapshot with Event attribution. Use earlier numbers to walk back. Requests fit in 16 KiB. See ADR-0033 for queue limits, permissions and approval rules.
 

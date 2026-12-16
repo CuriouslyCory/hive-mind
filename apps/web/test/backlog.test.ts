@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { availableBacklogSchema, backlogHistorySchema } from "@hivemind/contract";
+import {
+  availableBacklogSchema,
+  backlogHistorySchema,
+  pickupSchema,
+  recommendationsSchema,
+  touchedPathsContentHash,
+} from "@hivemind/contract";
 import { describeDb } from "@hivemind/db/testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type ApiHarness, createApiHarness, type SignedInUser } from "./support/api";
@@ -225,6 +231,238 @@ describeDb("Project backlog", () => {
     expect((await show()).phases[0]?.entries[0]?.steps[0]).toMatchObject({
       ready: true,
       status: "todo",
+    });
+  });
+
+  async function setup(steps: unknown[]) {
+    const projectData = await project();
+    const { call, apply, id } = projectData;
+    expect((await apply(1, { ...issue, steps })).status).toBe(200);
+    async function start() {
+      const sessionId = randomUUID();
+      expect(
+        (await call("/sessions", { sessionId, agent: "codex", intent: "Release checks" })).status,
+      ).toBe(200);
+      return sessionId;
+    }
+    async function events() {
+      const result = await api.testDb.pool.query(
+        "select type from event where project_id=$1 order by seq",
+        [id],
+      );
+      return result.rows.map((row) => row.type);
+    }
+    const pickup = (sessionId: string, target?: string, requestId: string = randomUUID()) =>
+      call("/backlog/pickup", { sessionId, requestId, target });
+    const recommend = async (query = "") =>
+      recommendationsSchema.parse(await (await call(`/backlog/recommend${query}`)).json());
+    return { ...projectData, start, events, pickup, recommend };
+  }
+
+  it("reads without writes, reranking around live and already recommended Scopes", async () => {
+    const { call, show, recommend, start, events, pickup } = await setup([
+      { ...step, key: "approve", gate: { kind: "decision", reason: "Review release" } },
+      { ...step, key: "held", scopes: ["api/**"] },
+      { ...step, key: "touch", scopes: ["src/**"] },
+      { ...step, key: "overlap", scopes: ["api/users/**"] },
+      { ...step, key: "docs", scopes: ["docs/**"] },
+      { ...step, key: "readme", scopes: ["docs/readme.md"] },
+      { ...step, key: "test", scopes: ["tests/**"] },
+      { ...step, key: "after", requires: ["docs"] },
+    ]);
+    const a = await start();
+    expect((await pickup(a, "release/held")).status).toBe(200);
+    const paths = ["src/main.ts"];
+    const { collectionId } = await (await call(`/sessions/${a}/heartbeat`, {})).json();
+    const base = `/sessions/${a}/collections/${collectionId}`;
+    await call(`${base}/manifest`, {
+      batchCount: 1,
+      pathCount: 1,
+      omittedPathCount: 0,
+      contentHash: await touchedPathsContentHash(paths),
+    });
+    await call(`${base}/batches`, { batchIndex: 0, paths });
+    expect((await recommend()).recommendations[0]?.scope.gaps[0]).toContain(a);
+    expect((await call(`${base}/finalize`, {})).status).toBe(200);
+    const before = await events();
+    const result = await recommend();
+    expect(result.recommendations.map((item) => item.ref)).toEqual([
+      "release/docs",
+      "release/test",
+      "release/touch",
+    ]);
+    expect(result.recommendations[0]?.scope).toEqual({ gaps: [], overlap: null });
+    expect(result.recommendations[2]?.scope.overlap).toMatchObject({
+      against: a,
+      source: "touched",
+      witness: paths[0],
+    });
+    expect(result.skipped.map((item) => item.reason)).toEqual([
+      "decision: Review release",
+      `Claimed by ${a}`,
+      expect.stringContaining("declared api/**"),
+      expect.stringContaining("release/docs"),
+      "Waiting for release/docs",
+    ]);
+    expect((await recommend("?limit=1")).recommendations).toEqual(
+      result.recommendations.slice(0, 1),
+    );
+    expect((await call("/backlog/recommend?limit=4")).status).toBe(400);
+    expect(await events()).toEqual(before);
+    expect(
+      (await show()).phases[0]?.entries[0]?.steps.filter((item) => item.status !== "todo"),
+    ).toHaveLength(1);
+    const b = await start();
+    expect((await pickup(b, "release/approve")).status).toBe(409);
+    expect((await pickup(b, "release/after")).status).toBe(409);
+    expect((await pickup(b, "release/unknown")).status).toBe(404);
+    expect(await (await pickup(b, "release/overlap")).json()).toMatchObject({
+      picked: { ref: "release/overlap", scope: { overlap: { against: a } } },
+    });
+  });
+
+  it("serializes exact and next pickups, including replays of both work and no work", async () => {
+    const { call, id, events, pickup, start, show } = await setup([
+      step,
+      { ...step, key: "two" },
+      { ...step, key: "three" },
+    ]);
+    const a = await start();
+    const b = await start();
+    const key = (await api.createKey(owner, id)).secret;
+    expect(
+      (await call("/backlog/pickup", { sessionId: a, requestId: randomUUID() }, key)).status,
+    ).toBe(403);
+    const race = await Promise.all([a, b].map((s) => pickup(s, "release/verify")));
+    expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+    const requests = [a, b].map((s) => ({ sessionId: s, requestId: randomUUID() }));
+    const next = () =>
+      Promise.all(
+        requests.map(async (body) =>
+          pickupSchema.parse(await (await call("/backlog/pickup", body)).json()),
+        ),
+      );
+    const winners = await next();
+    expect(winners.map((w) => w.picked?.ref).sort()).toEqual(["release/three", "release/two"]);
+    const before = await events();
+    expect((await next()).map((w) => [w.replayed, w.picked?.ref])).toEqual(
+      winners.map((w) => [true, w.picked?.ref]),
+    );
+    expect(await events()).toEqual(before);
+    expect((await pickup(a, "release/verify", requests[0]?.requestId)).status).toBe(409);
+    const requestId = randomUUID();
+    const empty = await (await pickup(a, undefined, requestId)).json();
+    expect(empty).toMatchObject({
+      picked: null,
+      noWork: {
+        reason: expect.stringContaining("Claimed"),
+        nextCheck: expect.stringContaining("lease"),
+      },
+    });
+    const taskId = winners[0]?.picked?.step.taskId;
+    expect((await call(`/tasks/${taskId}/release`, { sessionId: a })).status).toBe(200);
+    expect((await pickup(a, undefined, requests[0]?.requestId)).status).toBe(409);
+    expect(await (await pickup(a, undefined, requestId)).json()).toMatchObject({
+      picked: null,
+      replayed: true,
+      noWork: empty.noWork,
+    });
+    expect(
+      (await show()).phases[0]?.entries[0]?.steps.find((s) => s.taskId === taskId),
+    ).toMatchObject({ status: "in_progress", claim: null });
+  });
+
+  it("recovers evidence and the last handoff without letting an expired holder finish", async () => {
+    const { call, start, apply, pickup, recommend, events } = await setup([
+      { ...step, scopes: ["docs/**", "docs/**"] },
+    ]);
+    const a = await start();
+    const b = await start();
+    const requestId = randomUUID();
+    const first = pickupSchema.parse(await (await pickup(a, undefined, requestId)).json());
+    const taskId = first.picked?.step.taskId;
+    expect((await events()).slice(-5)).toEqual([
+      "task.claimed",
+      "task.started",
+      "session.attached",
+      "scope.added",
+      "backlog.pickup",
+    ]);
+    expect(await (await call(`/sessions/${a}`)).json()).toMatchObject({
+      attachedTaskId: taskId,
+      attachedPlanId: first.picked?.entry.planId,
+    });
+    const done = (sessionId: string) => call(`/tasks/${taskId}/done`, { sessionId });
+    expect((await done(a)).status).toBe(409);
+    await apply(2, { op: "evidence", key: "release", stepKey: "verify", url });
+    await api.testDb.pool.query(
+      "update task set lease_expires_at=clock_timestamp()-interval '1 second' where id=$1",
+      [taskId],
+    );
+    expect((await pickup(a, undefined, requestId)).status).toBe(409);
+    const resumed = pickupSchema.parse(await (await pickup(b)).json());
+    expect(resumed.picked?.step).toMatchObject({
+      evidence: [url],
+      claim: { sessionId: b },
+      status: "in_progress",
+      recovery: { sessionId: a },
+    });
+    expect((await done(a)).status).toBe(409);
+    expect((await call(`/sessions/${b}/end`, { summary: "Review remaining checks" })).status).toBe(
+      200,
+    );
+    expect((await recommend()).recommendations[0]).toMatchObject({
+      handoff: { summary: "Review remaining checks" },
+      step: { status: "in_progress", claim: null, evidence: [url] },
+    });
+    const c = await start();
+    expect((await pickup(c)).status).toBe(200);
+    expect((await done(c)).status).toBe(200);
+    expect((await recommend()).noWork?.reason).toContain("done");
+  });
+
+  it("keeps blocked work out of pickup and requires an explicit start before managed completion", async () => {
+    const { call, apply, show, recommend, start, pickup } = await setup([step]);
+    const sessionId = await start();
+    const taskId = (await show()).phases[0]?.entries[0]?.steps[0]?.taskId;
+    const action = (method: string) => call(`/tasks/${taskId}/${method}`, { sessionId });
+    await apply(2, { op: "evidence", key: "release", stepKey: "verify", url });
+    expect((await action("claim")).status).toBe(200);
+    expect((await action("done")).status).toBe(409);
+    expect(
+      (await call(`/tasks/${taskId}/block`, { sessionId, reason: "Waiting on rollout" })).status,
+    ).toBe(200);
+    expect((await action("release")).status).toBe(200);
+    expect((await recommend()).noWork?.reason).toContain("Waiting on rollout");
+    expect((await pickup(sessionId, "release/verify")).status).toBe(409);
+    expect((await call("/plans/PLAN-1/status", { status: "paused" })).status).toBe(200);
+    expect((await recommend()).noWork?.reason).toContain("paused");
+    expect((await action("claim")).status).toBe(409);
+    await call("/plans/PLAN-1/status", { status: "active" });
+    expect((await action("claim")).status).toBe(200);
+    expect((await action("done")).status).toBe(409);
+    expect((await action("start")).status).toBe(200);
+    expect((await action("done")).status).toBe(200);
+  });
+
+  it("rolls back claims, focus, start and Events if expected Scopes cannot fit", async () => {
+    const { call, start, pickup, show, events } = await setup([
+      { ...step, scopes: ["new/**", "other/**"] },
+    ]);
+    const sessionId = await start();
+    for (let i = 0; i < 31; i++)
+      expect(
+        (await call(`/sessions/${sessionId}/scopes`, { pattern: `existing/${i}` })).status,
+      ).toBe(200);
+    const before = await events();
+    expect((await pickup(sessionId)).status).toBe(409);
+    expect(await events()).toEqual(before);
+    expect((await show()).phases[0]?.entries[0]?.steps[0]).toMatchObject({
+      status: "todo",
+      claim: null,
+    });
+    expect(await (await call(`/sessions/${sessionId}`)).json()).toMatchObject({
+      attachedTaskId: null,
     });
   });
 });

@@ -2,10 +2,8 @@ import { lstat, mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import type { CommandContext } from "../command.ts";
-import { CLI_ERROR_CODES, CliError, usageError } from "../errors.ts";
+import { usageError } from "../errors.ts";
 import { readFileNoFollow, withLock, writeFileAtomic } from "../fs-safe.ts";
-import { harnessProject } from "./project.ts";
 
 export const antigravityEvents = [
   "SessionStart",
@@ -16,9 +14,6 @@ export const antigravityEvents = [
 ] as const;
 
 export type AntigravityEvent = (typeof antigravityEvents)[number];
-
-export const antigravityReceiptEvents = [...antigravityEvents, "ProcessExit"] as const;
-export type AntigravityReceiptEvent = (typeof antigravityReceiptEvents)[number];
 
 export const antigravityCommand = 'exec hivemind harness callback antigravity --pid "$PPID"';
 const entryName = "hivemind";
@@ -156,16 +151,4 @@ export async function configureAntigravity(
   await mkdir(folder, { recursive: true });
   await loadHooks(folder);
   return withLock(join(folder, ".hivemind.lock"), inspect);
-}
-
-export function antigravityProject(context: CommandContext) {
-  return harnessProject(context, "antigravity", antigravityReceiptEvents);
-}
-
-export function antigravityConfigurationError(error: unknown) {
-  if (error instanceof CliError) return error;
-  return new CliError(
-    CLI_ERROR_CODES.io,
-    "Cannot access Antigravity hook configuration. Check ownership, permissions and symbolic links.",
-  );
 }

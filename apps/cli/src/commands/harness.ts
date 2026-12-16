@@ -1,122 +1,85 @@
 import { z } from "zod";
 import type { CommandContext, CommandDefinition } from "../command.ts";
 import { usageError } from "../errors.ts";
-import {
-  type AntigravityEvent,
-  antigravityConfigurationError,
-  antigravityEvents,
-  antigravityProject,
-  configureAntigravity,
-} from "../hooks/antigravity.ts";
+import { type AntigravityEvent, antigravityEvents } from "../hooks/antigravity.ts";
 import { inspectAntigravity } from "../hooks/antigravity-inspect.ts";
+import { inspectClaude } from "../hooks/claude-inspect.ts";
+import { inspectCodex } from "../hooks/codex-inspect.ts";
 import {
-  type CodexEvent,
-  codexProject,
   configurationError,
   configure,
-  events,
-} from "../hooks/codex.ts";
-import { inspectCodex } from "../hooks/codex-inspect.ts";
+  eventNames,
+  exportSession,
+  type Harness,
+  harnesses,
+  harnessNames,
+  harnessProject,
+  signalFor,
+} from "../hooks/harness.ts";
 import { processBirth } from "../hooks/process.ts";
-import type { ManagedHarness } from "../hooks/project.ts";
 import { digest } from "../hooks/state.ts";
 import { stringifyForTerminal } from "../output.ts";
-import { recordingFailure, recordSignal } from "./hook.ts";
+import { plannedSessionId, recordingFailure, recordSignal } from "./hook.ts";
 
 const actions = ["install", "doctor", "upgrade", "uninstall", "disable", "enable"] as const;
 type Action = (typeof actions)[number];
-const args = [{ name: "harness", description: "codex or antigravity", required: true }];
+const args = [{ name: "harness", description: harnessNames.join(", "), required: true }];
 
-const antigravityLimitations = [
-  "Antigravity has no SessionEnd hook; Sessions end automatically after Stop when the host process exits, or expire after idle in shared app/IDE hosts.",
-  "Workspace hook trust cannot be queried automatically; verify in Antigravity CLI /hooks or App/IDE Customizations > Hooks and confirm Last successful callback.",
-];
-
-function requireHarness(context: CommandContext): ManagedHarness {
-  const value = context.args[0];
-  if (value === "codex" || value === "antigravity") return value;
-  throw usageError("Choose codex or antigravity.");
+function requireHarness(context: CommandContext): Harness {
+  const name = harnessNames.find((item) => item === context.args[0]);
+  if (!name) throw usageError(`Choose one of: ${harnessNames.join(", ")}.`);
+  return harnesses[name];
 }
 
-async function manageCodex(context: CommandContext, action: Action, dryRun: boolean) {
-  try {
-    const project = await codexProject(context);
-    if (!project) throw usageError("Run hivemind init in this checkout first.");
-    const disabled = await project.disabled();
-    if (action === "enable" || action === "disable") {
-      const target = action === "disable";
-      if (!dryRun && disabled !== target) await project.setDisabled(target);
-      return {
-        data: {
-          harness: "codex",
-          dryRun,
-          changed: disabled !== target,
-          disabled: dryRun ? disabled : target,
-        },
-        human: [
-          `${dryRun ? "Would set" : "Set"} Codex reporting for this Project to ${target ? "disabled" : "enabled"}.`,
-        ],
-      };
-    }
-    const config = await configure(project.dir, action, dryRun);
-    if (action !== "doctor") {
-      const summary = `${dryRun ? "Would change" : "Changed"} ${config.changes.length} event(s) in .codex/hooks.json.`;
-      return {
-        data: { harness: "codex", dryRun, changes: config.changes, disabled },
-        human: [
-          summary,
-          ...(action === "uninstall"
-            ? ["Restart Codex to unload hooks."]
-            : [
-                "Review the hooks in Codex /hooks, then run hivemind harness doctor codex.",
-                ...(disabled ? ["Reporting disabled. Run hivemind harness enable codex."] : []),
-              ]),
-        ],
-      };
-    }
-    const receipt = await project.receipt();
-    const configured = config.installed.length === Object.keys(events).length;
-    const host = await inspectCodex(context, project.dir);
-    const hint = disabled
-      ? "Run hivemind harness enable codex."
-      : config.modified.length
-        ? "Review edited hooks in .codex/hooks.json."
-        : !configured
-          ? "Run hivemind harness install codex."
-          : host === "duplicate"
-            ? "Remove duplicate registrations in /hooks."
-            : host !== "enabled"
-              ? "Check Codex on PATH, Project trust and /hooks. Review and enable the installed hooks."
-              : receipt?.degraded
-                ? "Check hivemind whoami, Project access and network, then retry."
-                : "Start a new Codex conversation and check the timestamp here.";
-    return {
-      data: {
-        harness: "codex",
-        configured,
-        disabled,
-        host,
-        receipt,
-        modified: config.modified,
-        hint,
-      },
-      human: [
-        `Codex: ${configured ? "configured" : "not fully configured"}, host ${host}, Project reporting ${disabled ? "disabled" : "enabled"}.`,
-        `Last successful callback: ${receipt?.lastSuccess ?? "none"}`,
-        ...(receipt
-          ? [`Latest: ${receipt.event} at ${receipt.at} (${receipt.degraded ?? "ok"})`]
-          : []),
-        hint,
-      ],
-    };
-  } catch (error) {
-    throw configurationError(error);
+async function inspectHost(
+  context: CommandContext,
+  harness: Harness,
+  dir: string,
+  entryDisabled: boolean,
+) {
+  if (harness.name === "codex") return { host: await inspectCodex(context, dir), version: null };
+  if (harness.name === "antigravity") return inspectAntigravity(context, dir, entryDisabled);
+  return inspectClaude(context, dir);
+}
+
+function hostHint(harness: Harness, host: string) {
+  if (harness.name === "codex") {
+    if (host === "duplicate") return "Remove duplicate registrations in /hooks.";
+    return "Check Codex on PATH, Project trust and /hooks. Review and enable the installed hooks.";
   }
+  if (harness.name === "antigravity") {
+    if (host === "disabled")
+      return "Enable the hivemind hook in .agents/hooks.json or Antigravity Customizations > Hooks.";
+    if (host === "duplicate")
+      return "Remove duplicate hivemind hooks from ~/.gemini/config/hooks.json.";
+    return "Install Antigravity CLI (agy) on PATH or open this trusted workspace in Antigravity App/IDE, then check /hooks.";
+  }
+  if (host === "disabled")
+    return "Claude Code settings set disableAllHooks. Remove it or override it in this Project.";
+  if (host === "managed-only")
+    return "Managed settings allow only managed hooks. Ask an administrator to allow these hooks.";
+  return "Check that every Claude Code settings file is valid JSON.";
 }
 
-async function manageAntigravity(context: CommandContext, action: Action, dryRun: boolean) {
+function reviewHint(harness: Harness) {
+  if (harness.name === "codex")
+    return "Review the hooks in Codex /hooks, then run hivemind harness doctor codex.";
+  if (harness.name === "antigravity")
+    return "Trust this workspace in Antigravity, review the hooks in /hooks (CLI) or Customizations > Hooks (App/IDE), then run hivemind harness doctor antigravity.";
+  return "Start a new Claude Code session in this checkout, check /hooks, then run hivemind harness doctor claude-code.";
+}
+
+function readyHostState(harness: Harness) {
+  if (harness.name === "codex") return "enabled";
+  if (harness.name === "antigravity") return "detected";
+  return "allowed";
+}
+
+async function manage(context: CommandContext, action: Action) {
+  const harness = requireHarness(context);
+  const dryRun = context.options["dry-run"] === true;
   try {
-    const project = await antigravityProject(context);
+    const project = await harnessProject(context, harness);
     if (!project) throw usageError("Run hivemind init in this checkout first.");
     const disabled = await project.disabled();
     if (action === "enable" || action === "disable") {
@@ -124,84 +87,83 @@ async function manageAntigravity(context: CommandContext, action: Action, dryRun
       if (!dryRun && disabled !== target) await project.setDisabled(target);
       return {
         data: {
-          harness: "antigravity",
+          harness: harness.name,
           dryRun,
           changed: disabled !== target,
           disabled: dryRun ? disabled : target,
         },
         human: [
-          `${dryRun ? "Would set" : "Set"} Antigravity reporting for this Project to ${target ? "disabled" : "enabled"}.`,
+          `${dryRun ? "Would set" : "Set"} ${harness.label} reporting for this Project to ${target ? "disabled" : "enabled"}.`,
         ],
       };
     }
-    const config = await configureAntigravity(project.dir, action, dryRun);
+    const config = await configure(harness, project.dir, action, dryRun);
     if (action !== "doctor") {
-      const summary = `${dryRun ? "Would change" : "Changed"} ${config.changes.length} event(s) in .agents/hooks.json.`;
+      const summary = `${dryRun ? "Would change" : "Changed"} ${config.changes.length} event(s) in ${harness.path}.`;
       return {
-        data: { harness: "antigravity", dryRun, changes: config.changes, disabled },
+        data: { harness: harness.name, dryRun, changes: config.changes, disabled },
         human: [
           summary,
           ...(action === "uninstall"
-            ? ["Restart Antigravity to unload hooks."]
+            ? [`Restart ${harness.label} to unload hooks.`]
             : [
-                "Trust this workspace in Antigravity, review the hooks in /hooks (CLI) or Customizations > Hooks (App/IDE), then run hivemind harness doctor antigravity.",
+                reviewHint(harness),
                 ...(disabled
-                  ? ["Reporting disabled. Run hivemind harness enable antigravity."]
+                  ? [`Reporting disabled. Run hivemind harness enable ${harness.name}.`]
                   : []),
               ]),
         ],
       };
     }
     const receipt = await project.receipt();
-    const configured = config.installed.length === antigravityEvents.length;
-    const inspection = await inspectAntigravity(context, project.dir, config.entryDisabled);
+    const configured = config.installed.length === eventNames(harness).length;
+    const { host, version } = await inspectHost(
+      context,
+      harness,
+      project.dir,
+      config.entryDisabled,
+    );
+    const ready = readyHostState(harness);
     const hint = disabled
-      ? "Run hivemind harness enable antigravity."
+      ? `Run hivemind harness enable ${harness.name}.`
       : config.modified.length
-        ? "Review edited hooks in .agents/hooks.json."
+        ? `Review edited hooks in ${harness.path}.`
         : config.entryDisabled
-          ? "Enable the hivemind hook in .agents/hooks.json or Antigravity Customizations > Hooks."
+          ? hostHint(harness, "disabled")
           : !configured
-            ? "Run hivemind harness install antigravity."
-            : inspection.host === "duplicate"
-              ? "Remove duplicate hivemind hooks from ~/.gemini/config/hooks.json."
-              : inspection.host === "missing"
-                ? "Install Antigravity CLI (agy) on PATH or open this trusted workspace in Antigravity App/IDE, then check /hooks."
-                : receipt?.degraded
-                  ? "Check hivemind whoami, Project access and network, then retry."
-                  : "Verify the hooks in Antigravity /hooks or Customizations > Hooks, start a new conversation and check the timestamp here.";
+            ? `Run hivemind harness install ${harness.name}.`
+            : host !== ready
+              ? hostHint(harness, host)
+              : receipt?.degraded
+                ? "Check hivemind whoami, Project access and network, then retry."
+                : harness.name === "antigravity"
+                  ? "Verify the hooks in Antigravity /hooks or Customizations > Hooks, start a new conversation and check the timestamp here."
+                  : `Start a new ${harness.label} conversation and check the timestamp here.`;
     return {
       data: {
-        harness: "antigravity",
+        harness: harness.name,
         configured,
         disabled,
-        host: inspection.host,
-        cliVersion: inspection.cliVersion,
+        host,
+        version,
         receipt,
         modified: config.modified,
-        limitations: antigravityLimitations,
+        limitations: harness.limitations,
         hint,
       },
       human: [
-        `Antigravity: ${configured ? "configured" : "not fully configured"}, host ${inspection.host}${inspection.cliVersion ? ` (agy ${inspection.cliVersion})` : ""}, Project reporting ${disabled ? "disabled" : "enabled"}.`,
+        `${harness.label}${version ? ` ${version}` : ""}: ${configured ? "configured" : "not fully configured"}, host ${host}, Project reporting ${disabled ? "disabled" : "enabled"}.`,
         `Last successful callback: ${receipt?.lastSuccess ?? "none"}`,
         ...(receipt
           ? [`Latest: ${receipt.event} at ${receipt.at} (${receipt.degraded ?? "ok"})`]
           : []),
-        `Limitations: ${antigravityLimitations.join(" ")}`,
+        ...harness.limitations.map((item) => `Limitation: ${item}`),
         hint,
       ],
     };
   } catch (error) {
-    throw antigravityConfigurationError(error);
+    throw configurationError(error, harness);
   }
-}
-
-async function manage(context: CommandContext, action: Action) {
-  const harness = requireHarness(context);
-  const dryRun = context.options["dry-run"] === true;
-  if (harness === "antigravity") return manageAntigravity(context, action, dryRun);
-  return manageCodex(context, action, dryRun);
 }
 
 const opaque = z.string().min(1).max(512);
@@ -211,12 +173,14 @@ const optionalOpaque = z
   .nullish()
   .transform((value) => (value && value.length > 0 ? value : undefined));
 
-const codexPayload = z.object({
-  hook_event_name: z.enum(Object.keys(events) as CodexEvent[]),
-  session_id: opaque,
-  agent_id: opaque.optional(),
-  source: z.string().optional(),
-});
+function payloadSchema(harness: Harness) {
+  return z.object({
+    hook_event_name: z.enum(eventNames(harness)),
+    session_id: opaque,
+    agent_id: opaque.optional(),
+    source: z.string().optional(),
+  });
+}
 
 const antigravityPayload = z.object({
   hookEventName: z.enum(antigravityEvents),
@@ -230,6 +194,10 @@ const antigravityPayload = z.object({
   terminationReason: z.string().max(64).nullish(),
   fullyIdle: z.boolean().nullish(),
 });
+
+function degradedMessage(harness: Harness, degraded: string) {
+  return `hive-mind recording degraded (${degraded}). Run hivemind harness doctor ${harness.name}.`;
+}
 
 type Recorded = Awaited<ReturnType<typeof recordSignal>>;
 
@@ -251,10 +219,9 @@ function buildBriefingText(sessionId: string, overview: Recorded["briefing"]) {
   ].join("\n");
 }
 
-function codexOutput(result: Recorded, event: CodexEvent) {
+function output(harness: Harness, result: Recorded, event: string) {
   const data: Record<string, unknown> = {};
-  if (result.degraded)
-    data.systemMessage = `hive-mind recording degraded (${result.degraded}). Run hivemind harness doctor codex.`;
+  if (result.degraded) data.systemMessage = degradedMessage(harness, result.degraded);
   if (
     result.sessionId &&
     (result.status === "active" || result.status === "idle") &&
@@ -272,7 +239,7 @@ function antigravityOutput(result: Recorded, event: AntigravityEvent) {
     if (result.degraded && (event === "SessionStart" || result.briefing !== null)) {
       steps.push({
         systemMessage: {
-          systemMessage: `hive-mind recording degraded (${result.degraded}). Run hivemind harness doctor antigravity.`,
+          systemMessage: degradedMessage(harnesses.antigravity, result.degraded),
         },
       });
     }
@@ -290,44 +257,6 @@ function antigravityOutput(result: Recorded, event: AntigravityEvent) {
   }
   const data: Record<string, unknown> = steps.length ? { injectSteps: steps } : {};
   return { data, human: [stringifyForTerminal(data)] };
-}
-
-async function callbackCodex(context: CommandContext) {
-  let event: CodexEvent | undefined;
-  let project: Awaited<ReturnType<typeof codexProject>> = null;
-  try {
-    project = await codexProject(context);
-    if (!project || (await project.disabled())) return { data: {}, human: ["{}"] };
-    const bytes = await context.readStdin(4 * 1024 * 1024, context.signal);
-    const input = codexPayload.parse(
-      JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes ?? undefined)),
-    );
-    event = input.hook_event_name;
-    const pid = z.int().min(2).max(2147483647).parse(Number(context.options.pid));
-    const birth = await processBirth(pid);
-    if (!birth) throw new Error("Harness exited");
-    const child = event === "SubagentStart" || event === "SubagentStop";
-    const result = await recordSignal(
-      { ...context, signal: AbortSignal.any([context.signal, AbortSignal.timeout(5000)]) },
-      {
-        event: event === "SessionStart" && input.source !== "startup" ? "resume" : events[event],
-        harness: "codex",
-        pid,
-        threadId: input.session_id,
-        runId: digest(input.session_id, pid, birth),
-        childId: child ? opaque.parse(input.agent_id) : input.agent_id,
-      },
-    );
-    await project.report(event, result.degraded, !!result.sessionId && !result.degraded);
-    return codexOutput(result, event);
-  } catch (error) {
-    const degraded = event ? recordingFailure(error) : "invalid-input";
-    if (event && project) await project.report(event, degraded, false).catch(() => {});
-    context.report.warn(
-      `Codex recording degraded (${degraded}). Run hivemind harness doctor codex.`,
-    );
-    return { data: {}, human: ["{}"] };
-  }
 }
 
 function mapAntigravitySignal(input: z.infer<typeof antigravityPayload>) {
@@ -378,9 +307,9 @@ function mapAntigravitySignal(input: z.infer<typeof antigravityPayload>) {
 
 async function callbackAntigravity(context: CommandContext) {
   let event: AntigravityEvent | undefined;
-  let project: Awaited<ReturnType<typeof antigravityProject>> = null;
+  let project: Awaited<ReturnType<typeof harnessProject>> = null;
   try {
-    project = await antigravityProject(context);
+    project = await harnessProject(context, harnesses.antigravity);
     if (!project || (await project.disabled())) return { data: {}, human: ["{}"] };
     const bytes = await context.readStdin(4 * 1024 * 1024, context.signal);
     const input = antigravityPayload.parse(
@@ -408,33 +337,80 @@ async function callbackAntigravity(context: CommandContext) {
       },
     );
     await project.report(event, result.degraded, !!result.sessionId && !result.degraded);
-    if (result.degraded) {
-      context.report.warn(
-        `Antigravity recording degraded (${result.degraded}). Run hivemind harness doctor antigravity.`,
-      );
-    }
+    if (result.degraded)
+      context.report.warn(degradedMessage(harnesses.antigravity, result.degraded));
     return antigravityOutput(result, event);
   } catch (error) {
     const degraded = event ? recordingFailure(error) : "invalid-input";
     if (event && project) await project.report(event, degraded, false).catch(() => {});
-    context.report.warn(
-      `Antigravity recording degraded (${degraded}). Run hivemind harness doctor antigravity.`,
-    );
+    context.report.warn(degradedMessage(harnesses.antigravity, degraded));
     return { data: {}, human: ["{}"] };
   }
 }
 
 async function callback(context: CommandContext) {
   const harness = requireHarness(context);
-  if (harness === "antigravity") return callbackAntigravity(context);
-  return callbackCodex(context);
+  if (harness.name === "antigravity") return callbackAntigravity(context);
+  let event: string | undefined;
+  let project: Awaited<ReturnType<typeof harnessProject>> = null;
+  try {
+    project = await harnessProject(context, harness);
+    if (!project || (await project.disabled())) return { data: {}, human: ["{}"] };
+    const bytes = await context.readStdin(4 * 1024 * 1024, context.signal);
+    const input = payloadSchema(harness).parse(
+      JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes ?? undefined)),
+    );
+    const child =
+      input.hook_event_name === "SubagentStart" || input.hook_event_name === "SubagentStop";
+    const childId = child ? opaque.parse(input.agent_id) : input.agent_id;
+    event = input.hook_event_name;
+    const pid = z.int().min(2).max(2147483647).parse(Number(context.options.pid));
+    const birth = await processBirth(pid);
+    if (!birth) throw new Error("Harness exited");
+    const signal = {
+      event:
+        event === "SessionStart" && input.source !== "startup"
+          ? "resume"
+          : signalFor(harness, event),
+      harness: harness.name,
+      pid,
+      threadId: input.session_id,
+      runId: digest(input.session_id, pid, birth),
+      childId,
+    } as const;
+    const exportPlanned =
+      harness.name === "claude-code" && event === "SessionStart"
+        ? async () => {
+            const sessionId = await plannedSessionId(context, signal);
+            if (sessionId) await exportSession(context, sessionId);
+          }
+        : null;
+    const result = await recordSignal(
+      { ...context, signal: AbortSignal.any([context.signal, AbortSignal.timeout(5000)]) },
+      signal,
+    ).catch(async (error) => {
+      await exportPlanned?.().catch(() => {});
+      throw error;
+    });
+    await exportPlanned?.().catch(() => {
+      result.degraded ??= "session-env-unavailable";
+    });
+    await project.report(event, result.degraded, !!result.sessionId && !result.degraded);
+    return output(harness, result, event);
+  } catch (error) {
+    const degraded = event ? recordingFailure(error) : "invalid-input";
+    if (event && project) await project.report(event, degraded, false).catch(() => {});
+    context.report.warn(degradedMessage(harness, degraded));
+    const data = event ? { systemMessage: degradedMessage(harness, degraded) } : {};
+    return { data, human: [stringifyForTerminal(data)] };
+  }
 }
 
 export const harnessCommands: CommandDefinition[] = [
   ...actions.map(
     (action): CommandDefinition => ({
       name: `harness ${action}`,
-      examples: [`hivemind harness ${action} codex`, `hivemind harness ${action} antigravity`],
+      examples: harnessNames.map((name) => `hivemind harness ${action} ${name}`),
       summary:
         action === "doctor"
           ? "Inspect harness hooks and last successful callback"
@@ -449,11 +425,10 @@ export const harnessCommands: CommandDefinition[] = [
   ),
   {
     name: "harness callback",
-    examples: [
-      'hivemind harness callback codex --pid "$PPID" < event.json',
-      'hivemind harness callback antigravity --pid "$PPID" < event.json',
-    ],
-    summary: "Handle a harness JSON event on stdin",
+    examples: harnessNames.map(
+      (name) => `hivemind harness callback ${name} --pid "$PPID" < event.json`,
+    ),
+    summary: "Handle a harness JSON hook event on stdin",
     args,
     options: { pid: { type: "string", description: "Harness process id" } },
     run: callback,
