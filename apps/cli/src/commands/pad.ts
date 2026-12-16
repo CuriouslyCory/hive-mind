@@ -46,6 +46,7 @@ import {
   sessionLine,
   stringOption,
   taskLine,
+  usageSessionOf,
 } from "./coordination.ts";
 
 const PAD_ARG = {
@@ -542,6 +543,7 @@ export const padNote: CommandDefinition = {
     );
     return {
       data: result,
+      usage: { projectId, sessionId, source: "pad note", reportText: text },
       human: [result.created ? `Noted ${result.note.id}.` : `Already noted ${result.note.id}.`],
     };
   },
@@ -708,11 +710,27 @@ export const briefing: CommandDefinition = {
     "moment. Each list holds a bounded number of entries; 'complete' in --json",
     "says which have more.",
   ].join("\n"),
-  options: { project: PROJECT_OPTION },
+  options: {
+    project: PROJECT_OPTION,
+    session: {
+      ...SESSION_OPTION,
+      description: "Attribute token estimates to this Session (default HIVEMIND_SESSION)",
+    },
+  },
   examples: ["hivemind briefing", "hivemind briefing --json"],
   async run(context) {
     const projectId = await projectOf(context);
+    const sessionId = usageSessionOf(context);
     const result = await (await context.api()).getProjectBriefing(projectId);
-    return { data: result, human: briefingLines(result) };
+    return {
+      usage: {
+        projectId,
+        sessionId,
+        source: "briefing",
+        handoffs: result.activeThreads.view.handoffs.items.length,
+      },
+      data: result,
+      human: briefingLines(result),
+    };
   },
 };

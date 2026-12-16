@@ -130,7 +130,11 @@ export const sessionStart: CommandDefinition = {
       context.report.info("Not in a git worktree: no branch or commit recorded.");
     }
     context.report.info(`Use it in this shell: export ${SESSION_ENV}=${id}`);
-    return { data: result, human: [id] };
+    return {
+      usage: { projectId, sessionId: id, source: "session start", reportText: intent },
+      data: result,
+      human: [id],
+    };
   },
 };
 
@@ -211,6 +215,7 @@ async function heartbeatRun(context: CommandContext) {
     : "No heartbeat was sent.";
   const resumeFirst = `Resume with '${resume}' before the next heartbeat (pause any heartbeat loop first), while the worktree is unchanged. A new heartbeat instead of a resume leaves this Session's Scope coverage incomplete until it ends; only a new Session resets it.`;
 
+  const usage = { projectId, sessionId, source: "session heartbeat", reportText: status } as const;
   const touched = await collectTouchedPaths(context.cwd, context.env);
   if (!touched.available) {
     if (resumeId !== undefined) {
@@ -219,7 +224,7 @@ async function heartbeatRun(context: CommandContext) {
     context.report.warn(
       "Not a git worktree: touched paths cannot be collected, so this Session's Scope coverage stays incomplete. Declare what you work on with 'hivemind scope add'.",
     );
-    return { data, human: heartbeatLines(data, sessionId) };
+    return { usage, data, human: heartbeatLines(data, sessionId) };
   }
   data.touchedPathsAvailable = true;
   if ("failure" in touched) {
@@ -230,7 +235,7 @@ async function heartbeatRun(context: CommandContext) {
     context.report.warn(
       `Cannot collect touched paths: ${touched.failure}. ${renewal} ${resumeFirst}`,
     );
-    return { data, human: heartbeatLines(data, sessionId) };
+    return { usage, data, human: heartbeatLines(data, sessionId) };
   }
 
   const manifest = await buildManifest(touched.selection);
@@ -259,7 +264,7 @@ async function heartbeatRun(context: CommandContext) {
     }
     context.report.warn(`${failed}. ${renewal} ${resumeFirst}`);
   }
-  return { data, human: heartbeatLines(data, sessionId) };
+  return { usage, data, human: heartbeatLines(data, sessionId) };
 }
 
 export const sessionHeartbeat: CommandDefinition = {
@@ -343,6 +348,12 @@ export const sessionUpdate: CommandDefinition = {
     });
     return {
       data: result,
+      usage: {
+        projectId,
+        sessionId,
+        source: "session update",
+        reportText: [intent, status].filter(Boolean).join("\n"),
+      },
       human: [
         result.changed ? `Updated Session ${sessionId}.` : "No change.",
         ...sessionLines(result.session),
@@ -431,6 +442,7 @@ export const sessionEnd: CommandDefinition = {
     const released = result.releasedClaims.items.length;
     return {
       data: result,
+      usage: { projectId, sessionId, source: "session end", reportText: summary },
       human: [
         result.changed
           ? `Ended Session ${sessionId} (${result.session.status}); released ${released} claims.`

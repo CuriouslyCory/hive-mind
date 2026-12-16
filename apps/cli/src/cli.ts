@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { EXIT_CODES, type ExitCode } from "@hivemind/contract";
 import { openBrowser } from "./browser.ts";
 import { BUILD_COMMIT, BUILD_TARGET, BUILD_VERSION, DEFAULT_ORIGIN } from "./build-info.ts";
+import type { HivemindApi } from "./client.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import type { CommandContext, CommandDefinition, Env, OptionSpec } from "./command.ts";
 import { isInteractive } from "./credentials/index.ts";
@@ -21,6 +22,7 @@ import {
 } from "./output.ts";
 import { createPrompter } from "./prompt.ts";
 import { redact } from "./redact.ts";
+import { recordUsage } from "./usage.ts";
 
 export interface CliRuntime {
   argv: readonly string[];
@@ -91,6 +93,7 @@ export function overviewHelp(commands: readonly CommandDefinition[]): string {
     "Environment:",
     ...table([
       ["HIVEMIND_URL", "Backend origin when --server is not given"],
+      ["HIVEMIND_USAGE", "Set to 0 to disable token estimates and avoided-work reports"],
       [
         "HIVEMIND_TOKEN",
         "Credential to use instead of the stored login (never falls back); empty counts as unset",
@@ -356,7 +359,11 @@ export async function runCli(
     const commandOptions = Object.fromEntries(
       Object.keys(command.options ?? {}).map((name) => [name, values[name]]),
     );
+    let usageApi: HivemindApi | undefined;
     const context = createContext(runtime, {
+      onUsageSupported(api) {
+        usageApi = api;
+      },
       command,
       options: commandOptions,
       args,
@@ -364,7 +371,18 @@ export async function runCli(
       server: values.server as string | undefined,
     });
     const result = await command.run(context);
-    writeSuccess(stdout, { json, command: command.name, data: result.data, human: result.human });
+    const sample = runtime.env.HIVEMIND_USAGE === "0" ? undefined : result.usage;
+    let rendered = "";
+    writeSuccess(
+      {
+        write(chunk) {
+          if (usageApi && sample && sample.contextText === undefined) rendered += chunk;
+          return stdout.write(chunk);
+        },
+      },
+      { json, command: command.name, data: result.data, human: result.human },
+    );
+    if (usageApi && sample) await recordUsage(usageApi, sample, rendered).catch(() => {});
     return EXIT_CODES.ok;
   } catch (error) {
     if (isCliError(error)) return fail(error);
@@ -422,6 +440,7 @@ async function readStream(
 function createContext(
   runtime: CliRuntime,
   parsed: {
+    onUsageSupported(api: HivemindApi): void;
     command: CommandDefinition;
     options: CommandContext["options"];
     args: readonly string[];
@@ -481,13 +500,15 @@ function createContext(
       const credential =
         options.credential ?? (options.auth === "none" ? null : await context.credential());
       const { createApiClient } = await import("./client.ts");
-      return createApiClient({
+      const api = createApiClient({
+        onUsageSupported: () => parsed.onUsageSupported(api),
         origin: target,
         credential,
         fetch: runtime.fetch,
         timeoutMs: options.timeoutMs,
         signal: options.signal ?? signal,
       });
+      return api;
     },
   };
   return context;

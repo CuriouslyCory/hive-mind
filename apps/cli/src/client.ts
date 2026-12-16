@@ -39,6 +39,10 @@ import {
   type UpdateSessionInput,
   type UploadAdrContentsInput,
   type UploadCollectionBatchInput,
+  USAGE_HEADER,
+  type UsageReport,
+  type UsageReportInput,
+  usageReportSchema,
 } from "@hivemind/contract";
 import { createORPCClient, ORPCError } from "@orpc/client";
 import type { ContractRouterClient } from "@orpc/contract";
@@ -760,6 +764,7 @@ export interface HivemindApi {
     projectId: string,
     input: Omit<FinalizeCollectionInput, "id">,
   ): Promise<{ collection: ApiCollectionState; changed: boolean }>;
+  usageReport(input: UsageReportInput): Promise<UsageReport>;
   getProjectStatus(projectId: string, sessionId?: string): Promise<ApiProjectStatus>;
 
   listAdrs(projectId: string, input?: Omit<ListAdrsInput, "id">): Promise<ApiAdrPage>;
@@ -827,6 +832,7 @@ export interface HivemindApi {
 }
 
 export interface ApiClientOptions {
+  onUsageSupported?: () => void;
   origin: string;
   credential: ResolvedCredential | null;
   fetch?: typeof globalThis.fetch;
@@ -971,6 +977,7 @@ export function createOriginFetch(options: ApiClientOptions): OriginFetch {
         },
       );
     }
+    if (response.ok && response.headers.get(USAGE_HEADER) === "1") options.onUsageSupported?.();
     const bodyHeaders = new Headers(response.headers);
     bodyHeaders.delete("content-encoding");
     bodyHeaders.delete("content-length");
@@ -1195,6 +1202,8 @@ export function createApiClient(options: ApiClientOptions): HivemindApi {
       call("projects.sessions.collections.finalize", collectionChange, () =>
         orpc.projects.sessions.collections.finalize({ id: projectId, ...input }),
       ),
+    usageReport: (input) =>
+      call("projects.usage.report", usageReportSchema, () => orpc.projects.usage.report(input)),
     getProjectStatus: (projectId, sessionId) =>
       call("projects.status", projectStatus, () =>
         orpc.projects.status(

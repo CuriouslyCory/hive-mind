@@ -17,3 +17,4 @@ export * from "./scratchpad.ts";
 export * from "./session.ts";
 export * from "./status.ts";
 export * from "./task.ts";
+export * from "./usage.ts";

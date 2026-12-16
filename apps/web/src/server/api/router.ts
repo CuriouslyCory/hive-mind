@@ -5,6 +5,7 @@ import {
   MAX_ADR_UPLOAD_BODY_BYTES,
   MAX_BACKLOG_BODY_BYTES,
   MAX_MANAGEMENT_BODY_BYTES,
+  USAGE_HEADER,
 } from "@hivemind/contract";
 import { describeFailure, ProjectAccessLostError } from "@hivemind/db";
 import { OpenAPIGenerator } from "@orpc/openapi";
@@ -71,6 +72,7 @@ import {
   updateSession,
 } from "./sessions";
 import { blockTask, claimTask, completeTask, releaseTask, startTask } from "./tasks";
+import { recordUsage, usageReport } from "./usage";
 
 export const router = api.router({
   me,
@@ -117,6 +119,7 @@ export const router = api.router({
     },
     events: { list: listProjectEvents, stream: streamProjectEvents },
     status: getProjectStatus,
+    usage: { record: recordUsage, report: usageReport },
     adrs: {
       list: listAdrs,
       reserve: reserveAdr,
@@ -273,6 +276,7 @@ export function createApiHandler(
         response = result.response;
       }
       response.headers.set("cache-control", "no-store");
+      if (response.ok) response.headers.set(USAGE_HEADER, "1");
       if (response.status === 401) response.headers.set("www-authenticate", "Bearer");
       return response;
     } catch (error) {

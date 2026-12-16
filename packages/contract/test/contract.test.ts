@@ -101,6 +101,7 @@ const ROUTE_FIXTURES = [
   "routes.adr.json",
   "routes.scratchpad.json",
   "routes.backlog.json",
+  "routes.usage.json",
 ];
 
 function fixtureRoutes(): RouteEntry[] {

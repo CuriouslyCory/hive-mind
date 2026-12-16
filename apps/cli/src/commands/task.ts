@@ -192,6 +192,7 @@ export const taskBlock: CommandDefinition = {
     const result = await (await context.api()).blockTask(projectId, { taskId, sessionId, reason });
     return {
       data: result,
+      usage: { projectId, sessionId, source: "task block", reportText: reason },
       human: [
         result.changed
           ? `Blocked ${result.task.id} (${result.task.title}).`

@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { countTokens } from "gpt-tokenizer/encoding/o200k_base";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { json, runAsync, shippedBinary } from "./helpers/binaries.ts";
 import { type FakeBackend, ORG_A, startFakeBackend, USER_TOKEN } from "./helpers/fake-backend.ts";
@@ -21,7 +22,7 @@ let path: string;
 const secret = "unshared fixture contents";
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), "codex-hooks-"));
-  api = await startFakeBackend();
+  api = await startFakeBackend({ usage: true });
   cwd = gitFixture(home).origin(
     { "a.ts": "original" },
     { projectId: api.addProject(ORG_A.id, "codex").id },
@@ -147,6 +148,21 @@ it("reports one run across turns, interrupt and compaction, with independent chi
   await fire("SessionEnd");
   expect(parent.status).toBe("ended");
   expect(parent.summary).toContain("1 activity callback");
+  const usage = api.requests.filter((r) => r.url.endsWith("/usage")).map((r) => JSON.parse(r.body));
+  expect(usage.map((item) => item.source)).toEqual([
+    "hook start",
+    "hook prompt",
+    "hook start",
+    "hook start",
+    "hook child",
+  ]);
+  expect(usage[0]).toMatchObject({
+    sessionId: parent.id,
+    contextTokens: countTokens(start.hookSpecificOutput?.additionalContext ?? ""),
+    reportTokens: 0,
+  });
+  expect(usage.at(-1)).toMatchObject({ sessionId: secondary?.id });
+  expect(JSON.stringify(usage)).not.toContain("Working in this Project");
   expect(api.coordination.sessions.size).toBe(2);
   const doctor = await manage("doctor");
   expect(doctor).toMatchObject({

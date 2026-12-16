@@ -73,11 +73,16 @@ describe("TTY policy in the compiled binary", () => {
         : ["-qec", `${PROBE_BINARY} info`, "/dev/null"];
     const result = spawnSync("script", args, {
       encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
       env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME, TERM: "dumb" },
       timeout: 20_000,
     });
     expect(result.status, result.stderr).toBe(0);
-    const info = JSON.parse(result.stdout.trim());
+    const echoedEof = "^D\b\b";
+    const terminalOutput = result.stdout.startsWith(echoedEof)
+      ? result.stdout.slice(echoedEof.length)
+      : result.stdout;
+    const info = JSON.parse(terminalOutput.trim());
     const osStore = process.platform === "darwin" ? "keychain" : "libsecret";
     expect(info).toMatchObject({ interactive: true, stores: [osStore, "file"] });
   });

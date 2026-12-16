@@ -308,6 +308,9 @@ importers:
       bun:
         specifier: 1.4.5
         version: 1.4.5
+      gpt-tokenizer:
+        specifier: 4.1.2
+        version: 4.1.2
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2650,6 +2653,9 @@ packages:
 
   get-tsconfig@4.14.6:
     resolution: {integrity: sha512-rAoS+bjL3OtXp9TsB5FQZc3qPh01/82Ymqn1/VQUvtp5f+rKIfxyKLm9ZcT5/lj5j1VAndqJUzMdxjjXe7GC+A==}
+
+  gpt-tokenizer@4.1.2:
+    resolution: {integrity: sha512-5GwcLcZd6IqCdrGTTPcoKqbJk8cCWHHsoTHR/uQGZKT29CFcnJEg69qisGbKesQpzxRq9yQO4lBgsaZ8SawcGQ==}
 
   hast-util-sanitize@5.0.2:
     resolution: {integrity: sha512-3yTWghByc50aGS7JlGhk61SPenfE/p1oaFeNwkOOyrscaOkMGrcW9+Cy/QAIOBpZxP1yqDIzFMR0+Np0i0+usg==}
@@ -5224,6 +5230,8 @@ snapshots:
   get-tsconfig@4.14.6:
     dependencies:
       resolve-pkg-maps: 1.0.0
+
+  gpt-tokenizer@4.1.2: {}
 
   hast-util-sanitize@5.0.2:
     dependencies:

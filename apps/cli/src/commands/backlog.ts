@@ -18,6 +18,7 @@ import {
   SESSION_OPTION,
   sessionOf,
   stringOption,
+  usageSessionOf,
 } from "./coordination.ts";
 
 export function backlogLines(view: unknown, compact = false) {
@@ -82,7 +83,11 @@ export const backlogShow: CommandDefinition = {
   async run(context) {
     const id = await projectOf(context);
     const { view } = await (await context.api()).getScratchpad(id, ISSUES_BACKLOG_KEY);
-    return { data: view, human: backlogLines(view) };
+    return {
+      usage: { projectId: id, sessionId: usageSessionOf(context), source: "backlog show" },
+      data: view,
+      human: backlogLines(view),
+    };
   },
 };
 
@@ -239,7 +244,17 @@ export const backlogRecommend: CommandDefinition = {
     }
     for (const item of data.skipped)
       human.push(`Skipped ${item.ref}  ${item.reason}  ${item.nextCheck}`);
-    return { data, human };
+    return {
+      usage: {
+        projectId: id,
+        sessionId: usageSessionOf(context),
+        source: "backlog recommend",
+        overlaps: data.recommendations.filter((item) => item.scope.overlap).length,
+        handoffs: data.recommendations.filter((item) => item.handoff).length,
+      },
+      data,
+      human,
+    };
   },
 };
 
@@ -265,6 +280,16 @@ export const backlogPickup: CommandDefinition = {
     const human = [`${data.replayed ? "Replayed pickup" : "Pickup"} ${requestId}`];
     if (data.picked) human.push(...workLines(data.picked));
     if (data.noWork) human.push(data.noWork.reason, data.noWork.nextCheck);
-    return { data, human };
+    return {
+      usage: {
+        projectId: id,
+        sessionId,
+        source: "backlog pickup",
+        handoffs: data.picked?.handoff ? 1 : 0,
+        overlaps: data.picked?.scope.overlap ? 1 : 0,
+      },
+      data,
+      human,
+    };
   },
 };

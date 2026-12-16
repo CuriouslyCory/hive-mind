@@ -4,6 +4,7 @@ import type { CredentialManager, ResolvedCredential } from "./credentials/manage
 import type { ResolvedOrigin } from "./origin.ts";
 import type { Reporter } from "./output.ts";
 import type { Prompter } from "./prompt.ts";
+import type { UsageSample } from "./usage.ts";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -20,6 +21,7 @@ export interface ArgSpec {
 export type OptionValues = Readonly<Record<string, string | boolean | undefined>>;
 
 export interface CommandResult<T = unknown> {
+  usage?: UsageSample;
   data: T;
   human: readonly string[];
 }

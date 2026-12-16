@@ -247,9 +247,43 @@ The CLI never picks a Session from the server's list of live Sessions. A value t
 
 - **Required** by `task claim`, `release`, `start`, `block` and `done`; `session heartbeat`, `update`, `attach` and `end`; and every `scope` command. Without a Session they fail with `USAGE_ERROR`.
 - **Optional attribution** on `plan create`, `plan edit`, `plan status`, `plan log --message`, `plan decide`, `task add`, `adr new`, `adr sync`, and the `pad` commands that write: when a Session is set, the Event names it as the actor Session. It must then be one of your Sessions and not ended or abandoned, so unset `HIVEMIND_SESSION` after `session end`; otherwise these commands fail with `CONFLICT` (exit 2).
-- `status` uses the Session only to fill `myClaims`. `session show`, `session claims` and `session log` take the Session as an argument or from these two sources.
+- `status` uses the Session to fill `myClaims`. Both `status` and `briefing` can attribute token estimates to the selected Session. For reads that use an inherited Session only for usage accounting (`briefing`, `backlog show` and `backlog recommend`), a malformed environment value is ignored. `session show`, `session claims` and `session log` take the Session as an argument or from these two sources.
 
 Your Sessions are the ones started by the same principal: the same User (through any of that User's logins) or the same Project key. A Session started with a Project key cannot be used with a user login, and the reverse.
+
+### Token overhead and avoided work
+
+Run `hivemind usage` in a bound checkout or pass `--project <id>`. The default covers all recorded measurements for the Project across machines, including calls without a Session. Use `--session <id>` to isolate one run. The report ignores `HIVEMIND_SESSION`. Use ISO timestamps with a time zone to select a period, including `--since` and excluding `--until`.
+
+```sh
+hivemind usage
+hivemind usage --session "$id" --json
+hivemind usage --since 2026-12-01T00:00:00Z --until 2027-01-01T00:00:00Z \
+  --input-rate 2 --output-rate 10 --json
+```
+
+The example prices are illustrative USD per million tokens. Supply both rates to estimate cost. The CLI multiplies context tokens by the input rate and report tokens by the output rate, adds the two and divides by one million. Without rates, `data.estimatedCostUsd` is null. `data.rows` groups measurements by source and encoding. `data.totals` sums each count and `data.estimatedTokens` combines both token counts. Check `totals.measurements` for an empty sample.
+
+| What the CLI measures | Included text |
+|---|---|
+| Hook context | The final bounded instructions and data sent in Codex and Claude Code additional context or Antigravity injected messages. Starts, prompts, children and pickup conflicts have separate rows. For a custom `hook` adapter the proxy is the serialized briefing and pickup it receives. |
+| CLI context | Successful stdout in the chosen human or JSON format, including acknowledgments. Covers `briefing`, `status`, `scope check`, `backlog show`, `backlog recommend`, `backlog pickup` and the report commands below. |
+| Reports | Submitted checkpoint values, Session intent, status or end summary, Plan log entries and decisions, scratchpad Notes and Task block reasons. Includes file and stdin content read by those commands. A checkpoint routed to several destinations counts once. |
+
+The CLI uses the same local `o200k_base` tokenizer for every harness. These estimates measure text crossing the CLI boundary. A human can run a command, an agent can reuse text and a host can truncate output. The CLI cannot see model reasoning, tool call syntax, caching, subsequent reuse of context, actual provider billing or exploration outside hive-mind. It reads no transcript. Automatic heartbeats and generated end summaries involve no model call. An explicit `session heartbeat` counts its printed output and any supplied status. A new invocation counts again even if it repeats a write. Running `usage` adds no measurement.
+
+**Interpreting possible savings.** Overlaps, backlog steps held by other Sessions in hook briefings and handoffs count appearances. Repeated warnings may describe the same work. A hook pickup conflict shows that a request encountered contention. No automatic signal proves how much work was avoided. When a briefing actually changes the next action, report it once with an existing checkpoint. Choose `conflict`, `duplicate-work` or `exploration` and put the concrete reason in the outcome.
+
+```sh
+hivemind checkpoint --session "$id" --avoided exploration \
+  --outcome "Used the prior handoff to locate the parser entry point" --next "Check error spans"
+```
+
+The category is an optional self-report in usage data. It never changes Task state or subtracts tokens from cost. For a future savings study, compare similar Tasks with and without briefings using independent model usage and file-read counts. Review the relevant Session handoffs for evidence and compare per completed Task, including retries.
+
+**Collection and privacy.** Updated CLIs and servers collect by default from installation onward. Set `HIVEMIND_USAGE=0` in the CLI or harness environment to opt out, including self-reports. After a supported command the CLI makes one best-effort request to the same server. The measurement contains identifiers, source, encoding, numeric counts and any avoided-work category. The server timestamps it. No report text, paths, prompts or credentials go into usage storage. Normal coordination writes still save their usual content. Failures, older clients and offline callbacks can leave gaps. The report cannot reconstruct earlier usage.
+
+`GET /api/v1/projects/{id}/usage` accepts `sessionId`, `since` and `until`. It requires Project and Session read access. `POST` on the same route needs Session write access and accepts a Session only from its owner. A repeated measurement UUID within one Project adds nothing. See the [usage contract](../packages/contract/src/usage.ts).
 
 ### Identifiers and access
 

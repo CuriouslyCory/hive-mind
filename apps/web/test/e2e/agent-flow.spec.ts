@@ -165,8 +165,38 @@ for (const harness of ["codex", "claude-code", "antigravity"]) {
         "--decision",
         "Use staged rollout",
       ];
+      await run(...report, "--avoided", "exploration");
       await run(...report);
-      await run(...report);
+      const usage = await run(
+        "usage",
+        "--session",
+        session,
+        "--input-rate",
+        "2",
+        "--output-rate",
+        "10",
+      );
+      expect(usage).toMatchObject({
+        projectId: id,
+        sessionId: session,
+        rows: [
+          {
+            source: "checkpoint",
+            measurements: 2,
+            reportTokens: expect.any(Number),
+            reportedExplorationsAvoided: 1,
+          },
+          { source: "hook prompt", measurements: 2, reportTokens: 0 },
+        ],
+        totals: { measurements: 4, reportedExplorationsAvoided: 1 },
+      });
+      const totals = usage.totals as { contextTokens: number; reportTokens: number };
+      expect(totals.contextTokens).toBeGreaterThan(totals.reportTokens);
+      expect(totals.reportTokens).toBeGreaterThan(0);
+      expect(usage.estimatedCostUsd).toBe(
+        (2 * totals.contextTokens + 10 * totals.reportTokens) / 1_000_000,
+      );
+      expect(JSON.stringify(usage)).not.toContain("Proposed rollout");
       expect(await run("pad", "show", "results")).toMatchObject({
         notes: {
           items: [

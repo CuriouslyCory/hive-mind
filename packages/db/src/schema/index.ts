@@ -8,3 +8,4 @@ export * from "./project-api-key.ts";
 export * from "./scope.ts";
 export * from "./scratchpad.ts";
 export * from "./tracker.ts";
+export * from "./usage.ts";

@@ -1,5 +1,6 @@
 import {
   availableBacklogSchema,
+  avoidedWorkSchema,
   checkpointSchema,
   decisionTextSchema,
   evidenceUrlSchema,
@@ -15,6 +16,7 @@ import { publish } from "../hooks/routing.ts";
 import { findProjectConfig } from "../project-resolution.ts";
 import { redact } from "../redact.ts";
 import {
+  choiceOf,
   PROJECT_OPTION,
   projectOf,
   SESSION_OPTION,
@@ -53,6 +55,10 @@ export const checkpoint: CommandDefinition = {
   ],
   options: {
     project: PROJECT_OPTION,
+    avoided: {
+      type: "string",
+      description: "Work hive-mind helped avoid (conflict, duplicate-work, exploration)",
+    },
     session: SESSION_OPTION,
     ...Object.fromEntries(
       Object.entries(descriptions).map(([key, description]) => [
@@ -64,6 +70,9 @@ export const checkpoint: CommandDefinition = {
   async run(context) {
     const sessionId = sessionOf(context).toLowerCase();
     const id = await projectOf(context);
+    const value = stringOption(context, "avoided");
+    const avoided =
+      value === undefined ? undefined : choiceOf(value, avoidedWorkSchema.options, "--avoided");
     const parsed = fields.safeParse(
       Object.fromEntries(Object.keys(descriptions).map((key) => [key, stringOption(context, key)])),
     );
@@ -132,6 +141,13 @@ export const checkpoint: CommandDefinition = {
           })
         : [];
     return {
+      usage: {
+        projectId: id,
+        sessionId,
+        source: "checkpoint",
+        reportText: Object.values(parsed.data).filter(Boolean).join("\n"),
+        avoided,
+      },
       data: { ...result, delivered },
       human: [`Saved checkpoint for Session ${sessionId}.`, text],
     };

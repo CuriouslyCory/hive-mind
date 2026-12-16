@@ -83,6 +83,11 @@ export function optionalSessionOf(context: CommandContext): string | undefined {
   return value;
 }
 
+export function usageSessionOf(context: CommandContext) {
+  if (context.options.session !== undefined) return optionalSessionOf(context);
+  return idSchema.safeParse(context.env[SESSION_ENV]).data;
+}
+
 export function sessionOf(context: CommandContext): string {
   const sessionId = optionalSessionOf(context);
   if (sessionId === undefined) {
