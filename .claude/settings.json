@@ -1,0 +1,114 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec hivemind harness callback claude-code --pid \"$PPID\"",
+            "timeout": 7
+          }
+        ]
+      }
+    ]
+  }
+}
