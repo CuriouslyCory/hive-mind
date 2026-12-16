@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -379,6 +388,124 @@ describe("logout", () => {
 });
 
 describe("init", () => {
+  it("offers hooks after binding and installs only distinct picks at the worktree root", async () => {
+    await loginAs();
+    const { root, nested } = gitRepo();
+    const project = api.addProject(ORG_A.id, "shared");
+    const stdin = Readable.from(
+      (async function* () {
+        expect(bound(root)).toMatchObject({ projectId: project.id });
+        yield "2,4\n";
+        await new Promise((resolve) => setImmediate(resolve));
+        yield "1, 3, 1\n";
+      })(),
+    );
+    const result = await run(["init", "--project", project.id], {
+      cwd: nested,
+      interactive: true,
+      stdin,
+    });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stderr).toContain("1) Codex (.codex/hooks.json)");
+    expect(result.stderr).toContain("2) Claude Code (.claude/settings.json)");
+    expect(result.stderr).toContain("3) Antigravity (.agents/hooks.json)");
+    expect(result.stderr).toContain("Enter numbers from 1 to 3");
+    expect(result.stderr.match(/hivemind harness doctor codex/g)).toHaveLength(1);
+    expect(result.stderr).toContain("hivemind harness doctor antigravity");
+    expect(readFileSync(join(root, ".codex/hooks.json"), "utf8")).toContain(
+      "hivemind harness callback codex",
+    );
+    expect(readFileSync(join(root, ".agents/hooks.json"), "utf8")).toContain(
+      "hivemind harness callback antigravity",
+    );
+    expect(existsSync(join(root, ".claude"))).toBe(false);
+  });
+
+  it("lets Enter skip hooks and leaves an unchanged binding alone on rerun", async () => {
+    await loginAs();
+    const { root } = gitRepo();
+    const first = await run(["init"], {
+      cwd: root,
+      interactive: true,
+      stdin: Readable.from(["\n"]),
+    });
+    expect(first.code, first.stderr).toBe(0);
+    expect(first.stderr).toContain("Enter to skip");
+    const again = await run(["init"], {
+      cwd: root,
+      interactive: true,
+      stdin: Readable.from(["1,2,3\n"]),
+    });
+    expect(again.code, again.stderr).toBe(0);
+    expect(again.stderr).not.toContain("Install hooks");
+    for (const folder of [".codex", ".claude", ".agents"]) {
+      expect(existsSync(join(root, folder))).toBe(false);
+    }
+  });
+
+  it("installs a single choice on replacement and preserves other settings", async () => {
+    await loginAs();
+    const { root } = gitRepo();
+    const project = api.addProject(ORG_A.id, "shared");
+    const first = await run(["init", "--project", project.id], { cwd: root });
+    expect(first.code, first.stderr).toBe(0);
+    expect(first.stderr).not.toContain("Install hooks");
+    mkdirSync(join(root, ".claude"));
+    const path = join(root, ".claude/settings.json");
+    writeFileSync(path, JSON.stringify({ model: "opus" }));
+    const result = await run(["init", "--replace"], {
+      cwd: root,
+      interactive: true,
+      stdin: Readable.from(["2\n"]),
+    });
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
+      model: "opus",
+      hooks: { SessionStart: expect.any(Array) },
+    });
+    expect(result.stderr).toContain("hivemind harness doctor claude-code");
+    expect(existsSync(join(root, ".codex"))).toBe(false);
+    expect(existsSync(join(root, ".agents"))).toBe(false);
+  });
+
+  it("does not follow a binding moved to a parent while the hook prompt is open", async () => {
+    await loginAs();
+    const parent = mkdtempSync(join(scratch, "outside-git-"));
+    const root = join(parent, "child");
+    mkdirSync(root);
+    const stdin = Readable.from(
+      (function* () {
+        renameSync(join(root, ".hivemind.json"), join(parent, ".hivemind.json"));
+        yield "1\n";
+      })(),
+    );
+    const result = await run(["init"], { cwd: root, interactive: true, stdin });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("The Project binding changed");
+    expect(existsSync(join(parent, ".codex"))).toBe(false);
+    expect(existsSync(join(root, ".codex"))).toBe(false);
+  });
+
+  it("keeps the binding and attempts later picks if one install fails", async () => {
+    await loginAs();
+    const { root } = gitRepo();
+    mkdirSync(join(root, ".codex"));
+    const path = join(root, ".codex/hooks.json");
+    writeFileSync(path, "invalid");
+    const result = await run(["init"], {
+      cwd: root,
+      interactive: true,
+      stdin: Readable.from(["1,2\n"]),
+    });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Cannot safely edit .codex/hooks.json");
+    expect(result.stderr).toContain("hivemind harness install codex");
+    expect(result.stderr).toContain("Wrote .hivemind.json");
+    expect(bound(root)).toMatchObject({ projectId: [...api.projects.keys()][0] });
+    expect(readFileSync(path, "utf8")).toBe("invalid");
+    expect(existsSync(join(root, ".claude/settings.json"))).toBe(true);
+  });
+
   it("creates a Project from a nested directory and writes the binding at the repository root", async () => {
     await loginAs();
     const { root, nested } = gitRepo("https://github.com/acme/widgets.git");
@@ -561,6 +688,7 @@ describe("init", () => {
       });
       expect(result.code, result.stderr).toBe(0);
       expect(result.stderr).toContain("1) Org A");
+      expect(result.stderr).not.toContain("Install hooks");
       expect(data(result.stdout)).toMatchObject({ project: { organizationId: ORG_B.id } });
     });
 

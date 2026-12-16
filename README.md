@@ -113,7 +113,7 @@ A change to the CLI that users will notice needs a changeset: run `pnpm changese
 
 ## Coordinating agents
 
-For automatic Session recording in a bound Project, run `hivemind harness install codex`, `hivemind harness install claude-code` or `hivemind harness install antigravity` with the current build, check the commands in the harness's `/hooks` and run `hivemind harness doctor` with the same harness. See [Codex CLI and T3 Code](docs/cli.md#codex-cli-and-t3-code), [Claude Code](docs/cli.md#claude-code) and [Google Antigravity](docs/cli.md#google-antigravity) for setup, verification and opt-out. The example below uses manual Session commands.
+For automatic Session recording, select one or more harnesses when `hivemind init` writes the binding. Press Enter to skip. To install later, run `hivemind harness install codex`, `hivemind harness install claude-code` or `hivemind harness install antigravity` with the current build, check the commands in the harness's `/hooks` and run `hivemind harness doctor` with the same harness. See [Codex CLI and T3 Code](docs/cli.md#codex-cli-and-t3-code), [Claude Code](docs/cli.md#claude-code) and [Google Antigravity](docs/cli.md#google-antigravity) for setup, verification and opt-out. The example below uses manual Session commands.
 
 Each agent run records a Session in the repository's Project, claims the Tasks it works on and reports where in the tree it works. This is the local workflow against `pnpm dev`; [docs/cli.md](docs/cli.md#coordination-plans-tasks-sessions-and-scopes) has every command, option and exit code.
 
