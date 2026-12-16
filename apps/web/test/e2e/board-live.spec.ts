@@ -271,7 +271,7 @@ test("scratchpads with the same key stay in their own Project and render untrust
   await expect(owner.page.locator(".app-message:visible h1")).toHaveText("Not found");
 });
 
-test("a save or note that gets no answer keeps the draft and goes through on retry", async ({
+test("a save or note that gets no answer keeps the draft, retries once and starts a new note when edited", async ({
   browser,
 }) => {
   const owner = await signedInPage(browser, users);
@@ -284,15 +284,17 @@ test("a save or note that gets no answer keeps the draft and goes through on ret
     title: "Drafts",
     body: "Saved body",
   });
-  let dropNext = true;
+  let drop: "none" | "request" | "response" = "request";
   await owner.page.route("**/*", async (route) => {
     const request = route.request();
-    if (request.method() === "POST" && request.headers()["next-action"] && dropNext) {
-      dropNext = false;
-      await route.abort("connectionreset");
+    const mode = drop;
+    if (request.method() !== "POST" || !request.headers()["next-action"] || mode === "none") {
+      await route.fallback();
       return;
     }
-    await route.fallback();
+    drop = "none";
+    if (mode === "response") await route.fetch();
+    await route.abort("connectionreset");
   });
 
   await openLive(owner.page, `/projects/${project.id}/pads/drafts`);
@@ -307,13 +309,28 @@ test("a save or note that gets no answer keeps the draft and goes through on ret
     LIVE,
   );
 
-  dropNext = true;
   const note = owner.page.getByLabel("Add a note (markdown)");
+  const notes = owner.page.locator('[data-testid="pad-note"]:visible');
+  const addNote = owner.page.getByRole("button", { name: "Add note" });
+
+  drop = "response";
   await note.fill("Kept note");
-  await owner.page.getByRole("button", { name: "Add note" }).click();
+  await addNote.click();
   await expect(owner.page.getByText("The server did not answer.")).toBeVisible();
   await expect(note).toHaveValue("Kept note");
-  await owner.page.getByRole("button", { name: "Add note" }).click();
-  await expect(owner.page.locator('[data-testid="pad-note"]:visible')).toHaveCount(1, LIVE);
-  await expect(owner.page.locator('[data-testid="pad-notes"]:visible')).toContainText("Kept note");
+  await addNote.click();
+  await expect(owner.page.getByText("Note not added")).toHaveCount(0);
+  await expect(notes).toHaveCount(1, LIVE);
+
+  drop = "response";
+  await note.fill("Second note");
+  await addNote.click();
+  await expect(owner.page.getByText("The server did not answer.")).toBeVisible();
+  await note.fill("Second note, edited");
+  await addNote.click();
+  await expect(owner.page.getByText("Note not added")).toHaveCount(0);
+  await expect(notes).toHaveCount(3, LIVE);
+  await expect(owner.page.locator('[data-testid="pad-notes"]:visible')).toContainText(
+    "Second note, edited",
+  );
 });

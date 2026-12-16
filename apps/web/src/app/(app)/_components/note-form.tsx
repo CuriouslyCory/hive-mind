@@ -10,6 +10,7 @@ import { settleAction } from "./settle-action";
 export function NoteForm({ projectId, padRef }: { projectId: string; padRef: string }) {
   const [text, setText] = useState("");
   const [noteId, setNoteId] = useState(() => crypto.randomUUID());
+  const [sentText, setSentText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -20,6 +21,7 @@ export function NoteForm({ projectId, padRef }: { projectId: string; padRef: str
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (text.trim() === "" || tooLong) return;
+    setSentText(text);
     startTransition(async () => {
       const result = await settleAction(() =>
         appendNoteAction({ projectId, padRef, noteId, text }),
@@ -27,6 +29,7 @@ export function NoteForm({ projectId, padRef }: { projectId: string; padRef: str
       if (result.ok) {
         setText("");
         setNoteId(crypto.randomUUID());
+        setSentText(null);
         setError(null);
         setStatus("Note added.");
         return;
@@ -40,7 +43,8 @@ export function NoteForm({ projectId, padRef }: { projectId: string; padRef: str
     <form className="board-form" onSubmit={onSubmit} aria-label="Add a note">
       {error && (
         <Alert tone="danger" title="Note not added">
-          {error} Your text is kept; sending it again stores it once.
+          {error} Your text is kept. Sending the same text again stores it once; edited text is sent
+          as a new note.
         </Alert>
       )}
       <div className="hm-field">
@@ -56,7 +60,12 @@ export function NoteForm({ projectId, padRef }: { projectId: string; padRef: str
           aria-invalid={tooLong || undefined}
           aria-describedby={`${id}-note-help`}
           onChange={(event) => {
-            setText(event.target.value);
+            const next = event.target.value;
+            if (sentText !== null && next !== sentText) {
+              setNoteId(crypto.randomUUID());
+              setSentText(null);
+            }
+            setText(next);
             setStatus(null);
           }}
         />

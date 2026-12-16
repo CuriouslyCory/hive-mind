@@ -91,7 +91,7 @@ Every Project page has a section bar: Overview, Active threads, Issues & backlog
 |---|---|---|
 | Project plan | Overview body | Stale revision: the editor shows the saved revision beside the kept draft and offers "Save my draft over revision N" or "Discard my draft and edit revision N". A revision that arrives while editing is announced first. |
 | Custom scratchpad | Title, purpose and body | Same as the overview. An archived scratchpad shows no editor. |
-| Both | Append a note | None: the form keeps its note id until stored, so a retry stores the note once. |
+| Both | Append a note | None: the form keeps its note id until stored, so a retry of the same text stores the note once. Editing the text after a failed send gives it a new note id, so the edited text is a new note. |
 | Issues & backlog | Move an entry up or down in its phase (`move`), acknowledge a GitHub review (`githubReviewed`), resolve a gate with an evidence link (`resolve`) | Stale backlog revision: the page refreshes and asks the User to check and retry. |
 
 Creating, pinning and archiving scratchpads and every other backlog operation stay in the CLI. Each successful edit calls `refresh()` for the editing browser; other browsers refresh through the Event stream.
