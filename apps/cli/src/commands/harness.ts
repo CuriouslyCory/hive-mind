@@ -17,7 +17,7 @@ import {
 import { processBirth } from "../hooks/process.ts";
 import { digest } from "../hooks/state.ts";
 import { stringifyForTerminal } from "../output.ts";
-import { recordingFailure, recordSignal } from "./hook.ts";
+import { plannedSessionId, recordingFailure, recordSignal } from "./hook.ts";
 
 const actions = ["install", "doctor", "upgrade", "uninstall", "disable", "enable"] as const;
 type Action = (typeof actions)[number];
@@ -194,25 +194,34 @@ async function callback(context: CommandContext) {
     const pid = z.int().min(2).max(2147483647).parse(Number(context.options.pid));
     const birth = await processBirth(pid);
     if (!birth) throw new Error("Harness exited");
+    const signal = {
+      event:
+        event === "SessionStart" && input.source !== "startup"
+          ? "resume"
+          : signalFor(harness, event),
+      harness: harness.name,
+      pid,
+      threadId: input.session_id,
+      runId: digest(input.session_id, pid, birth),
+      childId,
+    } as const;
+    const exportPlanned =
+      harness.name === "claude-code" && event === "SessionStart"
+        ? async () => {
+            const sessionId = await plannedSessionId(context, signal);
+            if (sessionId) await exportSession(context, sessionId);
+          }
+        : null;
     const result = await recordSignal(
       { ...context, signal: AbortSignal.any([context.signal, AbortSignal.timeout(5000)]) },
-      {
-        event:
-          event === "SessionStart" && input.source !== "startup"
-            ? "resume"
-            : signalFor(harness, event),
-        harness: harness.name,
-        pid,
-        threadId: input.session_id,
-        runId: digest(input.session_id, pid, birth),
-        childId,
-      },
-    );
-    const live = result.status === "active" || result.status === "idle";
-    if (harness.name === "claude-code" && event === "SessionStart" && live && result.sessionId)
-      await exportSession(context, result.sessionId).catch(() => {
-        result.degraded ??= "session-env-unavailable";
-      });
+      signal,
+    ).catch(async (error) => {
+      await exportPlanned?.().catch(() => {});
+      throw error;
+    });
+    await exportPlanned?.().catch(() => {
+      result.degraded ??= "session-env-unavailable";
+    });
     await project.report(event, result.degraded, !!result.sessionId && !result.degraded);
     return output(harness, result, event);
   } catch (error) {
