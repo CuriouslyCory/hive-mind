@@ -6,6 +6,7 @@ import {
   API_ERRORS,
   adrContentSha256,
   adrPageSchema,
+  createScratchpadOutputSchema,
   feedOriginCursor,
   MAX_CURSOR_LENGTH,
   renderAdrTemplate,
@@ -29,6 +30,7 @@ const ROUTE_FIXTURES = [
   "routes.coordination.json",
   "routes.realtime.json",
   "routes.adr.json",
+  "routes.scratchpad.json",
 ];
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
@@ -250,6 +252,18 @@ describeDb("the served API", () => {
       return file;
     };
 
+    const newPad = async () => {
+      const { scratchpad } = createScratchpadOutputSchema.parse(
+        await call("/scratchpads", {
+          scratchpadId: crypto.randomUUID(),
+          key: `openapi-${randomBytes(4).toString("hex")}`,
+          title: "OpenAPI",
+        }),
+      );
+      return { padRef: scratchpad.id, revision: scratchpad.revision };
+    };
+    const padRef = (await newPad()).padRef;
+
     const sessionId = crypto.randomUUID();
     await call("/sessions", { sessionId, ...startBody });
 
@@ -276,6 +290,9 @@ describeDb("the served API", () => {
       uploadCollectionBatch: { batchIndex: 0, paths: ["README.md"] },
       finalizeCollection: {},
       reserveAdr: { adrId: crypto.randomUUID(), title: "OpenAPI", slug: "openapi" },
+      createScratchpad: { scratchpadId: crypto.randomUUID(), key: "openapi", title: "OpenAPI" },
+      pinScratchpad: { pinned: true },
+      appendScratchpadNote: { noteId: crypto.randomUUID(), text: "Checked." },
     };
     const prepare: Record<string, () => Promise<{ ids?: Record<string, string>; body?: unknown }>> =
       {
@@ -304,6 +321,17 @@ describeDb("the served API", () => {
           );
           return { ids: { "{number}": String(adr.number) } };
         },
+        updateScratchpad: async () => {
+          const pad = await newPad();
+          return {
+            ids: { "{padRef}": pad.padRef },
+            body: { expectedRevision: pad.revision, body: "Updated." },
+          };
+        },
+        archiveScratchpad: async () => {
+          const pad = await newPad();
+          return { ids: { "{padRef}": pad.padRef }, body: { expectedRevision: pad.revision } };
+        },
         uploadAdrContents: async () => ({ body: { files: [await adrUpload(false)] } }),
         syncAdrs: async () => {
           const { sha256 } = await adrUpload(true);
@@ -322,6 +350,7 @@ describeDb("the served API", () => {
       "{planRef}": "PLAN-1",
       "{sessionId}": sessionId,
       "{scopeId}": crypto.randomUUID(),
+      "{padRef}": padRef,
     };
     for (const operation of await documentedOperations()) {
       const prepared = await prepare[operation.operationId]?.();

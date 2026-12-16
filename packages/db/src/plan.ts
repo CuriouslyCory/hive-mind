@@ -105,13 +105,13 @@ export type PlanClosed = { status: "plan_closed"; planStatus: PlanStatus };
 
 export type CreationFailure = { status: "conflict" } | { status: "id_not_found" };
 
-class Outcome<T> extends Error {
+export class Outcome<T> extends Error {
   constructor(readonly outcome: T) {
     super("coordination outcome");
   }
 }
 
-async function returningOutcome<T, O>(run: () => Promise<T>): Promise<T | O> {
+export async function returningOutcome<T, O>(run: () => Promise<T>): Promise<T | O> {
   try {
     return await run();
   } catch (error) {
@@ -173,7 +173,7 @@ async function viewOf(tx: Db | Transaction, row: Plan): Promise<PlanView> {
   return { plan: row, progress: progress.get(row.id) ?? { ...EMPTY_PROGRESS } };
 }
 
-async function checkActorSession(
+export async function checkActorSession(
   tx: Transaction,
   writer: PlanWriter,
   now: Date,
@@ -194,7 +194,7 @@ async function checkActorSession(
   return null;
 }
 
-function actorOf(writer: PlanWriter): Actor {
+export function actorOf(writer: PlanWriter): Actor {
   return { ...writer.principal, sessionId: writer.sessionId ?? null };
 }
 

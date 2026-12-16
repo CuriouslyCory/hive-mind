@@ -57,6 +57,13 @@
       "when": 1791299663028,
       "tag": "0007_home_dashboard",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797382104803,
+      "tag": "0008_scratchpads",
+      "breakpoints": true
     }
   ]
 }

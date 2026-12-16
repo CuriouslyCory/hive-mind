@@ -6,6 +6,18 @@ import { keyCreate, keyList, keyRevoke } from "./key.ts";
 import { login } from "./login.ts";
 import { logout } from "./logout.ts";
 import {
+  briefing,
+  padArchive,
+  padCreate,
+  padEdit,
+  padHistory,
+  padList,
+  padNote,
+  padPin,
+  padShow,
+  padUnpin,
+} from "./pad.ts";
+import {
   planCreate,
   planDecide,
   planEdit,
@@ -40,6 +52,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   keyRevoke,
   status,
   hook,
+  briefing,
   planList,
   planShow,
   planCreate,
@@ -72,4 +85,13 @@ export const COMMANDS: readonly CommandDefinition[] = [
   adrStatus,
   adrSupersede,
   adrSync,
+  padList,
+  padShow,
+  padCreate,
+  padEdit,
+  padNote,
+  padHistory,
+  padPin,
+  padUnpin,
+  padArchive,
 ];

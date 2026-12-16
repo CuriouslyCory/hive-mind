@@ -12,8 +12,22 @@ import {
   task,
 } from "./schema/coordination.ts";
 import { type Event, event } from "./schema/event.ts";
+import {
+  type Scratchpad,
+  type ScratchpadNote,
+  scratchpad,
+  scratchpadNote,
+} from "./schema/scratchpad.ts";
 
-export type CreationKind = "plan" | "task" | "session" | "plan_log" | "plan_decision" | "adr";
+export type CreationKind =
+  | "plan"
+  | "task"
+  | "session"
+  | "plan_log"
+  | "plan_decision"
+  | "adr"
+  | "scratchpad"
+  | "scratchpad_note";
 
 const EVENT_CREATION_TYPES: { readonly [K in CreationKind]: EventType | null } = {
   plan: null,
@@ -22,6 +36,8 @@ const EVENT_CREATION_TYPES: { readonly [K in CreationKind]: EventType | null } =
   plan_log: "plan.log_appended",
   plan_decision: "plan.decision_recorded",
   adr: null,
+  scratchpad: null,
+  scratchpad_note: null,
 };
 
 export interface CreationRows {
@@ -31,6 +47,8 @@ export interface CreationRows {
   plan_log: Event;
   plan_decision: Event;
   adr: Adr;
+  scratchpad: Scratchpad;
+  scratchpad_note: ScratchpadNote;
 }
 
 export interface CreationRequest<K extends CreationKind> {
@@ -91,6 +109,32 @@ async function findCreation<K extends CreationKind>(
       },
     };
   }
+  if (kind === "scratchpad") {
+    const [row] = await tx.select().from(scratchpad).where(eq(scratchpad.id, id)).limit(1);
+    if (!row) return undefined;
+    return {
+      row: row as CreationRows[K],
+      stored: {
+        projectId: row.projectId,
+        sameAction: row.kind === "custom",
+        principal: principalOf(row.createdByKind, row.createdByUserId, row.createdByKeyId),
+        fingerprint: row.creationFingerprint,
+      },
+    };
+  }
+  if (kind === "scratchpad_note") {
+    const [row] = await tx.select().from(scratchpadNote).where(eq(scratchpadNote.id, id)).limit(1);
+    if (!row) return undefined;
+    return {
+      row: row as CreationRows[K],
+      stored: {
+        projectId: row.projectId,
+        sameAction: true,
+        principal: principalOf(row.actorKind, row.actorUserId, row.actorKeyId),
+        fingerprint: row.creationFingerprint,
+      },
+    };
+  }
   if (kind === "adr") {
     const [row] = await tx.select().from(adr).where(eq(adr.id, id)).limit(1);
     if (!row) return undefined;
@@ -127,6 +171,16 @@ async function findCreation<K extends CreationKind>(
   };
 }
 
+function principalOf(
+  kind: "user" | "project_key",
+  userId: string | null,
+  keyId: string | null,
+): Principal | null {
+  if (kind === "user" && userId) return { kind: "user", userId };
+  if (kind === "project_key" && keyId) return { kind: "project_key", keyId };
+  return null;
+}
+
 function judge<R>(
   request: CreationRequest<CreationKind>,
   found: { row: R; stored: StoredCreation },
@@ -148,6 +202,8 @@ const PRIMARY_KEYS: Record<CreationKind, string> = {
   plan_log: "event_pkey",
   plan_decision: "event_pkey",
   adr: "adr_pkey",
+  scratchpad: "scratchpad_pkey",
+  scratchpad_note: "scratchpad_note_pkey",
 };
 
 function isUniqueViolation(error: unknown, constraint: string): boolean {

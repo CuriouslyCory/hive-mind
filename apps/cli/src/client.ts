@@ -6,28 +6,34 @@ import {
   API_ERRORS,
   type ApiContract,
   type AppendPlanLogInput,
+  type AppendScratchpadNoteInput,
+  type ArchiveScratchpadInput,
   type AttachSessionInput,
   apiContract,
   type BlockTaskInput,
   type ClaimTaskInput,
   type CreatePlanInput,
+  type CreateScratchpadInput,
   type EndSessionInput,
   type FinalizeCollectionInput,
   type HeartbeatSessionInput,
   isApiErrorCode,
   type ListAdrsInput,
   type ListSessionScopesInput,
+  type PinScratchpadInput,
   type PlanStatus,
   type RecordPlanDecisionInput,
   type RegisterCollectionManifestInput,
   type RemoveSessionScopeInput,
   type ReserveAdrInput,
+  type ScratchpadListState,
   type SessionListFilter,
   type SetPlanStatusInput,
   type StartSessionInput,
   type SyncAdrsInput,
   type TaskStatus,
   type UpdatePlanInput,
+  type UpdateScratchpadInput,
   type UpdateSessionInput,
   type UploadAdrContentsInput,
   type UploadCollectionBatchInput,
@@ -332,6 +338,100 @@ const removedScope = z.looseObject({
   removed: z.boolean(),
 });
 
+const boundedList = <T extends z.ZodType>(item: T) =>
+  z.looseObject({ items: z.array(item), complete: z.boolean() });
+const scratchpadLink = z.looseObject({ kind: z.string() });
+const scratchpadSummaryShape = {
+  id: z.string(),
+  projectId: z.string(),
+  key: z.string(),
+  kind: z.string(),
+  title: z.string(),
+  purpose: nullableString,
+  writable: z.boolean(),
+  revision: z.number(),
+  pinned: z.boolean(),
+  pinnedPosition: z.number().nullable(),
+  archivedAt: nullableString,
+  updatedSessionId: nullableString,
+  updatedAt: nullableString,
+};
+const scratchpadSummary = z.looseObject(scratchpadSummaryShape);
+const scratchpad = z.looseObject({
+  ...scratchpadSummaryShape,
+  body: nullableString,
+  links: z.array(scratchpadLink),
+});
+const activeSession = z.looseObject({
+  session,
+  claims: boundedList(task),
+  declaredScopes: z.array(scope),
+  touchedScopeCount: z.number(),
+});
+const activeThreadsView = z.looseObject({
+  kind: z.literal("active_threads"),
+  asOf: z.string(),
+  threads: boundedList(
+    z.looseObject({
+      groupBy: z.string(),
+      groupId: z.string(),
+      sessions: z.array(activeSession),
+    }),
+  ),
+  handoffs: boundedList(session),
+});
+const planDecision = z.looseObject({
+  eventId: z.string(),
+  planKey: z.string(),
+  text: z.string(),
+  createdAt: z.string(),
+});
+const projectPlanView = z.looseObject({
+  kind: z.literal("project_plan"),
+  asOf: z.string(),
+  plans: boundedList(planSummary),
+  blockers: boundedList(task),
+  decisions: boundedList(planDecision),
+});
+const issuesBacklogView = z.looseObject({
+  kind: z.literal("issues_backlog"),
+  available: z.boolean(),
+});
+const scratchpadView = z.looseObject({ kind: z.string() });
+const scratchpadWithView = z.looseObject({ scratchpad, view: scratchpadView.nullable() });
+const createdScratchpad = z.looseObject({ scratchpad, created: z.boolean() });
+const changedScratchpad = z.looseObject({ scratchpad, changed: z.boolean() });
+const scratchpadNote = z.looseObject({
+  id: z.string(),
+  scratchpadId: z.string(),
+  seq: z.string(),
+  text: z.string(),
+  links: z.array(scratchpadLink),
+  actor: z.unknown(),
+  actorSessionId: nullableString,
+  createdAt: z.string(),
+});
+const appendedNote = z.looseObject({ note: scratchpadNote, created: z.boolean() });
+const scratchpadRevision = z.looseObject({
+  revision: z.number(),
+  change: z.string(),
+  title: z.string(),
+  purpose: nullableString,
+  body: nullableString,
+  links: z.array(scratchpadLink),
+  actor: z.unknown(),
+  actorSessionId: nullableString,
+  createdAt: z.string(),
+});
+const projectBriefing = z.looseObject({
+  projectId: z.string(),
+  asOf: z.string(),
+  projectPlan: z.looseObject({ scratchpad, view: projectPlanView }),
+  activeThreads: z.looseObject({ scratchpad, view: activeThreadsView }),
+  issuesBacklog: z.looseObject({ scratchpad, view: issuesBacklogView }),
+  pinned: boundedList(scratchpad),
+});
+
 export const lenientSchemas = {
   organization,
   principal,
@@ -372,6 +472,16 @@ export const lenientSchemas = {
   adrWithSync,
   uploadedAdrContents,
   adrSyncResult,
+  scratchpadPage: page(scratchpadSummary),
+  scratchpadWithView,
+  createdScratchpad,
+  changedScratchpad,
+  activeThreadsView,
+  projectPlanView,
+  scratchpadNotePage: page(scratchpadNote),
+  appendedNote,
+  scratchpadRevisionPage: page(scratchpadRevision),
+  projectBriefing,
 } as const;
 
 export type ApiOrganization = z.infer<typeof organization>;
@@ -397,6 +507,15 @@ export type ApiAdrChange = z.infer<typeof adrChange>;
 export type ApiAdrSyncWarning = z.infer<typeof adrSyncWarning>;
 export type ApiAdrContentResult = z.infer<typeof adrContentResult>;
 export type ApiAdrSyncResult = z.infer<typeof adrSyncResult>;
+export type ApiScratchpadSummary = z.infer<typeof scratchpadSummary>;
+export type ApiScratchpad = z.infer<typeof scratchpad>;
+export type ApiScratchpadLink = z.infer<typeof scratchpadLink>;
+export type ApiScratchpadWithView = z.infer<typeof scratchpadWithView>;
+export type ApiActiveThreadsView = z.infer<typeof activeThreadsView>;
+export type ApiProjectPlanView = z.infer<typeof projectPlanView>;
+export type ApiScratchpadNote = z.infer<typeof scratchpadNote>;
+export type ApiScratchpadRevision = z.infer<typeof scratchpadRevision>;
+export type ApiProjectBriefing = z.infer<typeof projectBriefing>;
 export type TaskAction = "release" | "start" | "done";
 
 export interface ApiPage<T> {
@@ -561,6 +680,43 @@ export interface HivemindApi {
     files: UploadAdrContentsInput["files"],
   ): Promise<{ files: ApiAdrContentResult[] }>;
   syncAdrs(projectId: string, input: Omit<SyncAdrsInput, "id">): Promise<ApiAdrSyncResult>;
+
+  listScratchpads(
+    projectId: string,
+    input?: PageInput & { state?: ScratchpadListState },
+  ): Promise<ApiPage<ApiScratchpadSummary>>;
+  createScratchpad(
+    projectId: string,
+    input: Omit<CreateScratchpadInput, "id">,
+  ): Promise<{ scratchpad: ApiScratchpad; created: boolean }>;
+  getScratchpad(projectId: string, padRef: string): Promise<ApiScratchpadWithView>;
+  updateScratchpad(
+    projectId: string,
+    input: Omit<UpdateScratchpadInput, "id">,
+  ): Promise<{ scratchpad: ApiScratchpad; changed: boolean }>;
+  pinScratchpad(
+    projectId: string,
+    input: Omit<PinScratchpadInput, "id">,
+  ): Promise<{ scratchpad: ApiScratchpad; changed: boolean }>;
+  archiveScratchpad(
+    projectId: string,
+    input: Omit<ArchiveScratchpadInput, "id">,
+  ): Promise<{ scratchpad: ApiScratchpad; changed: boolean }>;
+  listScratchpadNotes(
+    projectId: string,
+    padRef: string,
+    input?: PageInput,
+  ): Promise<ApiPage<ApiScratchpadNote>>;
+  appendScratchpadNote(
+    projectId: string,
+    input: Omit<AppendScratchpadNoteInput, "id">,
+  ): Promise<{ note: ApiScratchpadNote; created: boolean }>;
+  listScratchpadRevisions(
+    projectId: string,
+    padRef: string,
+    input?: PageInput,
+  ): Promise<ApiPage<ApiScratchpadRevision>>;
+  getProjectBriefing(projectId: string): Promise<ApiProjectBriefing>;
   readonly orpc: ContractRouterClient<ApiContract>;
 }
 
@@ -959,5 +1115,43 @@ export function createApiClient(options: ApiClientOptions): HivemindApi {
       call("projects.adrs.sync", adrSyncResult, () =>
         orpc.projects.adrs.sync({ id: projectId, ...input }),
       ),
+    listScratchpads: (projectId, input = {}) =>
+      call("projects.scratchpads.list", lenientSchemas.scratchpadPage, () =>
+        orpc.projects.scratchpads.list({ id: projectId, ...input }),
+      ),
+    createScratchpad: (projectId, input) =>
+      call("projects.scratchpads.create", createdScratchpad, () =>
+        orpc.projects.scratchpads.create({ id: projectId, ...input }),
+      ),
+    getScratchpad: (projectId, padRef) =>
+      call("projects.scratchpads.get", scratchpadWithView, () =>
+        orpc.projects.scratchpads.get({ id: projectId, padRef }),
+      ),
+    updateScratchpad: (projectId, input) =>
+      call("projects.scratchpads.update", changedScratchpad, () =>
+        orpc.projects.scratchpads.update({ id: projectId, ...input }),
+      ),
+    pinScratchpad: (projectId, input) =>
+      call("projects.scratchpads.pin", changedScratchpad, () =>
+        orpc.projects.scratchpads.pin({ id: projectId, ...input }),
+      ),
+    archiveScratchpad: (projectId, input) =>
+      call("projects.scratchpads.archive", changedScratchpad, () =>
+        orpc.projects.scratchpads.archive({ id: projectId, ...input }),
+      ),
+    listScratchpadNotes: (projectId, padRef, input = {}) =>
+      call("projects.scratchpads.notes.list", lenientSchemas.scratchpadNotePage, () =>
+        orpc.projects.scratchpads.notes.list({ id: projectId, padRef, ...input }),
+      ),
+    appendScratchpadNote: (projectId, input) =>
+      call("projects.scratchpads.notes.append", appendedNote, () =>
+        orpc.projects.scratchpads.notes.append({ id: projectId, ...input }),
+      ),
+    listScratchpadRevisions: (projectId, padRef, input = {}) =>
+      call("projects.scratchpads.revisions", lenientSchemas.scratchpadRevisionPage, () =>
+        orpc.projects.scratchpads.revisions({ id: projectId, padRef, ...input }),
+      ),
+    getProjectBriefing: (projectId) =>
+      call("projects.briefing", projectBriefing, () => orpc.projects.briefing({ id: projectId })),
   };
 }

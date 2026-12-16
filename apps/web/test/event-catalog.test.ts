@@ -14,10 +14,13 @@ import {
   addDeclaredScope,
   addTask,
   appendPlanLog,
+  appendScratchpadNote,
+  archiveScratchpad,
   attachSession,
   blockTask,
   claimTask,
   createPlan,
+  createScratchpad,
   creatorColumns,
   doneTask,
   EVENT_PAYLOAD_VERSIONS,
@@ -26,6 +29,7 @@ import {
   finalizeCollection,
   heartbeatSession,
   type Principal,
+  pinScratchpad,
   recordCollectionManifest,
   recordPlanDecision,
   releaseTask,
@@ -40,6 +44,7 @@ import {
   syncAdrs,
   touchedPathsContentHash,
   updatePlan,
+  updateScratchpad,
   updateSession,
   uploadCollectionBatch,
 } from "@hivemind/db";
@@ -306,6 +311,30 @@ describeDb("the Event catalog", () => {
       expect(synced).toMatchObject({ status: "ok", replay: false });
       base = commitSha;
     }
+
+    const padId = randomUUID();
+    expect(
+      await createScratchpad(db, {
+        ...writer,
+        id: padId,
+        key: "release",
+        title: "Release",
+        links: [{ kind: "plan", planRef: planId }],
+      }),
+    ).toMatchObject({ status: "created" });
+    expect(
+      await updateScratchpad(db, { ...writer, ref: padId, expectedRevision: 1, body: "Ship" }),
+    ).toMatchObject({ status: "ok", changed: true });
+    expect(await pinScratchpad(db, { ...writer, ref: padId, pinned: true })).toMatchObject({
+      status: "ok",
+      changed: true,
+    });
+    expect(
+      await appendScratchpadNote(db, { ...writer, ref: padId, noteId: randomUUID(), text: "Hi" }),
+    ).toMatchObject({ status: "created" });
+    expect(
+      await archiveScratchpad(db, { ...writer, ref: padId, expectedRevision: 2 }),
+    ).toMatchObject({ status: "ok", changed: true });
 
     const rows = await db
       .select()

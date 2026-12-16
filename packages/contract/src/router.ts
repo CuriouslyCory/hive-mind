@@ -68,6 +68,26 @@ import {
   uploadCollectionBatchOutputSchema,
 } from "./scope.ts";
 import {
+  appendScratchpadNoteInputSchema,
+  appendScratchpadNoteOutputSchema,
+  archiveScratchpadInputSchema,
+  createScratchpadInputSchema,
+  createScratchpadOutputSchema,
+  getProjectBriefingInputSchema,
+  getScratchpadInputSchema,
+  getScratchpadOutputSchema,
+  listScratchpadNotesInputSchema,
+  listScratchpadRevisionsInputSchema,
+  listScratchpadsInputSchema,
+  pinScratchpadInputSchema,
+  projectBriefingSchema,
+  scratchpadChangeOutputSchema,
+  scratchpadNotePageSchema,
+  scratchpadPageSchema,
+  scratchpadRevisionPageSchema,
+  updateScratchpadInputSchema,
+} from "./scratchpad.ts";
+import {
   attachSessionInputSchema,
   endSessionInputSchema,
   endSessionOutputSchema,
@@ -689,6 +709,132 @@ export const apiContract = {
         .input(syncAdrsInputSchema)
         .output(syncAdrsOutputSchema),
     },
+
+    scratchpads: {
+      list: base
+        .route({
+          method: "GET",
+          path: "/projects/{id}/scratchpads",
+          successStatus: 200,
+          operationId: "listScratchpads",
+          tags: ["Scratchpads"],
+          summary: "List a Project's built-in and custom scratchpads, open or archived",
+        })
+        .input(listScratchpadsInputSchema)
+        .output(scratchpadPageSchema),
+
+      create: base
+        .route({
+          method: "POST",
+          path: "/projects/{id}/scratchpads",
+          successStatus: 200,
+          operationId: "createScratchpad",
+          tags: ["Scratchpads"],
+          summary: "Create a custom scratchpad, or return the one created with this ID",
+        })
+        .input(createScratchpadInputSchema)
+        .output(createScratchpadOutputSchema),
+
+      get: base
+        .route({
+          method: "GET",
+          path: "/projects/{id}/scratchpads/{padRef}",
+          successStatus: 200,
+          operationId: "getScratchpad",
+          tags: ["Scratchpads"],
+          summary: "Get a scratchpad by key or UUID, with a built-in pad's derived view",
+        })
+        .input(getScratchpadInputSchema)
+        .output(getScratchpadOutputSchema),
+
+      update: base
+        .route({
+          method: "PATCH",
+          path: "/projects/{id}/scratchpads/{padRef}",
+          successStatus: 200,
+          operationId: "updateScratchpad",
+          tags: ["Scratchpads"],
+          summary: "Replace a scratchpad's title, purpose, body or links at an expected revision",
+        })
+        .input(updateScratchpadInputSchema)
+        .output(scratchpadChangeOutputSchema),
+
+      pin: base
+        .route({
+          method: "POST",
+          path: "/projects/{id}/scratchpads/{padRef}/pin",
+          successStatus: 200,
+          operationId: "pinScratchpad",
+          tags: ["Scratchpads"],
+          summary: "Pin a custom scratchpad at a position in the briefing, or unpin it",
+        })
+        .input(pinScratchpadInputSchema)
+        .output(scratchpadChangeOutputSchema),
+
+      archive: base
+        .route({
+          method: "POST",
+          path: "/projects/{id}/scratchpads/{padRef}/archive",
+          successStatus: 200,
+          operationId: "archiveScratchpad",
+          tags: ["Scratchpads"],
+          summary:
+            "Archive a custom scratchpad at an expected revision; its history stays readable",
+        })
+        .input(archiveScratchpadInputSchema)
+        .output(scratchpadChangeOutputSchema),
+
+      notes: {
+        list: base
+          .route({
+            method: "GET",
+            path: "/projects/{id}/scratchpads/{padRef}/notes",
+            successStatus: 200,
+            operationId: "listScratchpadNotes",
+            tags: ["Scratchpads"],
+            summary: "List a scratchpad's notes, newest first",
+          })
+          .input(listScratchpadNotesInputSchema)
+          .output(scratchpadNotePageSchema),
+
+        append: base
+          .route({
+            method: "POST",
+            path: "/projects/{id}/scratchpads/{padRef}/notes",
+            successStatus: 200,
+            operationId: "appendScratchpadNote",
+            tags: ["Scratchpads"],
+            summary:
+              "Append an attributed note to a scratchpad, or return the one added with this ID",
+          })
+          .input(appendScratchpadNoteInputSchema)
+          .output(appendScratchpadNoteOutputSchema),
+      },
+
+      revisions: base
+        .route({
+          method: "GET",
+          path: "/projects/{id}/scratchpads/{padRef}/revisions",
+          successStatus: 200,
+          operationId: "listScratchpadRevisions",
+          tags: ["Scratchpads"],
+          summary: "List a scratchpad's revisions, newest first",
+        })
+        .input(listScratchpadRevisionsInputSchema)
+        .output(scratchpadRevisionPageSchema),
+    },
+
+    briefing: base
+      .route({
+        method: "GET",
+        path: "/projects/{id}/briefing",
+        successStatus: 200,
+        operationId: "getProjectBriefing",
+        tags: ["Scratchpads"],
+        summary: "Read the Project plan, active threads and pinned scratchpads in one snapshot",
+      })
+      .input(getProjectBriefingInputSchema)
+      .output(projectBriefingSchema),
   },
 };
 

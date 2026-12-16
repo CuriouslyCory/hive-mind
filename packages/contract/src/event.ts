@@ -29,6 +29,12 @@ import {
 } from "./plan.ts";
 import { MAX_COLLECTION_BATCH_PATHS, scopeValueSchema } from "./scope.ts";
 import {
+  MAX_PINNED_SCRATCHPADS,
+  scratchpadKeySchema,
+  scratchpadRevisionSchema,
+  scratchpadTitleSchema,
+} from "./scratchpad.ts";
+import {
   agentNameSchema,
   gitCommitSchema,
   sessionIntentSchema,
@@ -69,6 +75,10 @@ export const SESSION_UPDATE_FIELDS = [
   "gitCommit",
   "status",
 ] as const;
+
+export const SCRATCHPAD_UPDATE_FIELDS = ["title", "purpose", "body", "links"] as const;
+
+const pinnedPositionSchema = z.int().min(1).max(MAX_PINNED_SCRATCHPADS).nullable();
 
 export const ADR_SYNC_CHANGE_KINDS = ["added", "restored", "updated", "removed"] as const;
 
@@ -210,6 +220,34 @@ const eventPayloads = {
     changes: z.array(adrSyncChangeSchema).max(MAX_ADR_SYNC_EVENT_CHANGES),
     truncated: z.boolean(),
   }),
+  "scratchpad.created": z.strictObject({
+    scratchpadId: idSchema,
+    key: scratchpadKeySchema,
+    title: scratchpadTitleSchema,
+    pinnedPosition: pinnedPositionSchema,
+  }),
+  "scratchpad.updated": z.strictObject({
+    scratchpadId: idSchema,
+    key: scratchpadKeySchema,
+    revision: scratchpadRevisionSchema,
+    fields: z.array(z.enum(SCRATCHPAD_UPDATE_FIELDS)).min(1).max(SCRATCHPAD_UPDATE_FIELDS.length),
+  }),
+  "scratchpad.pin_changed": z.strictObject({
+    scratchpadId: idSchema,
+    key: scratchpadKeySchema,
+    from: pinnedPositionSchema,
+    to: pinnedPositionSchema,
+  }),
+  "scratchpad.archived": z.strictObject({
+    scratchpadId: idSchema,
+    key: scratchpadKeySchema,
+    revision: scratchpadRevisionSchema,
+  }),
+  "scratchpad.note_appended": z.strictObject({
+    scratchpadId: idSchema,
+    key: scratchpadKeySchema,
+    noteId: idSchema,
+  }),
 } as const;
 
 export type EventType = keyof typeof eventPayloads;
@@ -264,6 +302,11 @@ export const knownEventSchema = z.discriminatedUnion("type", [
   eventVariant("scope.coverage_lost"),
   eventVariant("adr.reserved"),
   eventVariant("adr.synced"),
+  eventVariant("scratchpad.created"),
+  eventVariant("scratchpad.updated"),
+  eventVariant("scratchpad.pin_changed"),
+  eventVariant("scratchpad.archived"),
+  eventVariant("scratchpad.note_appended"),
 ]);
 
 export type KnownEvent = z.infer<typeof knownEventSchema>;

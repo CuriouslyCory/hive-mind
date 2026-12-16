@@ -35,7 +35,7 @@ export function affectsPlan(
   scope: { planId: string; taskIds?: readonly string[]; sessionIds?: readonly string[] },
 ): boolean {
   if (!isKnownEventType(event.type)) return true;
-  if (event.type.startsWith("adr.")) return false;
+  if (event.type.startsWith("adr.") || event.type.startsWith("scratchpad.")) return false;
   if (event.planId === scope.planId) return true;
   if (event.taskId !== null && scope.taskIds?.includes(event.taskId)) return true;
   if (event.type === "session.attached" && previousPlanId(event) === scope.planId) return true;

@@ -11,6 +11,7 @@ import {
 } from "@hivemind/contract";
 import { sendJson, sendOrpcError } from "./api-server.ts";
 import { createFakeAdrs, type FakeAdrs } from "./fake-adrs.ts";
+import { createFakeScratchpads, type FakeScratchpads } from "./fake-scratchpads.ts";
 
 export type FakeOwner = { kind: "user"; userId: string } | { kind: "key"; keyId: string };
 
@@ -113,6 +114,7 @@ export interface FakeCoordination {
   collections: Map<string, CollectionRow>;
   events: EventRow[];
   adrs: FakeAdrs;
+  scratchpads: FakeScratchpads;
   handle(request: CoordinationRequest, response: ServerResponse): void | Promise<void>;
 }
 
@@ -244,6 +246,82 @@ export function createFakeCoordination(): FakeCoordination {
     return stored === fingerprint ? "replay" : "conflict";
   };
   const adrs = createFakeAdrs(replay);
+  const scratchpads = createFakeScratchpads(replay, {
+    planLink(projectId, planRef) {
+      const plan = [...plans.values()].find(
+        (row) => row.projectId === projectId && (row.id === planRef || row.key === planRef),
+      );
+      return plan ? { kind: "plan", planId: plan.id, planKey: plan.key } : undefined;
+    },
+    projectPlan(projectId) {
+      const open = [...plans.values()].filter(
+        (plan) =>
+          plan.projectId === projectId && ["active", "paused", "draft"].includes(plan.status),
+      );
+      const openIds = new Set(open.map((plan) => plan.id));
+      return {
+        kind: "project_plan",
+        asOf: now(),
+        plans: { items: open.map((plan) => planDto(plan, false)), complete: true },
+        blockers: {
+          items: [...tasks.values()]
+            .filter((task) => openIds.has(task.planId) && task.status === "blocked")
+            .map(taskDto),
+          complete: true,
+        },
+        decisions: {
+          items: events
+            .filter((event) => event.type === "plan.decision_recorded" && event.planId !== null)
+            .reverse()
+            .map((event) => ({
+              eventId: event.id,
+              planId: event.planId,
+              planKey: plans.get(event.planId as string)?.key ?? "PLAN-1",
+              text: String(event.payload.text),
+              actor: event.actor,
+              actorSessionId: event.actorSessionId,
+              createdAt: event.createdAt,
+            })),
+          complete: true,
+        },
+      };
+    },
+    activeThreads(projectId) {
+      const own = [...sessions.values()].filter((session) => session.projectId === projectId);
+      return {
+        kind: "active_threads",
+        asOf: now(),
+        threads: {
+          items: own.filter(live).map((session) => ({
+            groupBy: "session",
+            groupId: session.id,
+            sessions: [
+              {
+                session: sessionDto(session),
+                claims: {
+                  items: [...tasks.values()]
+                    .filter((task) => task.claim?.sessionId === session.id)
+                    .map(taskDto),
+                  complete: true,
+                },
+                declaredScopes: [...scopes.values()].filter(
+                  (scope) => scope.sessionId === session.id && scope.source === "declared",
+                ),
+                touchedScopeCount: [...scopes.values()].filter(
+                  (scope) => scope.sessionId === session.id && scope.source === "touched",
+                ).length,
+              },
+            ],
+          })),
+          complete: true,
+        },
+        handoffs: {
+          items: own.filter((session) => !live(session)).map(sessionDto),
+          complete: true,
+        },
+      };
+    },
+  });
 
   const handle = (request: CoordinationRequest, response: ServerResponse): void | Promise<void> => {
     const { method, projectId, parts, query, body, owner } = request;
@@ -271,6 +349,9 @@ export function createFakeCoordination(): FakeCoordination {
 
     const [group, ref, sub, subId, action] = parts;
     if (group === "adrs") return adrs.handle(request, response);
+    if (group === "scratchpads" || group === "briefing") {
+      return scratchpads.handle(request, response);
+    }
 
     if (group === "plans" && ref === undefined) {
       if (method === "GET") {
@@ -883,5 +964,5 @@ export function createFakeCoordination(): FakeCoordination {
     return notFound();
   };
 
-  return { plans, tasks, sessions, scopes, collections, events, adrs, handle };
+  return { plans, tasks, sessions, scopes, collections, events, adrs, scratchpads, handle };
 }

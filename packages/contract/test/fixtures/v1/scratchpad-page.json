@@ -1,0 +1,89 @@
+{
+  "items": [
+    {
+      "id": "01ff1d41-f8f7-58b7-b5b3-c15e7abaaa65",
+      "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "key": "active-threads",
+      "kind": "active_threads",
+      "title": "Active threads",
+      "purpose": "Live Sessions with their focus, claims, last heartbeat and Scopes, and recent handoffs. Derived when read.",
+      "writable": false,
+      "revision": 0,
+      "pinned": true,
+      "pinnedPosition": null,
+      "archivedAt": null,
+      "createdBy": null,
+      "updatedBy": null,
+      "updatedSessionId": null,
+      "createdAt": null,
+      "updatedAt": null
+    },
+    {
+      "id": "4aa2d05e-da42-566e-afdc-bd53ae1303e5",
+      "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "key": "project-plan",
+      "kind": "project_plan",
+      "title": "Project plan",
+      "purpose": "The team's overview of goals and priorities, shown with the current Plans, blockers and decisions.",
+      "writable": true,
+      "revision": 1,
+      "pinned": true,
+      "pinnedPosition": null,
+      "archivedAt": null,
+      "createdBy": {
+        "kind": "user",
+        "userId": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
+      },
+      "updatedBy": {
+        "kind": "user",
+        "userId": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
+      },
+      "updatedSessionId": null,
+      "createdAt": "2026-10-01T12:00:00.000Z",
+      "updatedAt": "2026-10-01T12:00:00.000Z"
+    },
+    {
+      "id": "f497d2a6-d49a-58a5-80dc-1b835890a4ee",
+      "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "key": "issues-backlog",
+      "kind": "issues_backlog",
+      "title": "Issues & backlog",
+      "purpose": "The ordered issue backlog. Reserved; not available yet.",
+      "writable": false,
+      "revision": 0,
+      "pinned": true,
+      "pinnedPosition": null,
+      "archivedAt": null,
+      "createdBy": null,
+      "updatedBy": null,
+      "updatedSessionId": null,
+      "createdAt": null,
+      "updatedAt": null
+    },
+    {
+      "id": "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e",
+      "projectId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "key": "release",
+      "kind": "custom",
+      "title": "Release checklist",
+      "purpose": "What has to be true before we cut 0.2.0.",
+      "writable": true,
+      "revision": 2,
+      "pinned": true,
+      "pinnedPosition": 1,
+      "archivedAt": null,
+      "createdBy": {
+        "kind": "user",
+        "userId": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
+      },
+      "updatedBy": {
+        "kind": "user",
+        "userId": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
+      },
+      "updatedSessionId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      "createdAt": "2026-10-01T12:00:00.000Z",
+      "updatedAt": "2026-10-01T12:05:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}

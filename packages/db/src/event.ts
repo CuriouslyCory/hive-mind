@@ -26,6 +26,8 @@ export type AdrSyncChange =
 
 export const MAX_ADR_SYNC_EVENT_CHANGES = 100;
 
+export type ScratchpadUpdateField = "title" | "purpose" | "body" | "links";
+
 export interface EventPayloads {
   "plan.created": { key: string; title: string; status: PlanStatus };
   "plan.updated": { title: string | null; bodyChanged: boolean };
@@ -79,6 +81,26 @@ export interface EventPayloads {
     changes: AdrSyncChange[];
     truncated: boolean;
   };
+  "scratchpad.created": {
+    scratchpadId: string;
+    key: string;
+    title: string;
+    pinnedPosition: number | null;
+  };
+  "scratchpad.updated": {
+    scratchpadId: string;
+    key: string;
+    revision: number;
+    fields: ScratchpadUpdateField[];
+  };
+  "scratchpad.pin_changed": {
+    scratchpadId: string;
+    key: string;
+    from: number | null;
+    to: number | null;
+  };
+  "scratchpad.archived": { scratchpadId: string; key: string; revision: number };
+  "scratchpad.note_appended": { scratchpadId: string; key: string; noteId: string };
 }
 
 export type EventType = keyof EventPayloads;
@@ -108,6 +130,11 @@ export const EVENT_PAYLOAD_VERSIONS: { readonly [T in EventType]: number } = {
   "scope.coverage_lost": 1,
   "adr.reserved": 1,
   "adr.synced": 1,
+  "scratchpad.created": 1,
+  "scratchpad.updated": 1,
+  "scratchpad.pin_changed": 1,
+  "scratchpad.archived": 1,
+  "scratchpad.note_appended": 1,
 };
 
 export const MAX_EVENT_DTO_BYTES = 64 * 1024;
