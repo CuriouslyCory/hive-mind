@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { HivemindApi } from "../client.ts";
 import type { CommandContext, CommandDefinition } from "../command.ts";
 import { isCliError } from "../errors.ts";
+import { codexProject } from "../hooks/codex.ts";
 import { launchWorker, processBirth } from "../hooks/process.ts";
 import { briefing, interval, synchronize } from "../hooks/session.ts";
 import {
@@ -16,7 +17,7 @@ import { bindingDirFor, findProjectConfig } from "../project-resolution.ts";
 
 class RecordingFailure extends Error {}
 
-function reason(error: unknown) {
+export function recordingFailure(error: unknown) {
   if (error instanceof RecordingFailure) return error.message;
   if (isCliError(error)) {
     if (error.exitCode === 3 || error.exitCode === 4) return "access-denied";
@@ -79,12 +80,20 @@ function applySignal(run: Run, input: HookSignal) {
   if (input.event !== "activity" || run.activities === 1) run.nextAt = 0;
 }
 
-async function record(context: CommandContext, store: RunStore, key: string, input?: HookSignal) {
+type AdapterSignal = Omit<HookSignal, "sequence"> & { sequence?: number };
+
+async function record(
+  context: CommandContext,
+  store: RunStore,
+  key: string,
+  signal?: AdapterSignal,
+) {
   const binding = await findProjectConfig({ cwd: context.cwd });
   if (!binding) throw new RecordingFailure("missing-binding");
   const projectId = binding.config.projectId;
   const target = digest(context.origin().origin, projectId, binding.dir);
   let run = await store.read();
+  const input = signal && { ...signal, sequence: signal.sequence ?? (run?.sequence ?? -1) + 1 };
   if (run && run.target !== target) throw new RecordingFailure("binding-changed");
   if (!input && (!run || run.worker !== process.pid)) throw new RecordingFailure("helper-replaced");
   if (run && input && run.pid !== input.pid) throw new RecordingFailure("different-process");
@@ -92,6 +101,7 @@ async function record(context: CommandContext, store: RunStore, key: string, inp
   if (!run) {
     if (!input) throw new RecordingFailure("missing-run");
     run = await newRun(input, target);
+    if (signal?.sequence === undefined && input.harness === "codex") run.adapter = "codex";
     await store.insert(run);
   }
   let api: HivemindApi;
@@ -103,7 +113,7 @@ async function record(context: CommandContext, store: RunStore, key: string, inp
     if (input && input.event === "end" && !run.principal) run.phase = "ignored";
     run.principal = principal;
   } catch (error) {
-    const failure = reason(error);
+    const failure = recordingFailure(error);
     if (!terminal(run) && (failure === "offline" || failure === "timeout" || !input)) {
       if (input) applySignal(run, input);
       run.degraded = failure;
@@ -123,7 +133,7 @@ async function record(context: CommandContext, store: RunStore, key: string, inp
   try {
     await synchronize({ ...context, cwd: binding.dir }, store, run, api, projectId, fresh);
   } catch (error) {
-    run.degraded = reason(error);
+    run.degraded = recordingFailure(error);
     run.nextAt = Date.now() + interval;
   }
   if (
@@ -170,6 +180,10 @@ async function watch(context: CommandContext, key: string) {
       (await processBirth(run.pid)) !== run.birth
     )
       return;
+    if (run.adapter === "codex") {
+      const project = await codexProject(context);
+      if (!project || (await project.disabled())) return;
+    }
     if (run.nextAt > Date.now() && run.nextAt <= Date.now() + interval) continue;
     try {
       await store.locked(async () => {
@@ -179,7 +193,7 @@ async function watch(context: CommandContext, key: string) {
         if (data.degraded === "access-denied") throw new RecordingFailure(data.degraded);
       });
     } catch (error) {
-      if (error instanceof RecordingFailure || reason(error) === "access-denied") return;
+      if (error instanceof RecordingFailure || recordingFailure(error) === "access-denied") return;
     }
   }
 }
@@ -194,6 +208,10 @@ async function callback(context: CommandContext) {
   } catch {
     throw new RecordingFailure("invalid-input");
   }
+  return recordSignal(context, input);
+}
+
+export async function recordSignal(context: CommandContext, input: AdapterSignal) {
   const binding = await findProjectConfig({ cwd: context.cwd });
   if (!binding) throw new RecordingFailure("missing-binding");
   const worktree = await bindingDirFor({ cwd: binding.dir });
@@ -225,7 +243,7 @@ export const hook: CommandDefinition = {
       if (data.degraded) context.report.warn(`Hook recording degraded (${data.degraded}).`);
       return { data, human: [JSON.stringify(data)] };
     } catch (error) {
-      const degraded = reason(error);
+      const degraded = recordingFailure(error);
       context.report.warn(`Hook recording degraded (${degraded}).`);
       return {
         data: { sessionId: null, status: "unavailable", degraded, briefing: null },

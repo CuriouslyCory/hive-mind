@@ -113,6 +113,8 @@ A change to the CLI that users will notice needs a changeset: run `pnpm changese
 
 ## Coordinating agents
 
+For automatic Session recording in a bound Project, run `hivemind harness install codex` with the current build, review the commands in Codex `/hooks` and run `hivemind harness doctor codex`. See [Codex CLI and T3 Code](docs/cli.md#codex-cli-and-t3-code) for setup, verification and opt-out. The example below uses manual Session commands.
+
 Each agent run records a Session in the repository's Project, claims the Tasks it works on and reports where in the tree it works. This is the local workflow against `pnpm dev`; [docs/cli.md](docs/cli.md#coordination-plans-tasks-sessions-and-scopes) has every command, option and exit code.
 
 ```bash

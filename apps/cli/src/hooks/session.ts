@@ -18,14 +18,17 @@ export async function briefing(api: HivemindApi, projectId: string, sessionId: s
       key,
       title: redact(title).slice(0, 100),
     })),
-    liveSessions: status.liveSessions.map(({ session, claimCount, touchedScopeCount }) => ({
-      id: session.id,
-      agent: redact(session.agent),
-      status: session.status,
-      intent: redact(session.intent).slice(0, 100),
-      claimCount,
-      touchedScopeCount,
-    })),
+    liveSessions: status.liveSessions.map(
+      ({ session, claimCount, touchedScopeCount, declaredScopes }) => ({
+        id: session.id,
+        agent: redact(session.agent),
+        status: session.status,
+        intent: redact(session.intent).slice(0, 100),
+        claimCount,
+        touchedScopeCount,
+        declaredScopes: declaredScopes.map((scope) => redact(scope.value)),
+      }),
+    ),
     myClaims: status.myClaims.map(({ id, status }) => ({ id, status })),
     recentTerminalSessions: status.recentTerminalSessions.map(({ id, status }) => ({ id, status })),
     overlaps: status.overlaps.map(({ sessionId, otherSessionId, kind, scope, otherScope }) => ({
