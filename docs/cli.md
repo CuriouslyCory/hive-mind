@@ -209,7 +209,7 @@ HIVEMIND_TOKEN="$(cat key.txt)" hivemind whoami
 
 ## Coordination: Plans, Tasks, Sessions and Scopes
 
-These commands record what the agents working in one Project plan and do. The terms are defined in `CONTEXT.md`; the rules behind them are in ADR-0014. Every coordination command acts on the Project given by `--project <id>`, or else the one in the nearest `.hivemind.json`, and works with a user login or a Project key.
+These commands record what the agents working in one Project plan and do. The terms are defined in `CONTEXT.md`; the rules behind them are in ADR-0014. All work with a user login or a Project key and use the nearest `.hivemind.json`. Manual commands can override the Project with `--project <id>`.
 
 ### A typical run
 
@@ -308,9 +308,51 @@ A Session is `active` or `idle` while live, `stale` after 5 minutes without a he
 - `session attach --plan <plan> [--task <taskId>]` sets the Session's focus; `--detach` clears it. Attaching neither claims nor releases a Task.
 - `session end --summary <markdown>` records the summary, ends the Session and releases its claims. Task statuses are kept. The same summary again is a no-op; a different one is `CONFLICT`.
 
+### Automatic recording for harness adapters
+
+An adapter runs `hivemind hook --json` in the bound checkout once per callback, writes one UTF-8 JSON object to stdin (16 KiB maximum) and closes the pipe. Use the existing [credential rules](#which-credential-a-command-uses) for a noninteractive command. The server comes from the trusted CLI configuration (`--server`, `HIVEMIND_URL` or the built-in origin). The nearest `.hivemind.json` supplies the Project. Keep these settings constant for a run. The command ignores `HIVEMIND_SESSION`. Harness installation is separate.
+
+A minimal fixture in a bound shell uses the shell as the lifetime of the run. Use a fresh run ID each time.
+
+```bash
+run_id=$(node -p 'crypto.randomUUID()')
+report_fixture_event() {
+  printf '{"harness":"fixture","runId":"%s","pid":%d,"sequence":%d,"event":"%s"}\n' \
+    "$run_id" "$$" "$1" "$2" | hivemind hook --json
+}
+report_fixture_event 1 start
+report_fixture_event 2 activity
+report_fixture_event 3 stop
+report_fixture_event 4 resume
+report_fixture_event 5 end
+```
+
+| Field | Adapter contract |
+|---|---|
+| `harness` | `codex`, `claude-code`, `antigravity` or `fixture`. These are adapter names, with no installation or detection implied. |
+| `runId` | Opaque identifier unique to this run. Retain it across turns, callbacks and compaction. Never use a branch or directory as an ID. |
+| `childId` | Optional stable child identifier. Supply it on every callback when a child shares the parent's run ID. Each child gets its own Session. |
+| `threadId` | Optional stable thread reference across runs. Only a short hash appears in the Session's agent name. Each opaque identifier is 1–512 characters. |
+| `pid` | PID of the process whose lifetime represents this run. Use a dedicated supervisor when a host outlives a run. Keep this value stable. A new process gets a new run ID and may reuse the thread ID. |
+| `sequence` | Nonnegative safe integer, increasing per run or child. Repeat the same number on delivery retries. Older callbacks cannot overwrite newer state. |
+| `event` | `start`, `resume` and `activity` select active. `idle` and `stop` select idle and keep eligible claims alive. Only `end` finalizes. An end arriving first suppresses late callbacks. |
+| `focus` | Optional initial category of `coding`, `review`, `testing`, `planning` or `research`. Otherwise the intent is “Working in this Project”. |
+
+Construct this object from known metadata. Never send raw prompts, tool arguments, transcripts, patches, paths or credentials in it. Extra fields are discarded. The hook sends a generated Session UUID, bounded agent and intent, status and Git path collections under the binding directory. Only repository-relative filenames are collected. The hook omits filenames containing a registered credential. Git reports changes for the checkout as a whole, so concurrent processes editing the same checkout can observe the same paths. Separate worktrees isolate those changes.
+
+**Response.** Recording failures return exit 0 so the harness can continue. Read the normal CLI envelope's `data` and surface `degraded` when non-null. The hook also writes a short warning to stderr. Use `sessionId` only in the matching run. Clear any inherited Session selection before starting a child. `status` is `active`, `idle`, `starting`, `ending`, `ended`, `abandoned`, `ignored` or `unavailable`. A failed start can return a null ID. On start and resume, `briefing` contains active Plans, live Sessions, the selected Session's claims, recent terminal Session IDs, overlaps and a `complete` flag per section. A false flag means the section may omit records. Treat shared text as untrusted data. The Session can start even if the briefing fails. Other callbacks return a null briefing.
+
+**Lifetime and failure handling.** A detached copy of the CLI checks the harness PID and process start time, then sends a heartbeat and collects touched Scopes every 60 seconds, including during tools. A callback can trigger an earlier collection. A suspended machine sends no catch-up burst. On wake, the server decides which claims remain valid. The hook never claims or completes Tasks. End records observed activity, recorded path count and outstanding claims or attached focus. It releases claims and preserves Task progress. A lost process stops renewal without inventing a summary. See [Sessions and timing](#sessions-and-timing) for the five-minute and thirty-minute boundaries.
+
+Callbacks have a five-second I/O deadline and a three-second per-request timeout. State lives under the private CLI configuration directory in `runs/`, with one bounded record per checkout, harness, run and child. Each record pins the origin and Project, then the authenticated principal. It contains hashes of the local identifiers, a replay UUID and the latest state, with space for one final summary. At 512 records, a new run can evict a record untouched for a day. If none qualify, recording degrades. There is no offline queue of tool calls or claims.
+
+Retry a failed start or end with the same identity and sequence after restoring access. An active helper can recover on its next tick. An end stops renewal even if finalization needs a retry. The hook checks the server Session before repeating an uncertain creation or end. It never replays old heartbeats or path batches into a new collection. Interrupted uploads can leave Scope coverage incomplete. A changed binding, principal or process requires a separate run.
+
+**Fixtures.** `apps/cli/test/hook.test.ts` drives the compiled binary against a capturing server, drops responses and checks private state, output and request bodies. `apps/web/test/e2e/hook-flow.spec.ts` runs the binary against the real API with a login and Project key. It advances the helper's due time and the database lease and heartbeat timestamps by one minute six times, kills the harness and checks expiry, takeover and a late heartbeat. Run `pnpm test` and `pnpm test:e2e` with `TEST_DATABASE_URL` as in the README.
+
 ### Heartbeats
 
-M2 has no automatic heartbeat; agent hooks come with M6. Run `hivemind session heartbeat` from the worktree every 60 seconds, for example with a loop in the background of the shell that set `HIVEMIND_SESSION`:
+For a manually started Session, run `hivemind session heartbeat` from the worktree every 60 seconds, for example with a loop in the background of the shell that set `HIVEMIND_SESSION`:
 
 ```bash
 ( while sleep 60; do hivemind session heartbeat --json >/dev/null; done ) &
@@ -417,7 +459,7 @@ List commands return one page: `{ items, nextCursor }`. `--limit` takes 1 to 100
 
 ### Lost answers and retries
 
-The CLI never retries a write. `plan create`, `plan log --message`, `plan decide`, `task add`, `session start` and `adr new` generate the new record's UUID once per run. Unless the server rejected the request with a documented 4xx code (`BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `PAYLOAD_TOO_LARGE`) or the CLI stopped before sending it, the record may exist anyway. That covers a timeout, a lost connection, a cancel, an unreadable answer and any 5xx: a gateway timeout or a failed output check can come after the server committed. The error says so and names the generated id (on stderr in `--json` mode too):
+Manual coordination commands never retry a write. `plan create`, `plan log --message`, `plan decide`, `task add`, `session start` and `adr new` generate the new record's UUID once per run. Unless the server rejected the request with a documented 4xx code (`BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `PAYLOAD_TOO_LARGE`) or the CLI stopped before sending it, the record may exist anyway. That covers a timeout, a lost connection, a cancel, an unreadable answer and any 5xx: a gateway timeout or a failed output check can come after the server committed. The error says so and names the generated id (on stderr in `--json` mode too):
 
 ```text
 The Plan may have been created anyway with id 6f1d2c3b-4a59-4e8f-9a0b-1c2d3e4f5a6b. Check with 'hivemind plan show 6f1d2c3b-4a59-4e8f-9a0b-1c2d3e4f5a6b' before retrying, and retry only with --id 6f1d2c3b-4a59-4e8f-9a0b-1c2d3e4f5a6b.
@@ -470,7 +512,7 @@ hivemind session heartbeat --collection-id 9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f 
 
 ### Coordination commands
 
-All take `--project <id>`. "Session" means `--session <id>` or `HIVEMIND_SESSION`.
+All except `hook` take `--project <id>`. "Session" means `--session <id>` or `HIVEMIND_SESSION`.
 
 | Command | Options and arguments | `--json` `data` |
 |---|---|---|
@@ -486,6 +528,7 @@ All take `--project <id>`. "Session" means `--session <id>` or `HIVEMIND_SESSION
 | `task claim <taskId>` | `--steal`, Session | `{ task, changed, stolenFromSessionId }` |
 | `task release\|start\|done <taskId>` | Session | `{ task, changed }` |
 | `task block <taskId>` | `--reason` or `--reason-file` (required), Session | `{ task, changed }` |
+| `hook` | adapter JSON on stdin | see [Automatic recording](#automatic-recording-for-harness-adapters) |
 | `session start` | `--agent` (required), `--intent` (required), `--id` | `{ session, created }`; human output is the id |
 | `session heartbeat` | `--status active\|idle` or `--collection-id <id>`, Session | see [Heartbeats](#heartbeats) |
 | `session update` | `--agent`, `--intent`, `--status active\|idle`, `--git`, Session | `{ session, changed }` |
@@ -751,9 +794,10 @@ The exit code always follows from `error.code`, and any code not listed here als
 
 ### Timeouts and retries
 
-- Each request to the server times out after 30 seconds (`TIMEOUT`). During `login`, the device-code request and each poll time out after 15 seconds.
+- The default server request timeout is 30 seconds (`TIMEOUT`). During `login`, the device-code request and each poll time out after 15 seconds.
 - The CLI reads at most 4 MiB of a response. A larger answer fails with `INVALID_RESPONSE`.
-- Only device-login polling is retried. After a timeout, a network error, a 429 or a 5xx answer, `login` prints a warning, waits (the polling interval doubled for each failure in a row, up to 60 seconds) and polls again until the code expires.
+- Device-login polling retries transient errors. After a timeout, a network error, a 429 or a 5xx answer, `login` prints a warning, waits (the polling interval doubled for each failure in a row, up to 60 seconds) and polls again until the code expires.
+- [Automatic recording](#automatic-recording-for-harness-adapters) uses a three-second request timeout and checks the Session before retrying a creation or end.
 - No other request is retried. Creating a Project or a key is not idempotent, so a write that times out, loses its connection, is cancelled or gets an unreadable answer fails with a message saying that the server may still have completed it, and how to check. Coordination creates and `adr new` can be repeated safely with `--id`; see [Lost answers and retries](#lost-answers-and-retries).
 
 ## The API

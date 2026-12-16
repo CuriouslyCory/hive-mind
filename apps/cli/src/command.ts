@@ -25,6 +25,7 @@ export interface CommandResult<T = unknown> {
 }
 
 export interface ApiRequestOptions {
+  signal?: AbortSignal;
   auth?: "required" | "none";
   credential?: ResolvedCredential;
   timeoutMs?: ApiClientOptions["timeoutMs"];
@@ -47,7 +48,7 @@ export interface CommandContext {
   readonly signal: AbortSignal;
   readonly report: Reporter;
   readonly prompt: Prompter;
-  readStdin(maxBytes: number): Promise<Uint8Array | null>;
+  readStdin(maxBytes: number, signal?: AbortSignal): Promise<Uint8Array | null>;
   origin(): ResolvedOrigin;
   credentials(): CredentialManager;
   credential(): Promise<ResolvedCredential>;

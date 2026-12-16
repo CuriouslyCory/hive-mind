@@ -20,7 +20,7 @@ export interface GitRunResult {
 
 export function runGit(
   args: readonly string[],
-  options: { cwd: string; env: Env; maxBytes?: number },
+  options: { cwd: string; env: Env; maxBytes?: number; signal?: AbortSignal },
 ): Promise<GitRunResult> {
   return new Promise((resolveResult) => {
     execFile(
@@ -30,6 +30,7 @@ export function runGit(
         cwd: options.cwd,
         encoding: "buffer",
         timeout: GIT_TIMEOUT_MS,
+        signal: options.signal,
         maxBuffer: options.maxBytes ?? MAX_SMALL_OUTPUT_BYTES,
         env: {
           PATH: options.env.PATH,
@@ -72,8 +73,12 @@ function singleLine(stdout: Buffer): string | null {
   return text === "" || text.includes("\n") ? null : text;
 }
 
-export async function gitWorktreeRoot(cwd: string, env: Env): Promise<string | null> {
-  const result = await runGit(["rev-parse", "--show-toplevel"], { cwd, env });
+export async function gitWorktreeRoot(
+  cwd: string,
+  env: Env,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const result = await runGit(["rev-parse", "--show-toplevel"], { cwd, env, signal });
   return result.ok ? singleLine(result.stdout) : null;
 }
 
@@ -156,13 +161,18 @@ export type TouchedPathsResult =
   | { available: true; root: string; selection: TouchedPathSelection }
   | { available: true; root: string; failure: string };
 
-export async function collectTouchedPaths(cwd: string, env: Env): Promise<TouchedPathsResult> {
-  const root = await gitWorktreeRoot(cwd, env);
+export async function collectTouchedPaths(
+  cwd: string,
+  env: Env,
+  signal?: AbortSignal,
+): Promise<TouchedPathsResult> {
+  const root = await gitWorktreeRoot(cwd, env, signal);
   if (root === null) return { available: false };
   const status = await runGit(["status", "--porcelain=v1", "-z", "--untracked-files=all"], {
     cwd,
     env,
     maxBytes: MAX_STATUS_BYTES,
+    signal,
   });
   if (!status.ok)
     return { available: true, root, failure: `git status failed (${status.failure})` };

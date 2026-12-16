@@ -411,7 +411,10 @@ async function readStream(
     }
   } finally {
     if (onAbort) signal.removeEventListener("abort", onAbort);
-    if (!done) iterator.return?.().catch(() => undefined);
+    if (!done) {
+      iterator.return?.().catch(() => undefined);
+      if ("destroy" in stream && typeof stream.destroy === "function") stream.destroy();
+    }
   }
   return Buffer.concat(chunks);
 }
@@ -444,7 +447,7 @@ function createContext(
     signal,
     report: createReporter(runtime.stderr),
     prompt: createPrompter({ stdin: runtime.stdin, stderr: runtime.stderr, interactive, signal }),
-    readStdin: (maxBytes) => readStream(runtime.stdin, maxBytes, signal),
+    readStdin: (maxBytes, inputSignal = signal) => readStream(runtime.stdin, maxBytes, inputSignal),
     origin() {
       origin ??= resolveOrigin({ flag: parsed.server, env: runtime.env });
       return origin;
@@ -483,7 +486,7 @@ function createContext(
         credential,
         fetch: runtime.fetch,
         timeoutMs: options.timeoutMs,
-        signal,
+        signal: options.signal ?? signal,
       });
     },
   };

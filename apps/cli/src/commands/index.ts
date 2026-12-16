@@ -1,5 +1,6 @@
 import type { CommandDefinition } from "../command.ts";
 import { adrList, adrNew, adrShow, adrStatus, adrSupersede, adrSync } from "./adr.ts";
+import { hook } from "./hook.ts";
 import { init } from "./init.ts";
 import { keyCreate, keyList, keyRevoke } from "./key.ts";
 import { login } from "./login.ts";
@@ -38,6 +39,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   keyList,
   keyRevoke,
   status,
+  hook,
   planList,
   planShow,
   planCreate,
