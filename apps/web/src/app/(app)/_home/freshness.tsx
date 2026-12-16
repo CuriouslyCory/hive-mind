@@ -2,21 +2,24 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { Button } from "../../../design-system/button";
 import { shortDuration } from "./format";
 import { createHomeFreshness, type HomeFreshnessSnapshot } from "./freshness-controller";
 
-export type FreshnessState = "live" | "updating" | "offline";
+export type FreshnessState = "live" | "updating" | "offline" | "paused";
 
 export const FRESHNESS_WORDS: Record<FreshnessState, string> = {
   live: "Live",
   updating: "Live",
   offline: "Offline",
+  paused: "Updates paused",
 };
 
 const SERVER_SNAPSHOT: HomeFreshnessSnapshot = { online: true, receivedAt: null };
 
 export function Freshness({ asOf }: { asOf: string }) {
   const router = useRouter();
+  const [paused, setPaused] = useState(false);
   const [refreshing, startTransition] = useTransition();
   const [freshness] = useState(() =>
     createHomeFreshness({ refresh: () => startTransition(() => router.refresh()) }),
@@ -37,22 +40,37 @@ export function Freshness({ asOf }: { asOf: string }) {
   }, [freshness, refreshing]);
 
   useEffect(() => {
+    if (paused) return;
     freshness.start();
     return () => freshness.stop();
-  }, [freshness]);
+  }, [freshness, paused]);
 
   useEffect(() => {
+    if (paused) return;
     void receivedAt;
     setNow(Date.now());
     const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(clock);
-  }, [receivedAt]);
+  }, [receivedAt, paused]);
 
-  const state: FreshnessState = !online ? "offline" : refreshing ? "updating" : "live";
+  const state: FreshnessState = paused
+    ? "paused"
+    : !online
+      ? "offline"
+      : refreshing
+        ? "updating"
+        : "live";
   const age =
     now === null || receivedAt === null ? null : Math.max(0, Math.round((now - receivedAt) / 1000));
 
-  return <FreshnessView state={state} asOf={asOf} ageSeconds={age} />;
+  return (
+    <>
+      <FreshnessView state={state} asOf={asOf} ageSeconds={paused ? null : age} />
+      <Button size="sm" onClick={() => setPaused(!paused)}>
+        {paused ? "Resume updates" : "Pause updates"}
+      </Button>
+    </>
+  );
 }
 
 export function FreshnessView({

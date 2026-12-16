@@ -2,15 +2,21 @@ import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Alert, Badge, Button, Cell, type CellTone } from "../../../design-system";
-import { homeHref } from "../../../server/dashboard/home-params";
 import type { HomeDashboard, HomeParams } from "../../../server/dashboard/home-types";
 import { projectPath } from "../_components/paths";
 import { Breadcrumb } from "../_shell/breadcrumb";
-import { FilterInput } from "./filter-input";
-import { homeRoute, listCount, plural, RANGE_TEXT, sessionName } from "./format";
+import { ClearFilters, FilterInput, FilterStatus, ViewTitle } from "./filter-input";
+import {
+  filterStatusText,
+  HOME_VIEW_TITLES,
+  homeRoute,
+  listCount,
+  plural,
+  RANGE_TEXT,
+  sessionName,
+} from "./format";
 import { Freshness } from "./freshness";
 import { Activity, Agents, Decisions, HotPaths, Throughput } from "./insights";
-import { NavTabs } from "./nav-tabs";
 import { NeedsAttention, PlansSection, SessionsSection } from "./sections";
 
 export function HomeView({ dashboard }: { dashboard: HomeDashboard }) {
@@ -22,7 +28,8 @@ export function HomeView({ dashboard }: { dashboard: HomeDashboard }) {
         <ProjectsRail dashboard={dashboard} />
         <div className="home-main">
           <MainHeading dashboard={dashboard} />
-          <FilterRow params={params} />
+          <FilterRow params={params} hasProjects={dashboard.projects.total > 0} />
+          <FilterStatus filterKey={filterKey(params)} text={filterStatusText(dashboard)} />
           {dashboard.projects.total === 0 ? (
             <NoProjects />
           ) : (
@@ -61,8 +68,6 @@ export function HomeView({ dashboard }: { dashboard: HomeDashboard }) {
   );
 }
 
-const LIST_NAMES = { plans: "Plans", sessions: "Sessions" } as const;
-
 export function HomeBreadcrumb({ params }: { params: HomeParams }) {
   return (
     <Breadcrumb
@@ -71,7 +76,7 @@ export function HomeBreadcrumb({ params }: { params: HomeParams }) {
           ? [{ label: "Dashboard" }]
           : [
               { label: "Dashboard", href: homeRoute(params, { view: "home" }) },
-              { label: LIST_NAMES[params.view] },
+              { label: HOME_VIEW_TITLES[params.view] },
             ]
       }
     />
@@ -100,9 +105,7 @@ function RailLink({
         data-selected={selected || undefined}
       >
         <span className="home-rail-text">
-          <span className="home-rail-name" title={name}>
-            {name}
-          </span>
+          <span className="home-rail-name">{name}</span>
           <span className="home-rail-sub">{sub}</span>
         </span>
         {buzzing > 0 ? (
@@ -184,7 +187,7 @@ function MainHeading({ dashboard }: { dashboard: HomeDashboard }) {
             ? `${selected.organizationName} · Project`
             : `Signed in as ${dashboard.viewer.name}`}
         </p>
-        <h1 className="home-title">{title}</h1>
+        <ViewTitle view={params.view} title={title} />
         <p className="home-meta">{meta}</p>
       </div>
       <div className="home-heading-actions">
@@ -210,34 +213,39 @@ function hasFilters(params: HomeParams): boolean {
 
 const RANGE_REGIONS = "home-throughput home-agents home-hot-paths";
 
-function FilterRow({ params }: { params: HomeParams }) {
+function filterKey(params: HomeParams): string {
+  return [params.view, params.projectId, params.q, params.planTab, params.sessionTab].join("\n");
+}
+
+function FilterRow({ params, hasProjects }: { params: HomeParams; hasProjects: boolean }) {
   return (
     <div className="home-filter-row">
       <FilterInput params={params} />
       {hasFilters(params) ? (
-        <Button
-          variant="quiet"
-          icon="close"
+        <ClearFilters
           href={homeRoute(params, { q: "", projectId: null, planTab: "all", sessionTab: "active" })}
-        >
-          Clear filters
-        </Button>
+        />
       ) : null}
-      {params.view === "home" ? (
+      {params.view === "home" && hasProjects ? (
         <div className="home-range">
           <span id="home-range-label" className="home-eyebrow">
             History
           </span>
-          <NavTabs
-            aria-labelledby="home-range-label"
-            controls={RANGE_REGIONS}
-            value={params.range}
-            items={(["24h", "7d", "30d"] as const).map((range) => ({
-              value: range,
-              label: RANGE_TEXT[range].tab,
-              href: homeHref(params, { range }),
-            }))}
-          />
+          <nav aria-labelledby="home-range-label" className="hm-tabs">
+            {(["24h", "7d", "30d"] as const).map((range) => (
+              <Link
+                key={range}
+                href={homeRoute(params, { range })}
+                replace
+                scroll={false}
+                className="hm-tab"
+                aria-current={range === params.range ? "true" : undefined}
+                aria-controls={RANGE_REGIONS}
+              >
+                {RANGE_TEXT[range].tab}
+              </Link>
+            ))}
+          </nav>
         </div>
       ) : null}
     </div>
@@ -313,7 +321,10 @@ function SummaryCells({ dashboard }: { dashboard: HomeDashboard }) {
       label: "Overlaps",
       value: counts.overlaps,
       tone: counts.overlaps > 0 ? "danger" : "neutral",
-      action: "Show overlapping Sessions",
+      action:
+        dashboard.sessions.counts.overlap > 0
+          ? "Show overlapping Sessions"
+          : "Show active Sessions",
       to: homeRoute(params, {
         view: "sessions",
         sessionTab: dashboard.sessions.counts.overlap > 0 ? "overlap" : "active",
@@ -324,12 +335,9 @@ function SummaryCells({ dashboard }: { dashboard: HomeDashboard }) {
     <ul className="home-cells" aria-label="Summary">
       {cells.map((cell) => (
         <li key={cell.label}>
-          <Link
-            className="home-cell-link"
-            href={cell.to}
-            aria-label={`${cell.label}: ${cell.value}. ${cell.action}`}
-          >
+          <Link className="home-cell-link" href={cell.to}>
             <Cell label={cell.label} value={cell.value} tone={cell.tone} />
+            <span className="hm-sr-only">{cell.action}</span>
           </Link>
         </li>
       ))}

@@ -731,6 +731,23 @@ describe("createProjectEventStream", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("coalesces events and periodic refreshes while paused without stopping the stream", async () => {
+    let paused = true;
+    const { server, refresh, stream } = setup({ canRefresh: () => !paused });
+    stream.start();
+    await flush();
+    server.last.send(eventMessage(makeEvent(101, 1)));
+    await flush();
+    await advance(120_000);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(stream.getSnapshot().cursor).toBe(cursorAt(101, 1));
+    paused = false;
+    stream.invalidate();
+    await flush();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    stream.close();
+  });
+
   it("defers refreshes while hidden and reconciles when visible again", async () => {
     const { server, doc, refresh, stream } = setup();
     stream.start();

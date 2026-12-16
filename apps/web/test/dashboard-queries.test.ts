@@ -976,7 +976,7 @@ describeDb("dashboard queries", () => {
       expect(html).toContain("Reserved title");
       expect(html).toContain('<a href="/x?status=superseded">Superseded</a>');
       expect(html).toContain('<a href="/x">All</a>');
-      expect(html).toContain('<strong aria-current="page">Accepted</strong>');
+      expect(html).toContain('<a aria-current="page" href="/x?status=accepted">Accepted</a>');
       expect(html).toContain("<td>&lt;img src=x onerror=alert(1)&gt;</td>");
       expect(html).not.toMatch(/<img/i);
     });

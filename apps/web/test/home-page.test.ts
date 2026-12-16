@@ -5,6 +5,7 @@ import {
   attentionDetail,
   attributionLabel,
   eventPredicate,
+  filterStatusText,
   listCount,
   statDelta,
   throughputSummary,
@@ -38,7 +39,9 @@ function text(html: string): string {
 
 function links(html: string): Array<Record<string, string>> {
   return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((match) => {
-    const attributes: Record<string, string> = { text: text(match[2] ?? "") };
+    const attributes: Record<string, string> = {
+      text: text((match[2] ?? "").replaceAll("</p>", " ")),
+    };
     for (const attribute of (match[1] ?? "").matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) {
       const key = attribute[1];
       if (key) attributes[key] = (attribute[2] ?? "").replaceAll("&amp;", "&");
@@ -102,10 +105,10 @@ describe("the home view", () => {
   });
 
   it("links each summary cell to the list it summarizes", () => {
-    expect(hrefOf(html, /^Active Plans: 3\./)).toBe("/?view=plans&plans=active");
-    expect(hrefOf(html, /^Buzzing: 2\./)).toBe("/?view=sessions");
-    expect(hrefOf(html, /^Tasks done: 23\./)).toBe("/?view=plans&plans=done");
-    expect(hrefOf(html, /^Overlaps: 1\./)).toBe("/?view=sessions&sessions=overlap");
+    expect(hrefOf(html, /^Active Plans 3 Show/)).toBe("/?view=plans&plans=active");
+    expect(hrefOf(html, /^Buzzing 2 Show/)).toBe("/?view=sessions");
+    expect(hrefOf(html, /^Tasks done 23 Show/)).toBe("/?view=plans&plans=done");
+    expect(hrefOf(html, /^Overlaps 1 Show/)).toBe("/?view=sessions&sessions=overlap");
   });
 
   it("shows overlaps with a link to the overlapping Sessions", () => {
@@ -169,7 +172,11 @@ describe("the home view", () => {
     );
   });
 
-  it("ties the History tabs to the sections the range changes", () => {
+  it("keeps the filter status empty until the filter changes", () => {
+    expect(html).toMatch(/<p role="status" class="home-sr-only"[^>]*><\/p>/);
+  });
+
+  it("ties the History links to the sections the range changes", () => {
     expect(html).toContain('aria-controls="home-throughput home-agents home-hot-paths"');
     for (const id of ["home-throughput", "home-agents", "home-hot-paths"]) {
       expect(html).toContain(`<section id="${id}"`);
@@ -235,7 +242,7 @@ describe("the list views", () => {
     expect(html).toContain('data-testid="home-sessions"');
     expect(html).not.toContain('data-testid="home-plans"');
     expect(text(html)).toContain("3 active Sessions in all Projects.");
-    expect(html).not.toContain("Active Plans: 3");
+    expect(html).not.toContain("home-cell-link");
   });
 });
 
@@ -283,7 +290,7 @@ describe("empty states", () => {
     expect(shown).toContain("No decisions recorded here yet.");
     expect(html).not.toContain("home-sessions-table");
     expect(html).not.toContain("home-plans-table");
-    expect(hrefOf(html, /^Overlaps: /)).toBe("/?view=sessions");
+    expect(hrefOf(html, /^Overlaps /)).toBe("/?view=sessions");
     expect(shown).not.toContain("Overlapping");
   });
 
@@ -298,6 +305,22 @@ describe("empty states", () => {
     expect(text(html)).toContain("You have no Projects yet.");
     expect(html).toContain("hivemind init --name");
     expect(html).not.toContain('data-testid="home-sessions"');
+    expect(text(html)).not.toContain("History");
+    expect(html).not.toContain("aria-controls=");
+  });
+});
+
+describe("filterStatusText", () => {
+  it("counts both lists on the home view", () => {
+    expect(filterStatusText(homeDashboard({ q: "parser" }))).toBe(
+      "Showing 3 active Sessions and 9 Plans in all Projects matching “parser”.",
+    );
+  });
+
+  it("counts only the list a list view shows, in the selected Project", () => {
+    expect(filterStatusText(homeDashboard({ view: "plans", projectId: PROJECT_A }))).toMatch(
+      /^Showing \d+ Plans? in web-app\.$/,
+    );
   });
 });
 

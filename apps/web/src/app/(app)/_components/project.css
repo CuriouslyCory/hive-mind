@@ -80,7 +80,10 @@
 .hm-project .project-card > :last-child {
   margin-bottom: 0;
 }
-.hm-project .project-card table {
+.hm-project .table-scroll {
+  overflow-x: auto;
+}
+.hm-project .table-scroll > table {
   min-width: 560px;
 }
 .hm-project .project-card :is(th, td):first-child {
@@ -136,6 +139,25 @@
 .hm-project .markdown > :last-child {
   margin-bottom: 0;
 }
+.hm-project .markdown-scroll {
+  margin: 0 0 var(--space-3);
+  overflow-x: auto;
+}
+.hm-project .markdown-scroll > :is(pre, table) {
+  margin: 0;
+}
+.hm-project .markdown-scroll > pre {
+  width: max-content;
+  min-width: 100%;
+  overflow: visible;
+}
+.hm-project .markdown .contains-task-list {
+  padding-left: var(--space-1);
+  list-style: none;
+}
+.hm-project .markdown .task-check {
+  margin-right: var(--space-2);
+}
 
 .hm-project .progress {
   display: inline-flex;
@@ -186,10 +208,11 @@
 .hm-project .project-filter p {
   color: var(--ink-muted);
 }
-.hm-project .project-filter strong[aria-current] {
+.hm-project .project-filter a[aria-current] {
+  font-weight: 700;
   color: var(--ink);
   text-decoration: underline;
-  text-decoration-color: var(--honey);
+  text-decoration-color: var(--honey-ink);
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
 }

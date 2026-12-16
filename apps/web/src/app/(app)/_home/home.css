@@ -126,9 +126,7 @@
 }
 .hm-home .home-rail-name {
   font: 700 15px / 22px var(--font-sans);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .hm-home .home-rail-sub,
 .hm-home .home-rail-note {
@@ -136,9 +134,7 @@
   color: var(--ink-faint);
 }
 .hm-home .home-rail-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .hm-home .home-rail-note {
   padding: 0 var(--space-3);
@@ -192,15 +188,15 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  flex-wrap: wrap;
   font: 400 13px / 18px var(--font-sans);
   color: var(--ink-muted);
-  white-space: nowrap;
 }
 .hm-home .home-freshness svg {
   color: var(--success);
   margin-right: var(--space-1);
 }
-.hm-home .home-freshness[data-state="offline"] svg {
+.hm-home .home-freshness:is([data-state="offline"], [data-state="paused"]) svg {
   color: var(--ink-faint);
 }
 
@@ -215,6 +211,7 @@
   max-width: 420px;
 }
 .hm-home .home-range {
+  flex-wrap: wrap;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -243,6 +240,7 @@
 }
 
 .hm-home .home-overlaps {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -336,6 +334,9 @@
 .hm-home .home-table-scroll {
   overflow-x: auto;
   padding: 0 var(--space-5);
+}
+.hm-home .home-table-scroll:focus-visible {
+  outline-offset: -2px;
 }
 .hm-home .home-table {
   width: 100%;
@@ -511,9 +512,7 @@
   flex: 1;
   min-width: 0;
   font: 400 13px / 20px var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .hm-home .home-hot-path .home-meter {
   margin-top: 0;
@@ -561,6 +560,8 @@
   flex: 1 1 0;
   min-width: 0;
   background: var(--honey);
+  border: 1px solid var(--honey-ink);
+  border-bottom: 0;
   border-radius: 3px 3px 0 0;
 }
 .hm-home .home-bar-current {

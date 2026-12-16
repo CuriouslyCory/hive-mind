@@ -8,6 +8,7 @@ import { EventList, SessionFocus } from "./lists";
 import { Pager } from "./pager";
 import type { CursorParams } from "./paths";
 import { ProjectHeading } from "./project-heading";
+import { TableScroll } from "./table-scroll";
 
 export function SessionDetailView({
   detail,
@@ -103,8 +104,7 @@ export function SessionDetailView({
         {detail.scopes.items.length === 0 && cursors.scopes === undefined ? (
           <p>No Scopes reported.</p>
         ) : (
-          <table>
-            <caption className="hm-sr-only">Scopes, oldest first</caption>
+          <TableScroll caption="Scopes, oldest first">
             <thead>
               <tr>
                 <th scope="col">Path or pattern</th>
@@ -125,7 +125,7 @@ export function SessionDetailView({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TableScroll>
         )}
         <Pager
           path={path}

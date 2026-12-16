@@ -59,6 +59,7 @@ test("the button says it is signing in, then reports a failure and can be retrie
 
   const pending = page.getByRole("button", { name: "Signing in…" });
   await expect(pending).toBeDisabled();
+  await expect(pending).toBeFocused();
   await expect(alert).toHaveCount(0);
 
   release();

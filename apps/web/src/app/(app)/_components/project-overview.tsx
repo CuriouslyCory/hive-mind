@@ -10,6 +10,7 @@ import { SessionFocus, SessionTable } from "./lists";
 import { Pager } from "./pager";
 import { adrListPath, adrPath, type CursorParams, planPath, sessionPath } from "./paths";
 import { ProjectHeading } from "./project-heading";
+import { TableScroll } from "./table-scroll";
 
 export function ProjectOverviewView({
   overview,
@@ -36,7 +37,7 @@ export function ProjectOverviewView({
         {overview.activePlans.items.length === 0 ? (
           <p>No active Plans.</p>
         ) : (
-          <table>
+          <TableScroll caption="Active Plans">
             <thead>
               <tr>
                 <th scope="col">Plan</th>
@@ -57,7 +58,7 @@ export function ProjectOverviewView({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TableScroll>
         )}
         <Pager
           path={path}
@@ -99,8 +100,7 @@ export function ProjectOverviewView({
         {overview.liveSessions.items.length === 0 ? (
           <p>No live Sessions.</p>
         ) : (
-          <table>
-            <caption className="hm-sr-only">Live Sessions, most recent heartbeat first</caption>
+          <TableScroll caption="Live Sessions, most recent heartbeat first">
             <thead>
               <tr>
                 <th scope="col">Session</th>
@@ -162,7 +162,7 @@ export function ProjectOverviewView({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TableScroll>
         )}
         {!overview.liveSessions.complete && (
           <p className="muted">

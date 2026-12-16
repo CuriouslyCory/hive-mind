@@ -37,6 +37,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@hivemind/config": "workspace:*",
     "@playwright/test": "1.65.2",
     "@types/node": "catalog:",

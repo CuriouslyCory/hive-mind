@@ -21,12 +21,15 @@ export interface LiveStreamRequest {
   projectId: string;
   initialCursor: string;
   lastSyncAt: number | null;
+  canRefresh: () => boolean;
   shouldRefresh: (event: StreamEvent) => boolean;
 }
 
 export interface ProjectLiveRegistry {
   register(id: string, page: LivePage): void;
   unregister(id: string): void;
+  isPaused(): boolean;
+  setPaused(paused: boolean): void;
   attach(): void;
   detach(): void;
   navigated(pathname: string): void;
@@ -57,6 +60,7 @@ export function createProjectLiveRegistry(options: {
   const pages = new Map<string, LivePage>();
   const listeners = new Set<() => void>();
   let attached = false;
+  let paused = false;
 
   let stream: ProjectEventStream | null = null;
   let stopListening: (() => void) | null = null;
@@ -118,6 +122,7 @@ export function createProjectLiveRegistry(options: {
       projectId: page.projectId,
       initialCursor: page.cursor,
       lastSyncAt: page.asOf ?? null,
+      canRefresh: () => !paused,
       shouldRefresh: (event) => (filterScope ? shouldRefreshFor(filterScope, event) : true),
     });
     stream = created;
@@ -170,6 +175,13 @@ export function createProjectLiveRegistry(options: {
     },
     unregister(id) {
       if (pages.delete(id)) sync();
+    },
+    isPaused: () => paused,
+    setPaused(next) {
+      if (paused === next) return;
+      paused = next;
+      if (!paused && !lost) stream?.invalidate();
+      notify();
     },
     attach() {
       if (attached) return;

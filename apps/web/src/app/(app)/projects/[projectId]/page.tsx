@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { cursorParam, loadProjectOverview } from "../../../../server/dashboard/queries";
@@ -5,6 +6,8 @@ import { getDb } from "../../../../server/db";
 import { requireFreshLoginSession } from "../../../../server/login-session";
 import { projectPath, withParams } from "../../_components/paths";
 import { ProjectOverviewView } from "../../_components/project-overview";
+
+export const metadata: Metadata = { title: "Project · hive-mind" };
 
 export default function ProjectPage({ params, searchParams }: PageProps<"/projects/[projectId]">) {
   return (

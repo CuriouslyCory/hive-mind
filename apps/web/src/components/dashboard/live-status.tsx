@@ -1,10 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useContext, useSyncExternalStore } from "react";
+import { Button } from "../../design-system/button";
 import type { ProjectEventStreamSnapshot } from "../../lib/project-event-stream";
-import { useProjectLiveSnapshot } from "./project-live-updates";
+import type { ProjectLiveRegistry } from "../../lib/project-live-registry";
+import { LiveRegistryContext, useProjectLiveSnapshot } from "./project-live-updates";
 
 export type LiveStatusState =
+  | "paused"
   | "idle"
   | "connecting"
   | "live"
@@ -38,16 +41,45 @@ function SyncedAt({ at }: { at: number }) {
 }
 
 export function LiveStatus() {
-  return <LiveStatusView snapshot={useProjectLiveSnapshot()} />;
+  const registry = useContext(LiveRegistryContext);
+  const snapshot = useProjectLiveSnapshot();
+  if (!registry) return null;
+  return <LiveStatusControl registry={registry} snapshot={snapshot} />;
 }
 
-export function LiveStatusView({ snapshot }: { snapshot: ProjectEventStreamSnapshot | null }) {
-  const state = liveStatusState(snapshot);
+function LiveStatusControl({
+  registry,
+  snapshot,
+}: {
+  registry: ProjectLiveRegistry;
+  snapshot: ProjectEventStreamSnapshot | null;
+}) {
+  const paused = useSyncExternalStore(registry.subscribe, registry.isPaused, () => false);
+  return <LiveStatusView snapshot={snapshot} paused={paused} onPauseChange={registry.setPaused} />;
+}
+
+export function LiveStatusView({
+  snapshot,
+  paused,
+  onPauseChange,
+}: {
+  snapshot: ProjectEventStreamSnapshot | null;
+  paused?: boolean;
+  onPauseChange?: (paused: boolean) => void;
+}) {
+  const connection = liveStatusState(snapshot);
+  const canPause =
+    connection !== "idle" && connection !== "stopped" && connection !== "access-lost";
+  const state = paused && canPause ? "paused" : connection;
   const lastSyncAt = snapshot?.lastSyncAt ?? null;
 
   let words: ReactNode = null;
   let showsSyncedAt = false;
   switch (state) {
+    case "paused":
+      words = "Updates paused.";
+      showsSyncedAt = true;
+      break;
     case "idle":
       break;
     case "connecting":
@@ -86,6 +118,14 @@ export function LiveStatusView({ snapshot }: { snapshot: ProjectEventStreamSnaps
           {state === "delayed" ? " Updated at " : " Showing data from "}
           <SyncedAt at={lastSyncAt} />.
         </span>
+      )}
+      {canPause && onPauseChange && (
+        <>
+          {" "}
+          <Button size="sm" onClick={() => onPauseChange(!paused)}>
+            {paused ? "Resume updates" : "Pause updates"}
+          </Button>
+        </>
       )}
     </div>
   );

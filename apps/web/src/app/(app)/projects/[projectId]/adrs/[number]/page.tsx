@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { loadAdrDetail } from "../../../../../../server/dashboard/queries";
@@ -7,6 +8,8 @@ import { AdrDetailView } from "../../../../_components/adr-detail";
 import { adrListPath } from "../../../../_components/paths";
 
 type Props = PageProps<"/projects/[projectId]/adrs/[number]">;
+
+export const metadata: Metadata = { title: "ADR · hive-mind" };
 
 export default function AdrPage({ params }: Props) {
   return (

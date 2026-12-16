@@ -271,6 +271,7 @@
   color: var(--honey);
 }
 .hm-landing .lp-term {
+  background: transparent;
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -400,6 +401,11 @@
 }
 .hm-landing .lp-install-label {
   font: 700 13px / 18px var(--font-sans);
+  color: var(--ink-muted);
+}
+.hm-landing .lp-copy-status {
+  flex-basis: 100%;
+  font: 400 13px / 18px var(--font-sans);
   color: var(--ink-muted);
 }
 .hm-landing .lp-install-command {

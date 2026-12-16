@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import { ScrollRegion } from "../../components/dashboard/scroll-region";
 
 export const ALLOWED_LINK_PROTOCOLS = ["http:", "https:", "mailto:"] as const;
 
@@ -69,6 +70,25 @@ const baseComponents: Components = {
     ) : (
       <span>{children}</span>
     ),
+  pre: ({ children }) => (
+    <ScrollRegion label="Code block" className="markdown-scroll">
+      <pre>{children}</pre>
+    </ScrollRegion>
+  ),
+  table: ({ children }) => (
+    <ScrollRegion label="Table" className="markdown-scroll">
+      <table>{children}</table>
+    </ScrollRegion>
+  ),
+  input: ({ type, checked }) =>
+    type === "checkbox" ? (
+      <>
+        <span className="task-check" aria-hidden="true">
+          {checked ? "☑" : "☐"}
+        </span>
+        <span className="hm-sr-only">{checked ? "Done:" : "Not done:"}</span>
+      </>
+    ) : null,
 };
 
 export interface SafeMarkdownProps {

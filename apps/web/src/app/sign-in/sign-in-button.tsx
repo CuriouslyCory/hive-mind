@@ -27,6 +27,7 @@ export function SignInButton({ callbackURL }: { callbackURL: string }) {
   }, [failed, id]);
 
   async function signIn() {
+    if (pending) return;
     setPending(true);
     setFailed(false);
     const started = await authClient.signIn.social({ provider: "github", callbackURL }).then(
@@ -47,7 +48,8 @@ export function SignInButton({ callbackURL }: { callbackURL: string }) {
         size="lg"
         className="si-cta"
         onClick={signIn}
-        disabled={pending || !ready}
+        disabled={!ready}
+        aria-disabled={pending || undefined}
       >
         {pending ? "Signing in…" : "Sign in with GitHub"}
       </Button>

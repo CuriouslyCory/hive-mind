@@ -55,6 +55,10 @@
 a.hm-btn {
   text-decoration: none;
 }
+.hm-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
+}
 .hm-btn[disabled] {
   opacity: 0.5;
   cursor: not-allowed;
@@ -165,7 +169,7 @@ a.hm-btn {
   align-self: stretch;
 }
 .hm-badge-buzzing::before {
-  animation: hm-buzz 1.2s ease-in-out infinite;
+  animation: hm-buzz 1.2s ease-in-out 3;
 }
 @keyframes hm-buzz {
   0%,
@@ -292,6 +296,7 @@ a.hm-btn {
 }
 
 .hm-switch {
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -373,14 +378,17 @@ a.hm-btn {
     color var(--duration-fast),
     background-color var(--duration-fast);
 }
+a.hm-tab {
+  text-decoration: none;
+}
 .hm-tab:hover {
   color: var(--ink);
   background: var(--hive-tint);
 }
-.hm-tab[aria-selected="true"] {
+.hm-tab:is([aria-selected="true"], [aria-current="true"]) {
   color: var(--ink);
 }
-.hm-tab[aria-selected="true"]::after {
+.hm-tab:is([aria-selected="true"], [aria-current="true"])::after {
   content: "";
   position: absolute;
   left: var(--space-2);
@@ -400,6 +408,8 @@ a.hm-btn {
 
 .hm-alert {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   gap: var(--space-3);
   align-items: flex-start;
   padding: var(--space-4) var(--space-5);
@@ -407,6 +417,10 @@ a.hm-btn {
   border: var(--border-hair) solid var(--line);
   background: var(--surface-raised);
   color: var(--ink);
+}
+.hm-alert > div:first-of-type {
+  flex: 1 1 12ch;
+  min-width: 0;
 }
 .hm-alert svg {
   width: 20px;
@@ -630,5 +644,15 @@ a.hm-btn {
   }
   .hm-switch-thumb {
     transition: background-color var(--duration-fast);
+  }
+}
+
+@media (forced-colors: active) {
+  .hm-switch-thumb {
+    border: 2px solid ButtonText;
+  }
+  .hm-tab:is([aria-selected="true"], [aria-current="true"]) {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
   }
 }

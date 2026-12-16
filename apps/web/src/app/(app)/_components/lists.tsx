@@ -3,6 +3,7 @@ import { SafeMarkdown } from "../../../server/dashboard/markdown";
 import type { EventView, SessionSummary } from "../../../server/dashboard/queries";
 import { AttributionText, Optional, SessionStatusText, Timestamp } from "./format";
 import { planPath, sessionPath } from "./paths";
+import { TableScroll } from "./table-scroll";
 
 export function SessionTable({
   projectId,
@@ -16,8 +17,7 @@ export function SessionTable({
   caption: string;
 }) {
   return (
-    <table>
-      <caption className="hm-sr-only">{caption}</caption>
+    <TableScroll caption={caption}>
       <thead>
         <tr>
           <th scope="col">Session</th>
@@ -55,7 +55,7 @@ export function SessionTable({
           </tr>
         ))}
       </tbody>
-    </table>
+    </TableScroll>
   );
 }
 
@@ -100,7 +100,7 @@ export function EventList({
             {": "}
             {event.text}
           </p>
-          {event.markdown !== null && <SafeMarkdown source={event.markdown} headingOffset={3} />}
+          {event.markdown !== null && <SafeMarkdown source={event.markdown} />}
           <p className="meta">
             <Timestamp date={event.effectiveAt} asOf={asOf} />
             {event.planKey && (

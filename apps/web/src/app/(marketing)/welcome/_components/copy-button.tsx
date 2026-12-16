@@ -10,8 +10,11 @@ type CopyState = "idle" | "copied" | "failed";
 const LABELS: Record<CopyState, string> = {
   idle: "Copy",
   copied: "Copied",
-  failed: "Select and copy",
+  failed: "Copy",
 };
+
+const FAILED_MESSAGE =
+  "Couldn't copy. The command is selected; press Ctrl+C, or Command+C on a Mac, to copy it.";
 
 function selectSource(sourceId: string) {
   const source = document.getElementById(sourceId);
@@ -35,7 +38,7 @@ export function CopyButton({
   const [state, setState] = useState<CopyState>("idle");
 
   useEffect(() => {
-    if (state === "idle") return;
+    if (state !== "copied") return;
     const timer = setTimeout(() => setState("idle"), FEEDBACK_FOR_MS);
     return () => clearTimeout(timer);
   }, [state]);
@@ -57,11 +60,13 @@ export function CopyButton({
         {LABELS[state]}
         <span className="lp-sr-only"> {what}</span>
       </Button>
-      <span className="lp-sr-only" role="status" aria-live="polite">
+      <span
+        className={state === "failed" ? "lp-copy-status" : "lp-sr-only"}
+        role="status"
+        aria-live="polite"
+      >
         {state === "copied" ? `Copied the ${what}.` : null}
-        {state === "failed"
-          ? "Couldn't copy. The command is selected; press Ctrl+C to copy it."
-          : null}
+        {state === "failed" ? FAILED_MESSAGE : null}
       </span>
     </>
   );

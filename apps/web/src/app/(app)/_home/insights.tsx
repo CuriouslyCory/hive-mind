@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ScrollRegion } from "../../../components/dashboard/scroll-region";
 import { Badge, Icon } from "../../../design-system";
 import type { HomeDashboard, HomeStat } from "../../../server/dashboard/home-types";
 import { planPath } from "../_components/paths";
@@ -160,8 +161,8 @@ export function Agents({ dashboard }: { dashboard: HomeDashboard }) {
           No agents worked here in the {RANGE_TEXT[range].label.toLowerCase()}.
         </p>
       ) : (
-        <div className="home-table-scroll">
-          <table className="home-table home-agents-table">
+        <ScrollRegion label="Agents" className="home-table-scroll">
+          <table aria-label="Agents" className="home-table home-agents-table">
             <thead>
               <tr>
                 <th scope="col">Agent</th>
@@ -204,7 +205,7 @@ export function Agents({ dashboard }: { dashboard: HomeDashboard }) {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
     </HomeCard>
   );
@@ -320,7 +321,7 @@ export function HotPaths({ dashboard }: { dashboard: HomeDashboard }) {
           {hotPaths.map((path) => (
             <li key={`${path.projectId}:${path.path}`} className="home-feed-item home-hot-path">
               <div className="home-hot-path-head">
-                <code className="home-hot-path-name" title={path.path}>
+                <code className="home-hot-path-name">
                   {dashboard.selected ? "" : `${path.projectName} / `}
                   {path.path}
                 </code>

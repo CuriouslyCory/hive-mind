@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { cursorParam, loadPlanDetail } from "../../../../../../server/dashboard/queries";
@@ -7,6 +8,8 @@ import { planPath, withParams } from "../../../../_components/paths";
 import { PlanDetailView } from "../../../../_components/plan-detail";
 
 type Props = PageProps<"/projects/[projectId]/plans/[planKey]">;
+
+export const metadata: Metadata = { title: "Plan · hive-mind" };
 
 export default function PlanPage({ params, searchParams }: Props) {
   return (

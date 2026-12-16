@@ -146,6 +146,22 @@ test("a claim, heartbeat, Scope change and Session end update the open overview,
   for (const open of [overviewPage, planPage, sessionPage]) await expectNotReloaded(open);
 });
 
+test("keyboard users can pause the Project and catch up without a reload", async ({ browser }) => {
+  const { page, project, api, sessionId } = await livePlan(browser, "pause-agent");
+  await openLive(page, `/projects/${project.id}/sessions/${sessionId}`);
+  const status = page.getByTestId("live-status");
+  await status.getByRole("button", { name: "Pause updates" }).press("Enter");
+  await expect(status.getByRole("status")).toHaveText("Updates paused.");
+  await api.addScope(project.id, sessionId, "src/paused/**");
+  const scopes = page.getByRole("table", { name: /Scopes/ });
+  await expect(page.getByTestId("session-detail")).toContainText("No Scopes reported.");
+  await expect(status.getByRole("button", { name: "Resume updates" })).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(scopes).toContainText("src/paused/**", LIVE);
+  await expectLive(page);
+  await expectNotReloaded(page);
+});
+
 test("after the stream fails, the page resumes from its cursor and converges without duplicate timeline entries", async ({
   browser,
 }) => {
@@ -216,6 +232,8 @@ test("removing the viewer's membership hides the open Project", async ({ browser
   await openLive(page, `/projects/${owner.project.id}`);
   await expect(page.getByTestId("project-overview")).toContainText("owner-agent");
 
+  await page.getByRole("button", { name: "Pause updates" }).click();
+  await expect(page.getByTestId("live-status")).toHaveAttribute("data-state", "paused");
   await removeMember(pool, owner.organizationId, user.id);
   await expect(page.getByTestId("project-access-lost")).toBeVisible(LIVE);
   await expect(page.getByTestId("project-access-lost")).toContainText(

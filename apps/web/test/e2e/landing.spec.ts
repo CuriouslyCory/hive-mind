@@ -147,25 +147,27 @@ test("Copy puts the documented install command on the clipboard", async ({ page,
 });
 
 test("without a clipboard, Copy selects the install command and says so", async ({ page }) => {
+  await page.clock.install();
   await page.addInitScript(() => {
     Reflect.deleteProperty(Navigator.prototype, "clipboard");
   });
   await page.goto("/");
   expect(await page.evaluate(() => "clipboard" in navigator)).toBe(false);
   const copy = page.getByRole("button", { name: /install command$/ });
+  const failed = page.getByRole("status").filter({
+    hasText:
+      "Couldn't copy. The command is selected; press Ctrl+C, or Command+C on a Mac, to copy it.",
+  });
   await expect(async () => {
     await copy.click();
-    await expect(copy).toHaveText(/^Select and copy/, { timeout: 500 });
+    await expect(failed).toBeVisible({ timeout: 500 });
   }).toPass();
-  await expect(
-    page.getByRole("status").filter({
-      hasText: "Couldn't copy. The command is selected; press Ctrl+C to copy it.",
-    }),
-  ).toHaveCount(1);
+  await expect(copy).toHaveText(/^Copy install command$/);
   expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBe(
     documentedInstallCommand(),
   );
-  await expect(copy).toHaveText(/^Copy install command$/, { timeout: 5_000 });
+  await page.clock.fastForward(2_000);
+  await expect(failed).toBeVisible();
 });
 
 test("the dashboard mock's tabs switch panels by click and by arrow keys", async ({ page }) => {
