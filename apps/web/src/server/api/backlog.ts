@@ -4,12 +4,18 @@ import { authorizeProject, coordinationError } from "./coordination-auth";
 import { toEventDto } from "./coordination-dto";
 import { api } from "./implementer";
 
-const READ = ["scratchpad:read", "plan:read", "task:read", "session:read", "event:read"] as const;
+export const BACKLOG_READ = [
+  "scratchpad:read",
+  "plan:read",
+  "task:read",
+  "session:read",
+  "event:read",
+] as const;
 
 export const changeBacklog = api.projects.backlog.change.handler(
   async ({ input, context: { db, principal } }) => {
     const access = await authorizeProject(db, principal, input.id, [
-      ...READ,
+      ...BACKLOG_READ,
       "scratchpad:write",
       "plan:write",
       "task:write",
@@ -32,7 +38,7 @@ export const changeBacklog = api.projects.backlog.change.handler(
 );
 export const backlogHistory = api.projects.backlog.history.handler(
   async ({ input, context: { db, principal } }) => {
-    await authorizeProject(db, principal, input.id, READ);
+    await authorizeProject(db, principal, input.id, BACKLOG_READ);
     const row = await history(db, input.id, input.revision);
     if (!row) throw apiError("NOT_FOUND", "Backlog revision not found.");
     const event = toEventDto(row.event);

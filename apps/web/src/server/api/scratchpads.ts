@@ -39,6 +39,7 @@ import {
   updateScratchpad as updateScratchpadRecord,
 } from "@hivemind/db";
 import { apiError } from "./authorize";
+import { BACKLOG_READ } from "./backlog";
 import { authorizeProject, type CoordinationFailure, coordinationError } from "./coordination-auth";
 import {
   toEventDto,
@@ -281,7 +282,7 @@ function viewPermissions(projectId: string, padRef: string): readonly ProjectKey
     case "active_threads":
       return ACTIVE_THREADS_READ;
     case "issues_backlog":
-      return BRIEFING_READ;
+      return BACKLOG_READ;
     case "project_plan":
       return PROJECT_PLAN_READ;
     default:
