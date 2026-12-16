@@ -4,6 +4,7 @@ import type { TestHelpers } from "better-auth/plugins";
 import pg from "pg";
 import { e2eDatabaseUrl } from "./e2e-env";
 import {
+  addMember,
   canary,
   coordinationApi,
   expectInert,
@@ -432,4 +433,63 @@ test("Events from a newer deployment show as unavailable in place, without their
     await expect(page.locator("body")).not.toContainText(secret);
     expect(await page.content()).not.toContain(secret);
   });
+});
+
+test("an owner can restrict a Project and restore organization access", async ({ browser }) => {
+  const owner = await signedInPage(browser, users);
+  const reader = await signedInPage(browser, users);
+  const api = await coordinationApi(users, owner.user.id);
+  const org = await personalOrganizationId(pool, owner.user.id);
+  const project = await api.createProject(org, "Access settings");
+  await addMember(pool, org, reader.user.id);
+  const path = `/projects/${project.id}`;
+  await reader.page.goto(path);
+  await expectLive(reader.page);
+  await expect(reader.page.locator("#project-access")).toHaveCount(0);
+  const { page } = owner;
+  await page.goto(path);
+  await page.getByText(/Project access ·/).click();
+  await page.getByLabel("Selected GitHub collaborators").check();
+  await page.getByRole("button", { name: "Save access" }).click();
+  await expect(page.getByText("Project access saved.")).toBeVisible();
+  await expect(page.getByText("Project access · Owners only")).toBeVisible();
+  await expect(reader.page.getByTestId("live-status")).toHaveAttribute(
+    "data-state",
+    "access-lost",
+    { timeout: 20000 },
+  );
+  await reader.page.reload();
+  await expectNotFound(reader.page, [project.name]);
+  await page.getByLabel("Hive Mind organization members").check();
+  await page.getByRole("button", { name: "Save access" }).click();
+  await expect(page.getByText("Project access · Hive Mind organization members")).toBeVisible();
+  await reader.page.reload();
+  await expectLive(reader.page);
+});
+
+test("GitHub sharing requires verification and requests repository scopes only on authorization", async ({
+  browser,
+}) => {
+  const { user, page } = await signedInPage(browser, users);
+  const api = await coordinationApi(users, user.id);
+  const { project } = await api.call<{ project: { id: string } }>("POST", "/projects", {
+    organizationId: await personalOrganizationId(pool, user.id),
+    slug: randomUUID(),
+    name: "GitHub sharing",
+    repoUrl: "git@github.com:example/app.git",
+  });
+  await page.goto(`/projects/${project.id}`);
+  const summary = page.locator("#project-access summary");
+  await summary.click();
+  await page.getByLabel("All GitHub collaborators").check();
+  await page.getByRole("button", { name: "Save access" }).click();
+  await expect(page.getByText(/Could not verify collaborators/)).toBeVisible();
+  await expect(summary).toContainText("Hive Mind organization members");
+  await page.route("https://github.com/login/oauth/authorize**", (route) =>
+    route.fulfill({ body: "GitHub authorization" }),
+  );
+  await page.getByRole("button", { name: "Authorize GitHub" }).click();
+  await page.waitForURL("https://github.com/login/oauth/authorize**");
+  const scopes = new URL(page.url()).searchParams.get("scope")?.split(" ");
+  expect(scopes).toEqual(expect.arrayContaining(["repo", "read:org"]));
 });

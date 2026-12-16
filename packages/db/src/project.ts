@@ -1,8 +1,38 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, exists, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "./index.ts";
-import { type Project, project } from "./schema/project.ts";
+import { account, member } from "./schema/auth.ts";
+import { type Project, project, projectAccess } from "./schema/project.ts";
 
 export type DbOrTransaction = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+export function readableBy(db: DbOrTransaction, userId: string): SQL {
+  const policy = db
+    .select({ id: projectAccess.projectId })
+    .from(projectAccess)
+    .where(eq(projectAccess.projectId, project.id));
+  const membership = db
+    .select({ id: member.id })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, project.organizationId),
+        eq(member.userId, userId),
+        or(eq(member.role, "owner"), notExists(policy)),
+      ),
+    );
+  const grant = db
+    .select({ id: account.id })
+    .from(projectAccess)
+    .innerJoin(account, and(eq(account.providerId, "github"), eq(account.userId, userId)))
+    .where(
+      and(
+        eq(projectAccess.projectId, project.id),
+        sql`${projectAccess.expiresAt} > statement_timestamp()`,
+        sql`${account.accountId} = any(${projectAccess.grantedIds})`,
+      ),
+    );
+  return sql`(${exists(membership)} or ${exists(grant)})`;
+}
 
 export interface ProjectInput {
   organizationId: string;

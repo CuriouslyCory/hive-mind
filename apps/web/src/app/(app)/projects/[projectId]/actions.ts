@@ -10,6 +10,7 @@ import {
   type SaveScratchpadResult,
   saveScratchpad,
 } from "../../../../server/dashboard/board-actions";
+import { listCollaborators, saveAccess } from "../../../../server/dashboard/project-access";
 import { getDb } from "../../../../server/db";
 import { getFreshLoginSession } from "../../../../server/login-session";
 
@@ -45,5 +46,19 @@ export async function changeBacklogAction(input: unknown): Promise<BacklogAction
   if (!userId) return SIGNED_OUT;
   const result = await applyBacklogChange(getDb(), userId, input);
   if (result.ok || result.kind === "conflict") refresh();
+  return result;
+}
+
+export async function loadCollaboratorsAction(projectId: string) {
+  const userId = await signedInUserId();
+  if (!userId) return SIGNED_OUT;
+  return listCollaborators(getDb(), userId, projectId);
+}
+
+export async function saveAccessAction(input: unknown) {
+  const userId = await signedInUserId();
+  if (!userId) return SIGNED_OUT;
+  const result = await saveAccess(getDb(), userId, input);
+  if (result.ok) refresh();
   return result;
 }

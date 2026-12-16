@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { type Db, type SweepResult, sweepCoordination } from "@hivemind/db";
 import { bearerToken } from "./api/principal";
+import { refreshProjectAccess } from "./dashboard/project-access";
 
 export const CRON_SWEEP_LIMITS = {
   projectBatch: 50,
@@ -37,11 +38,13 @@ export function createCronHandler(deps: CronDeps): (request: Request) => Promise
       if (token === null || !sameSecret(token, secret)) {
         return json({ error: "Unauthorized." }, 401);
       }
-      const result: SweepResult = await sweepCoordination(deps.db(), {
+      const db = deps.db();
+      const result: SweepResult = await sweepCoordination(db, {
         projectBatch: CRON_SWEEP_LIMITS.projectBatch,
         sessionBatch: CRON_SWEEP_LIMITS.sessionBatch,
         deadline: new Date(Date.now() + CRON_SWEEP_LIMITS.budgetMs),
       });
+      await refreshProjectAccess(db);
       return json(result, 200);
     } catch (error) {
       console.error("/api/cron/coordination failed:", error);

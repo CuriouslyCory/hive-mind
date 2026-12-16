@@ -49,6 +49,8 @@ export const PROJECT_KEY_NAME_MAX_LENGTH = 120;
 export const PROJECT_KEY_MIN_EXPIRES_IN_DAYS = 1;
 export const PROJECT_KEY_MAX_EXPIRES_IN_DAYS = 365;
 
+const PROVIDER_TOKEN_PATHS_DISABLED = ["/get-access-token", "/refresh-token"];
+
 export const API_KEY_PATHS_DISABLED = [
   "/api-key/create",
   "/api-key/get",
@@ -101,6 +103,7 @@ export function createAuth(opts: CreateAuthOptions) {
       ...ORGANIZATION_PATHS_DISABLED_UNTIL_M3,
       ...DEVICE_DECISION_PATHS_DISABLED,
       ...API_KEY_PATHS_DISABLED,
+      ...PROVIDER_TOKEN_PATHS_DISABLED,
     ],
     baseURL: {
       allowedHosts: opts.allowedHosts,
@@ -193,6 +196,7 @@ export function isRawApiKeyPath(pathname: string): boolean {
 }
 
 const CLOSED_ROUTES = [
+  ...PROVIDER_TOKEN_PATHS_DISABLED,
   ...ORGANIZATION_PATHS_DISABLED_UNTIL_M3,
   ...DEVICE_DECISION_PATHS_DISABLED,
 ].map((path) => path.split("/").filter(Boolean));

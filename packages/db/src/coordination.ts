@@ -1,7 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./index.ts";
 import type { Principal } from "./principal.ts";
-import { apikey, member } from "./schema/auth.ts";
+import { readableBy } from "./project.ts";
+import { apikey } from "./schema/auth.ts";
 import { project } from "./schema/project.ts";
 import { projectApiKey } from "./schema/project-api-key.ts";
 
@@ -60,13 +61,9 @@ export async function recheckProjectAccess(
 ): Promise<void> {
   if (principal.kind === "user") {
     const [row] = await tx
-      .select({ id: member.id })
+      .select({ id: project.id })
       .from(project)
-      .innerJoin(
-        member,
-        and(eq(member.organizationId, project.organizationId), eq(member.userId, principal.userId)),
-      )
-      .where(eq(project.id, projectId))
+      .where(and(eq(project.id, projectId), readableBy(tx, principal.userId)))
       .limit(1);
     if (!row) throw new ProjectAccessLostError("no_access");
     return;

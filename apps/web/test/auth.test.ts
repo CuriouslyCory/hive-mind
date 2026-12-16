@@ -181,6 +181,8 @@ const RAW_API_KEY_PATH_VARIANTS = [
 ];
 
 const CLOSED_PATH_VARIANTS = [
+  "/get-access-token",
+  "/refresh-token",
   ...DEVICE_DECISION_PATHS_DISABLED,
   ...ORGANIZATION_PATHS_DISABLED_UNTIL_M3,
 ].flatMap(authPathVariants);
